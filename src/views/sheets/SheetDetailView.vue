@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { direction } from '@/utils/direction'
+import { isSheetDetailFromAccounts } from '@/utils/accountStatementSession'
 import { computed, h, nextTick, onMounted, onUnmounted, ref, watch, type VNode } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useSheetStore } from '@/stores/sheets'
@@ -141,6 +142,21 @@ const workspaceStatusLabels: Record<string, string> = {
 	AWAITING_SENIOR_REVIEW: 'workspace.status.awaitingSeniorReview',
 	AWAITING_FINANCE_REVIEW: 'workspace.status.awaitingFinanceReview',
 	AWAITING_PURCHASER_CORRECTION: 'workspace.status.awaitingPurchaserCorrection',
+}
+
+/**
+ * FR-005-073 (2026-11-27 owner amendment): the purchaser transaction table unifies the effective
+ * rejected statuses under one label and presents the final approval as "Approved". Every other
+ * status — including the intermediate approvals and the awaiting stages above — keeps its existing
+ * label, and the shared `StatusBadge` internal vocabulary is untouched because manager-facing
+ * surfaces consume it; the purchaser host supplies the label through the badge's existing prop
+ * override, exactly like the awaiting-stage compact labels.
+ */
+const purchaserStatusLabels: Record<string, string> = {
+	COST_CENTER_REJECTED: 'transactions.status.rejected',
+	SENIOR_REJECTED: 'transactions.status.rejected',
+	COMPLETED_REJECTED: 'transactions.status.rejected',
+	COMPLETED_APPROVED: 'transactions.status.approved',
 }
 
 /**
@@ -344,7 +360,14 @@ function requestClose(): void {
 		deleteDialogOpen.value = false
 		return
 	}
-	void router.push({ name: 'sheets' }).catch(() => undefined)
+	// Return to the originating context: Accounts when the sheet was opened from the
+	// statement, otherwise the Sheets list. A direct entry has no origin and falls back
+	// to the list.
+	if (isSheetDetailFromAccounts()) {
+		void router.push({ name: 'accounts' }).catch(() => undefined)
+	} else {
+		void router.push({ name: 'sheets' }).catch(() => undefined)
+	}
 }
 
 /* ------------------------------------------------------------------ *
@@ -456,9 +479,9 @@ function transactionCell(item: TransactionSummary, column: { key: string }, inde
 		}
 		// The shared badge owns the transaction-status vocabulary, its variant colours and its
 		// no-close chip, so the workspace cannot drift from the list. The table asks for the
-		// compact stage label so the chip holds one line; the badge hangs the full label on the
-		// chip as its hover title.
-		const compactKey = workspaceStatusLabels[item.status]
+		// unified purchaser label (FR-005-073) first, then the compact stage label so the chip
+		// holds one line; the badge hangs the full label on the chip as its hover title.
+		const compactKey = purchaserStatusLabels[item.status] ?? workspaceStatusLabels[item.status]
 		return h(StatusBadge, {
 			status: item.status,
 			label: compactKey ? t('pettycash', compactKey) : undefined,

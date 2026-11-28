@@ -145,6 +145,80 @@ final class InMemoryAccountMovementRepository implements AccountMovementReposito
         ));
     }
 
+    /** @param array{from?: \DateTimeImmutable, to?: \DateTimeImmutable, type?: MovementType, search?: string|null} $filters */
+    public function findByAccountIdPagedFiltered(
+        int $accountId,
+        int $offset,
+        int $limit,
+        array $filters
+    ): array {
+        $publicId = $this->accountIds[$accountId] ?? null;
+        $rows = array_values(array_filter(
+            $this->movements,
+            static function (AccountMovement $m) use ($publicId, $filters): bool {
+                if ($publicId === null || $m->accountPublicId !== $publicId) {
+                    return false;
+                }
+                if (isset($filters['from']) && $filters['from'] instanceof \DateTimeImmutable && $m->occurredAt !== null && $m->occurredAt < $filters['from']) {
+                    return false;
+                }
+                if (isset($filters['to']) && $filters['to'] instanceof \DateTimeImmutable && $m->occurredAt !== null && $m->occurredAt > $filters['to']) {
+                    return false;
+                }
+                if (isset($filters['type']) && $filters['type'] instanceof MovementType && $m->type !== $filters['type']) {
+                    return false;
+                }
+                if (isset($filters['search']) && $filters['search'] !== null && trim((string) $filters['search']) !== '') {
+                    $needle = strtolower((string) $filters['search']);
+                    if (strpos(strtolower((string) ($m->description ?? '')), $needle) === false) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        ));
+        usort($rows, static function (AccountMovement $a, AccountMovement $b): int {
+            $byTime = ($b->occurredAt?->getTimestamp() ?? 0) <=> ($a->occurredAt?->getTimestamp() ?? 0);
+            return $byTime !== 0 ? $byTime : (strcmp($b->id ?? '', $a->id ?? ''));
+        });
+
+        return array_slice($rows, $offset, $limit);
+    }
+
+    /** @param array{from?: \DateTimeImmutable, to?: \DateTimeImmutable, type?: MovementType, search?: string|null} $filters */
+    public function countByAccountIdFiltered(int $accountId, array $filters): int
+    {
+        $publicId = $this->accountIds[$accountId] ?? null;
+        if ($publicId === null) {
+            return 0;
+        }
+
+        return count(array_filter(
+            $this->movements,
+            static function (AccountMovement $m) use ($publicId, $filters): bool {
+                if ($m->accountPublicId !== $publicId) {
+                    return false;
+                }
+                if (isset($filters['from']) && $filters['from'] instanceof \DateTimeImmutable && $m->occurredAt !== null && $m->occurredAt < $filters['from']) {
+                    return false;
+                }
+                if (isset($filters['to']) && $filters['to'] instanceof \DateTimeImmutable && $m->occurredAt !== null && $m->occurredAt > $filters['to']) {
+                    return false;
+                }
+                if (isset($filters['type']) && $filters['type'] instanceof MovementType && $m->type !== $filters['type']) {
+                    return false;
+                }
+                if (isset($filters['search']) && $filters['search'] !== null && trim((string) $filters['search']) !== '') {
+                    $needle = strtolower((string) $filters['search']);
+                    if (strpos(strtolower((string) ($m->description ?? '')), $needle) === false) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        ));
+    }
+
     public function save(AccountMovement $movement): void
     {
         // The real adapter is idempotent per command id, because replaying a command must

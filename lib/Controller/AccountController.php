@@ -7,10 +7,13 @@ namespace OCA\PettyCash\Controller;
 use OCA\PettyCash\Infrastructure\Http\CommandId;
 use OCA\PettyCash\Application\Account\AccountAlreadyExists;
 use OCA\PettyCash\Application\Account\AccountService;
+use OCA\PettyCash\Application\Account\MovementFilters;
 use OCA\PettyCash\Application\Account\UnknownAccount;
 use OCA\PettyCash\Application\DataIntegrity\UnreadableRecordData;
 use OCA\PettyCash\Application\Port\CurrentUser;
+use OCA\PettyCash\Domain\Shared\Enum\MovementType;
 use OCA\PettyCash\Infrastructure\Http\OcsErrorMapper;
+use DateTimeImmutable;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
@@ -37,7 +40,7 @@ class AccountController extends OCSController
      * UI has to render.
      */
     #[NoAdminRequired]
-    public function index(?string $userId = null, int $page = 1, int $pageSize = 25): DataResponse
+    public function index(?string $userId = null, int $page = 1, int $pageSize = 25, ?string $includeInactive = null): DataResponse
     {
         try {
             $uid = $this->currentUser->uid();
@@ -49,7 +52,9 @@ class AccountController extends OCSController
                 return $this->ocsErrorMapper->forbidden('Accounts may only be listed for the authenticated user');
             }
 
-            return new DataResponse($this->accountService->listForUser($uid, $page, $pageSize));
+            $includeInactive = ($includeInactive ?? '') === 'true';
+
+            return new DataResponse($this->accountService->listForUser($uid, $page, $pageSize, $includeInactive));
         } catch (\InvalidArgumentException $e) {
             return $this->ocsErrorMapper->validation(
                 $e->getMessage(),
@@ -306,15 +311,29 @@ class AccountController extends OCSController
      * application simply does not have yet.
      */
     #[NoAdminRequired]
-    public function movements(string $accountId, int $page = 1, int $pageSize = 25): DataResponse
-    {
+    public function movements(
+        string $accountId,
+        int $page = 1,
+        int $pageSize = 25,
+        ?string $from = null,
+        ?string $to = null,
+        ?string $type = null,
+        ?string $search = null
+    ): DataResponse {
         try {
             $uid = $this->currentUser->uid();
             if ($uid === '') {
                 return $this->ocsErrorMapper->forbidden('No authenticated user in session');
             }
 
-            return new DataResponse($this->accountService->listMovements($uid, $accountId, $page, $pageSize));
+            $filters = null;
+            if ($from !== null || $to !== null || $type !== null || $search !== null) {
+                $filters = $this->parseFilters($from, $to, $type, $search);
+            }
+
+            return new DataResponse(
+                $this->accountService->listMovements($uid, $accountId, $page, $pageSize, $filters)
+            );
         } catch (\InvalidArgumentException $e) {
             return $this->ocsErrorMapper->validation(
                 $e->getMessage(),
@@ -322,8 +341,6 @@ class AccountController extends OCSController
                 ['page' => [$e->getMessage()]]
             );
         } catch (UnreadableRecordData $e) {
-            // Same data-fault guard as above: a ledger that cannot be mapped
-            // must not read as a missing account.
             return $this->ocsErrorMapper->map(
                 $e,
                 $this->request->getHeader('X-PettyCash-Command-ID'),
@@ -341,5 +358,59 @@ class AccountController extends OCSController
                 ['publicId' => $accountId]
             );
         }
+    }
+
+    /**
+     * Validate optional movement filter query parameters and build a `MovementFilters`.
+     *
+     * Invalid values are refused rather than ignored: an unrecognised or malformed filter must not
+     * silently return an unfiltered report. `from`/`to` are calendar dates, inclusive by whole day.
+     * `type` accepts `all`, `charge`, `consumption`; `all` means no type filter. `search` is trimmed
+     * and omitted when blank.
+     *
+     * @return MovementFilters
+     * @throws \InvalidArgumentException when any supplied value is malformed or out of range
+     */
+    private function parseFilters(?string $from, ?string $to, ?string $type, ?string $search): MovementFilters
+    {
+        $fromDate = null;
+        $toDate = null;
+        $movementType = null;
+
+        if ($from !== null && trim($from) !== '') {
+            try {
+                $fromDate = new \DateTimeImmutable(trim($from) . ' 00:00:00');
+            } catch (\Exception $e) {
+                throw new \InvalidArgumentException('from must be a YYYY-MM-DD date');
+            }
+        }
+
+        if ($to !== null && trim($to) !== '') {
+            try {
+                $toDate = new \DateTimeImmutable(trim($to) . ' 23:59:59');
+            } catch (\Exception $e) {
+                throw new \InvalidArgumentException('to must be a YYYY-MM-DD date');
+            }
+        }
+
+        if ($type !== null && trim($type) !== '') {
+            $normalized = strtolower(trim($type));
+            if ($normalized === 'all') {
+                $movementType = null;
+            } elseif ($normalized === 'charge') {
+                $movementType = MovementType::Charge;
+            } elseif ($normalized === 'consumption') {
+                $movementType = MovementType::Consumption;
+            } else {
+                throw new \InvalidArgumentException('type must be one of: all, charge, consumption');
+            }
+        }
+
+        $searchValue = null;
+        if ($search !== null && trim($search) !== '') {
+            $searchValue = trim($search);
+        }
+
+        return new MovementFilters($fromDate, $toDate, $movementType, $searchValue);
     }
 }

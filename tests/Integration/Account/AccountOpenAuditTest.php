@@ -91,6 +91,9 @@ final class AccountOpenAuditTest extends TestCase
             new IdempotencyService(new InMemoryCommandResultRepository()),
             new InMemoryCurrentUser($actorUid),
             new AccountPayloadFormatter(),
+            new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
+                public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
+            },
             new AuditWriterService(
                 // FR-056: a configuration event goes to the configuration stream and nowhere else, so
                 // the transaction stream is a separate double here as it is in the funding test.

@@ -14,6 +14,7 @@ use OCA\PettyCash\Application\Workflow\DecisionOutcome;
 use OCA\PettyCash\Application\Workflow\FinanceQueue;
 use OCA\PettyCash\Application\Workflow\FinanceSettlementService;
 use OCA\PettyCash\Application\Workflow\ManagementReviewService;
+use OCA\PettyCash\Domain\Expense\ExpenseTransaction;
 use OCA\PettyCash\Domain\Workflow\Decision;
 use OCA\PettyCash\Domain\Workflow\Repository\WorkflowDecisionRepository;
 use OCA\PettyCash\Domain\Workflow\WorkflowStage;
@@ -213,6 +214,75 @@ class ReviewController extends OCSController
                         $item['reviewStatus'],
                         $item['progress'],
                         $item['latestActivityAt']
+                    ),
+                    $result['items']
+                ),
+                'total' => $result['total'],
+                'page' => $page,
+                'pageSize' => $pageSize,
+            ]);
+        } catch (\Throwable $e) {
+            return $this->ocsErrorMapper->map($e);
+        }
+    }
+
+    /**
+     * bug `finance-queue-status-and-sheet-retention` (Defect B): the additive Finance-scoped sheet
+     * list that retains decided and returned Cost Sheets. Read-only; gated by the acting user's
+     * active `FINANCE` role inside the service. No cost-center scoping at the Finance stage.
+     *
+     * @param int $page
+     * @param int $pageSize
+     * @return DataResponse
+     */
+    #[NoAdminRequired]
+    public function financeSheet(string $sheetId): DataResponse
+    {
+        try {
+            $review = $this->managementReviewService->getFinanceSheet($sheetId);
+            if ($review === null) {
+                return $this->ocsErrorMapper->notFound('Sheet not found');
+            }
+
+            $sheet = $review['sheet'];
+            $sheetPayload = $this->sheetPayloadFormatter->summary($sheet);
+            $sheetPayload['stageApprovedTotals'] = $this->sheetPayloadFormatter->stageApprovedTotals($sheet);
+            $sheetPayload['financeStatus'] = $review['financeStatus'];
+            $sheetPayload['financePendingCount'] = (int) ($review['progress']['awaitingFinance'] ?? 0);
+            $sheetPayload['financeReturnedCount'] = (int) ($review['progress']['returnedForCorrection'] ?? 0);
+            $sheetPayload['progress'] = $review['progress'];
+            $sheetPayload['latestActivityAt'] = $review['latestActivityAt'] ?? null;
+
+            return new DataResponse([
+                'sheet' => $sheetPayload,
+                'progress' => $review['progress'],
+                'transactions' => array_map(
+                    fn (ExpenseTransaction $transaction): array => $this->payloadFormatter->summary($transaction),
+                    $review['transactions']
+                ),
+            ]);
+        } catch (\Throwable $e) {
+            return $this->ocsErrorMapper->map($e, null, ['publicId' => $sheetId]);
+        }
+    }
+
+    #[NoAdminRequired]
+    public function financeSheets(int $page = 1, int $pageSize = 25): DataResponse
+    {
+        try {
+            $result = $this->managementReviewService->getFinanceSheets($page, $pageSize);
+
+            $sheetDbIds = array_map(
+                fn (array $item): int => (int) $item['sheet']->dbId,
+                $result['items']
+            );
+            $totalsBySheet = $this->sheetPayloadFormatter->stageApprovedTotalsForSheets($sheetDbIds);
+
+            return new DataResponse([
+                'items' => array_map(
+                    fn (array $item): array => $this->financeSheetSummary(
+                        $item,
+                        $totalsBySheet[$item['sheet']->dbId] ?? null
                     ),
                     $result['items']
                 ),
@@ -568,6 +638,33 @@ class ReviewController extends OCSController
             },
             $transactions
         );
+    }
+
+    /**
+     * The Finance sheet list row's sheet header: the shared `summary()` sheet shape plus the
+     * authoritative three-status Finance review status and current-revision finance-pending count.
+     *
+     * @param array{
+     *   sheet: \OCA\PettyCash\Domain\Expense\ExpenseSheet,
+     *   progress: array{array-key: mixed},
+     *   financeStatus: string,
+     *   latestActivityAt: ?string
+     * } $item
+     * @return array<string, mixed>
+     */
+    private function financeSheetSummary(array $item, ?array $stageApprovedTotals = null): array
+    {
+        $sheet = $item['sheet'];
+        $sheetPayload = $this->sheetPayloadFormatter->summary($sheet);
+
+        return array_merge($sheetPayload, [
+            'stageApprovedTotals' => $stageApprovedTotals,
+            'financeStatus' => $item['financeStatus'],
+            'financePendingCount' => (int) ($item['progress']['awaitingFinance'] ?? 0),
+            'financeReturnedCount' => (int) ($item['progress']['returnedForCorrection'] ?? 0),
+            'progress' => $item['progress'],
+            'latestActivityAt' => $item['latestActivityAt'] ?? null,
+        ]);
     }
 
     /**

@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use LogicException;
 use OCA\PettyCash\Application\Audit\ConfigurationEventType;
 use OCA\PettyCash\Application\Command\IdempotencyService;
+use OCA\PettyCash\Application\Account\AccountSheetRead;
 use OCA\PettyCash\Application\Port\AdministratorCheck;
 use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
@@ -16,6 +17,7 @@ use OCA\PettyCash\Domain\Account\Repository\AccountRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository;
 use OCA\PettyCash\Domain\Shared\CurrencyCode;
+use OCA\PettyCash\Domain\Shared\Enum\MovementType;
 use OCA\PettyCash\Domain\Shared\Enum\Role;
 use OCA\PettyCash\Domain\Shared\Money;
 use OCA\PettyCash\Domain\Shared\Uuid;
@@ -51,6 +53,7 @@ final class AccountService
         private IdempotencyService $idempotency,
         private CurrentUser $currentUser,
         private AccountPayloadFormatter $payload,
+        private AccountSheetRead $sheetRead,
         private AuditWriter $auditWriter
     ) {}
 
@@ -68,7 +71,7 @@ final class AccountService
      *
      * @return array{items: list<array<string, mixed>>, page: int, pageSize: int, total: int}
      */
-    public function listForUser(string $userUid, int $page = 1, int $pageSize = 25): array
+    public function listForUser(string $userUid, int $page = 1, int $pageSize = 25, bool $includeInactive = false): array
     {
         if ($page < 1) {
             throw new InvalidArgumentException('page must be 1 or greater');
@@ -78,7 +81,7 @@ final class AccountService
         }
 
         $items = [];
-        foreach ($this->accounts->findActiveByUserUid($userUid) as $account) {
+        foreach ($includeInactive ? $this->accounts->findAllByUserUid($userUid) : $this->accounts->findActiveByUserUid($userUid) as $account) {
             $items[] = $this->payload->account($account);
         }
 
@@ -103,8 +106,9 @@ final class AccountService
      * somebody else is refused with the same error as one that does not exist, so the endpoint
      * cannot be used to discover which account ids are real.
      *
-     * `total` is the account's full movement count rather than the size of the requested page,
-     * which is what lets the view offer pagination and say how much history exists.
+     * Reads are bounded: `countByAccountId()` reports the full population independently of any
+     * page, and `findByAccountIdPaged()` retrieves only the requested database page. The complete
+     * movement history is never loaded for an ordinary statement request.
      *
      * @return array{items: list<array<string, mixed>>, page: int, pageSize: int, total: int}
      */
@@ -112,7 +116,8 @@ final class AccountService
         string $userUid,
         string $accountPublicId,
         int $page = 1,
-        int $pageSize = 25
+        int $pageSize = 25,
+        ?MovementFilters $filters = null
     ): array {
         if ($page < 1) {
             throw new InvalidArgumentException('page must be 1 or greater');
@@ -131,16 +136,27 @@ final class AccountService
             throw new LogicException('Account has not been persisted');
         }
 
-        $all = $this->movements->findByAccountId($account->dbId);
-        $total = count($all);
-        // One query for the whole ledger and slice it, the same trade `listForUser` makes: the
-        // alternative is a count query plus a paged one, and the contract needs `total` for the
-        // page metadata regardless, so the single read is both cheaper and simpler to reason about.
-        $ledgerPage = array_slice($all, ($page - 1) * $pageSize, $pageSize);
+        $total = $this->movements->countByAccountIdFiltered($account->dbId, $this->filterArray($filters));
+        $ledgerPage = $this->movements->findByAccountIdPagedFiltered(
+            $account->dbId,
+            ($page - 1) * $pageSize,
+            $pageSize,
+            $this->filterArray($filters)
+        );
+
+        // Batched sheet resolution for consumption movements on this page: one bounded read,
+        // no per-movement query, no N+1. Recharges and unauthorized/unresolvable chains yield null.
+        $sourceRevisionIds = [];
+        foreach ($ledgerPage as $movement) {
+            if ($movement->type === MovementType::Consumption && $movement->sourceRevisionId !== null) {
+                $sourceRevisionIds[] = $movement->sourceRevisionId;
+            }
+        }
+        $sheetContexts = $this->sheetRead->contextsFor($userUid, $sourceRevisionIds);
 
         $items = [];
         foreach ($ledgerPage as $movement) {
-            $items[] = $this->payload->movement($movement, $account);
+            $items[] = $this->payload->movement($movement, $account, true, $sheetContexts);
         }
 
         return [
@@ -149,6 +165,33 @@ final class AccountService
             'pageSize' => $pageSize,
             'total' => $total,
         ];
+    }
+
+    /**
+     * Normalize optional filters into the array shape the repository expects.
+     *
+     * @param ?MovementFilters $filters
+     * @return array{from?: DateTimeImmutable, to?: DateTimeImmutable, type?: MovementType, search?: string|null}
+     */
+    private function filterArray(?MovementFilters $filters): array
+    {
+        if ($filters === null) {
+            return [];
+        }
+        $array = [];
+        if ($filters->from !== null) {
+            $array['from'] = $filters->from;
+        }
+        if ($filters->to !== null) {
+            $array['to'] = $filters->to;
+        }
+        if ($filters->type !== null) {
+            $array['type'] = $filters->type;
+        }
+        if ($filters->search !== null) {
+            $array['search'] = trim((string) $filters->search);
+        }
+        return $array;
     }
 
     /**

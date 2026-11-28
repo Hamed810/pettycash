@@ -308,7 +308,7 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
       expect(wrapper.findAll('[data-testid^="queue-row-"]'), 'the flat table is not the primary surface').toHaveLength(0)
     })
 
-    it('renders one sheet icon per row, aligned with title and reference', async () => {
+    it('renders one wallet icon per row beside the identifier below the title', async () => {
       const wrapper = await mountQueue([
         queueItem('tx-1', { sheetId: 'sheet-a' }),
         queueItem('tx-2', { sheetId: 'sheet-b' })
@@ -316,19 +316,18 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
       const rows = wrapper.findAll('[data-testid^="sheet-row-"]')
       expect(rows).toHaveLength(2)
       for (const row of rows) {
-        // One icon per row
+        // One wallet icon per row, beside the identifier below the title
         const icons = row.findAll('.sheet-row__icon')
         expect(icons).toHaveLength(1)
-        // Icon is a sibling of the text block, not nested inside it
-        const identity = row.find('.sheet-row__identity')
-        expect(identity.exists()).toBe(true)
-        expect(identity.find('.sheet-row__icon').exists()).toBe(true)
-        expect(identity.find('.sheet-row__text').exists()).toBe(true)
         // CompactIdentifier remains present
         expect(row.find('[data-testid="sheet-reference"]').exists()).toBe(true)
         expect(row.find('[data-testid="sheet-reference"]').classes()).toContain('compact-identifier')
         // Title button is present
         expect(row.find('[data-testid="sheet-title"]').exists()).toBe(true)
+        // The wallet icon is present and not the large document icon
+        const firstIcon = icons[0]!
+        expect(firstIcon.exists()).toBe(true)
+        expect(firstIcon.attributes('aria-hidden')).toBe('true')
       }
       // No duplicate icons within table rows (each row has exactly one, verified above)
       const tableIcons = wrapper.findAll('[data-testid^="sheet-row-"] .sheet-row__icon')

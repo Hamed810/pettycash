@@ -1,0 +1,179 @@
+# PROPOSED OpenAPI contract extension — Feature 010 purchaser account statement
+#
+# TRACEABLE REVIEW REFERENCE — INCORPORATED INTO CANONICAL CONTRACT.
+#
+# This file lives under specs/010-purchaser-account-statement/contracts/ and was the review
+# artifact for the Feature 010 API contract extension. Its approved additive changes have been
+# incorporated into the canonical contract:
+#   specs/001-pettycash-v1-core/contracts/ocs-api.yaml
+#
+# The canonical contract now declares:
+#   - GET /accounts: optional `includeInactive` boolean parameter (default false)
+#   - GET /accounts/{accountId}/movements: optional `from`, `to`, `type`, `search` filter
+#     parameters, deterministic ordering `occurredAt DESC, id DESC`, `422 FilterRejected`
+#   - Movement schema: nullable `sheet` (FinanceSheetRef: id, reference, title)
+#
+# Do not maintain two conflicting active contracts. This file is retained as a traceable
+# review reference only; it is superseded by the canonical contract and MUST NOT be edited
+# independently of it.
+#
+# All proposed changes are additive, backward-compatible, nullable, or optional-defaulted so
+# existing consumers are unaffected.
+
+openapi: 3.0.3
+info:
+  title: PettyCash OCS API — Feature 010 proposed extension
+  version: 1.0.0-proposed
+paths:
+  /accounts:
+    get:
+      tags: [Accounts]
+      summary: List the authenticated caller's petty-cash accounts
+      description: >
+        Proposed extension: add optional `includeInactive` parameter. Default `false`
+        preserves current active-only behavior (001 FR-020 sheet-creation account choice
+        unaffected). When `true`, inactive accounts are included with `active: false`
+        and their authoritative current balance (FR-010-013).
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: includeInactive
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: >-
+            Include deactivated accounts in the response. Default false preserves
+            existing active-only behavior.
+      responses:
+        '200':
+          $ref: '#/components/responses/AccountPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /accounts/{accountId}/movements:
+    get:
+      tags: [Accounts]
+      summary: List permitted account movements with optional filtering
+      description: >
+        Proposed extension: add `from`, `to`, `type`, and `search` filter parameters
+        applied server-side before pagination (FR-010-036 … FR-010-046). Ordering is
+        deterministic: `occurredAt DESC, id DESC` (FR-010-019). The `Movement` schema
+        gains a nullable `sheet` projection (ref + title) for expense consumptions
+        (FR-010-026 … FR-010-034).
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: >-
+            From date, inclusive by whole calendar day. Day boundaries follow the
+            existing purchaser sheet-list date filtering convention (FR-010-040).
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: >-
+            To date, inclusive by whole calendar day (FR-010-040).
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, charge, consumption]
+            default: all
+          description: >-
+            Movement type filter: all operations, account recharge (CHARGE), or
+            expense consumption (CONSUMPTION) (FR-010-036).
+        - name: search
+          in: query
+          required: false
+          schema: { type: string }
+          description: >-
+            Case-insensitive literal match on Cost Sheet title (expense) or
+            movement description (recharge), ignoring leading/trailing whitespace.
+            Empty search imposes no restriction (FR-010-041).
+      responses:
+        '200':
+          $ref: '#/components/responses/MovementPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+components:
+  schemas:
+    Movement:
+      type: object
+      required: [id, type, amount, balanceAfter, occurredAt]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [CHARGE, CONSUMPTION] }
+        amount: { $ref: '#/components/schemas/Money' }
+        balanceAfter: { $ref: '#/components/schemas/Money' }
+        description: { type: string }
+        sourceRevisionId: { type: string, format: uuid, nullable: true }
+        occurredAt: { type: string, format: date-time }
+        # Proposed addition (nullable, additive — existing consumers unaffected):
+        sheet:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/FinanceSheetRef'
+          description: >-
+            Proposed: the originating Cost Sheet reference and title for an expense
+            consumption; null for a recharge and for unresolvable chains
+            (FR-010-026 … FR-010-034).
+
+    FinanceSheetRef:
+      type: object
+      required: [id, reference, title]
+      properties:
+        id: { type: string, format: uuid }
+          description: Authoritative public sheet identifier
+        reference: { type: string, format: uuid }
+          description: Public sheet UUID (may accompany title in the UI)
+        title: { type: string }
+          description: Authoritative current Cost Sheet title
+
+  parameters:
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+
+  responses:
+    AccountPage:
+      description: Paged accounts (unchanged schema)
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/PageMeta'
+              - type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Account' } }
+    MovementPage:
+      description: Paged account movements (unchanged wrapper; Movement gains `sheet`)
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/PageMeta'
+              - type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Movement' } }

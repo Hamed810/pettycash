@@ -90,12 +90,15 @@ operational condition, not a rare accident. See **research.md** Decision 17.
 
 **Constraints**: Persian RTL V1 UI with all listed elements (sheet status, transaction status, current stage, prior decisions, history, evidence) visible without horizontal scroll at 390px viewport, status color/icon meeting WCAG AA contrast, text ≥12pt Persian font; server-authoritative authorization with explicit multi-role decision matrix: self-review permitted when user holds required review role + scope + stage permission, ownership grants purchaser rights only; append-only business audit with minimum 7-year retention; immutable prior revisions; no destructive migration of historical data; atomic workflow and ledger changes; shared finance queue; no automatic escalation or mutation retry; no independent authentication, logging, backup, or file system; evidence file size capped at 100 MB per file by a ceiling PettyCash enforces itself, refusing anything larger regardless of the host file service limit, with a host limit below 100 MB still rejecting first and reported separately as a host-limit failure (FR-074, clarified 2026-10-02); purchasers with no rial account record get a default rial account auto-created on first sheet creation (idempotent provisioning per FR-020); where a rial account exists but is inactive the attempt is refused with `422` and only an administrator restores it (FR-014/FR-020, clarified 2026-10-08); public evidence links have configurable TTL (default 30 days, max 1 year) with per-access audit logging in configuration audit per FR-031; reporting periods for group exports are **Jalali in-progress periods** (current month, quarter and year), resolved at query time to inclusive Gregorian date ranges in the requesting account's time zone, and are mutually exclusive with an explicit custom date range, per FR-068 as designed under **Jalali Reporting Periods (FR-068)**
 
-**Scale/Scope**: Eight user journeys, **92** functional requirements, five business roles, three review
+**Scale/Scope**: Eight user journeys, **94** functional requirements, five business roles, three review
 stages, **15** persistent entity families, a role-aware dashboard, reports, and Excel,
 CSV, PDF, and grouped-evidence export. The 2026-10-23 clarification adds FR-089–FR-092 and SC-017
 without adding a persisted entity: initial creation accepts all optional draft fields, receipts can be
 selected before the first save, saving never requires a receipt, and submission/resubmission enforce
-the active expense type's `evidence_required` rule per transaction.
+the active expense type's `evidence_required` rule per transaction. The 2026-11-27 reconciliation
+counts FR-093 (added 2026-11-24, purchaser CREATE cancellation destination) and FR-094 (the
+server-computed `effectiveDecisions` projection) — both additive response/documentation changes with
+no persisted entity, no schema change, and no migration.
 
 ## Constitution Check
 
@@ -627,6 +630,51 @@ support is proposed later it MUST first re-verify the exact requirements against
 Nextcloud and Oracle versions — the limits above reflect Nextcloud 34 documentation and may change —
 and MUST be accompanied by an explicit compatibility and migration plan approved before any schema
 change.
+
+### EffectiveDecisions projection (2026-11-27 owner-approved additive contract amendment; `T442`–`T444`)
+
+The 2026-11-27 clarification (FR-094) adds one additive response field: `TransactionDetail.effectiveDecisions`
+(`Decision[]`), the owner-approved **Option B** server-computed projection that lets the purchaser
+decision summary (005 `FR-005-074`/`T090`) present each stage's effective APPROVE/REJECT decision
+without client-side effectiveness rules. The contract amendment itself is already applied to
+`contracts/ocs-api.yaml` by that documentation pass; this plan records the delivery approach.
+
+**Approach:**
+
+1. **Reuse the authoritative semantics — no new rule.** The projection reads only decisions joined
+   to the transaction's **active revision** (the `SheetSummaryQuery::rowsForSheet()` join pattern:
+   `pettycash_transactions.active_revision_id` → revisions → `pettycash_workflow_decisions`, at most
+   one row per `(revision_id, stage)` by the existing unique index) and evaluates the existing
+   `SheetTotals::effectiveOutcome(finance, senior, costCenter)`. When the effective outcome is
+   `null` — the most advanced decision on the active revision is a RETURN — the projection is empty;
+   otherwise it emits the recorded per-stage APPROVE/REJECT decisions ordered Cost Center →
+   Senior → Finance. No status inference, no chronological segmentation, no fabricated data.
+2. **Emission point.** `TransactionPayloadFormatter::detail()` merges the projection into the
+   detail payload next to the unchanged `decisions[]`; because `DecisionResult.transaction`
+   embeds the detail payload, the projection flows there automatically. `summary()` is unchanged.
+3. **Additive compatibility.** No existing field, requirement list, `decisions[]` entry, audit
+   payload, or revision field changes. The generated and hand-written types gain the field through
+   `scripts/validate-openapi.sh --write` in the implementation slice (the 2026-11-27 documentation
+   pass deliberately did not regenerate, so the drift gate reports the amendment until `T442`).
+   Strict response-shape contract fixtures that enumerate detail properties gain the new property
+   in the same slice.
+4. **No access widening.** The projection reuses the `Decision` schema verbatim for callers already
+   authorized to read the transaction; it adds no identity field, no new endpoint, no schema or
+   migration, and no workflow state-machine, authorization, or financial-rule change.
+5. **Deliberate semantic distinction (documented, not a contradiction).** `stageApprovedTotals`
+   follows the stage-figures semantics (a cost-center approval still counts after a senior returns
+   the transaction), while `effectiveDecisions` follows the headline `effectiveOutcome` semantics
+   (a returned revision presents nothing as currently effective). `SheetTotals` documents both
+   groupings deliberately; the two aggregates coexist and neither replaces the other.
+
+**Files expected to change (`T442`–`T444`)**: `lib/Infrastructure/Http/TransactionPayloadFormatter.php`
+(projection emission; `detail()` only), the effectiveness helper wiring (reusing
+`lib/Domain/Expense/SheetTotals.php::effectiveOutcome()` unchanged; a domain/application-level
+helper is added only if the formatter cannot reuse it directly without duplication),
+`src/generated/api.ts` + `src/types/api.ts` (regenerated through `scripts/validate-openapi.sh
+--write`, never hand-edited), targeted tests (formatter unit, contract service/controller, and the
+ten-scenario acceptance matrix), and documentation. No migration, schema, workflow state-machine,
+authorization, or financial-rule file changes.
 
 ## Complexity Tracking
 

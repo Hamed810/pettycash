@@ -331,6 +331,36 @@ availability is out of scope and MUST NOT be adopted for this change. An inactiv
 account is not corruption and remains readable, preserving read-only history where the stored
 reference is sound.
 
+### Session 2026-11-27
+
+- Q: How can the purchaser decision summary (005 FR-005-074) select the effective APPROVE/REJECT
+  decision per review stage without a client-side effectiveness rule, given that the wire `Decision`
+  carries no revision attribution and the authoritative effectiveness semantics exist only
+  server-side? → A: **A server-computed projection.** The product owner approved, as Option B, one
+  additive field on the transaction detail response: `effectiveDecisions: Decision[]`, computed by
+  the server from the existing authoritative workflow and revision rules. The projection carries at
+  most one decision per stage (Cost Center, Senior, Finance), at most three entries in that
+  deterministic order, and only effective APPROVE or REJECT decisions recorded on the transaction's
+  **active revision**. RETURN decisions are excluded; a revision whose review concluded in a RETURN
+  presents no decision from that revision as currently effective; superseded-revision decisions are
+  excluded because only active-revision decisions are read; and stages without an effective decision
+  are simply absent, with an empty array as the real answer when nothing is effective. The field
+  reuses the existing `Decision` representation verbatim and widens no reviewer-identity access
+  beyond what `decisions[]` already discloses to the same authorized callers. Effectiveness is never
+  inferred from status labels, and no reviewer identity or explanation is fabricated.
+
+**Recorded 2026-11-27:** this session adds **FR-094**, moving the requirement count from **92** to
+**94** (plan.md's Scale/Scope count still read 92 because the 2026-11-24 FR-093 addition was not
+separately reconciled; both steps are reconciled here and existing IDs are not renumbered). No new
+success criterion is added: the projection's observable behavior is the ten-scenario acceptance
+matrix owned by 001 `T442`–`T444` and consumed by 005 `T090`/`T091`. The contract amendment
+(`TransactionDetail.effectiveDecisions`) is applied by this documentation pass under the owner's
+explicit additive-contract authorization; the generated client is intentionally **not** regenerated
+here, so the drift gate reports the amendment until `T442` regenerates `src/generated/api.ts`. No
+schema, migration, workflow state-machine, authorization, financial-rule, or application source
+change is authorized or performed by this record, and existing `decisions[]`, audit, and revision
+payload fields are unchanged.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Capture and Submit Expenses (Priority: P1)
@@ -852,8 +882,25 @@ of all primary workflow actions.
   administrator acts (FR-020) — a **suspended baseline, not a withdrawn requirement**, since
   the obligation remains live until an administrator's deliberate act lifts it. Clarified
   2026-10-08.
+  **Inactive account history read (Feature 010, owner-approved, 2026-11-25).** A purchaser MAY read
+  their own deactivated accounts and their authorized movement histories on the purchaser Accounts
+  page, wherever existing authorization permits. Existing ownership restrictions (FR-003, FR-009),
+  account activation policies, posting and settlement restrictions, the active-account requirement
+  for sheet creation (FR-020), and default account-list behavior are unchanged. Inactive account
+  visibility grants read access only and does not confer any mutation right.
 - **FR-015**: Finance MUST be able to charge a selected user petty-cash account and record the
   amount, date, description, currency, and resulting balance as an account movement.
+  **Purchaser account statement read contract (Feature 010, owner-approved, 2026-11-25).** The
+  purchaser account statement read path (GET /accounts/{accountId}/movements) MUST expose:
+  authoritative recorded movement timestamps (`occurredAt`); authoritative recorded historical
+  balances (`balanceAfter`) supplied by the server and never client-derived; stable newest-first
+  ordering (`occurredAt DESC, id DESC`); server-side filtering over the complete authorized history
+  before pagination (from, to, type, search); database-level pagination with a filtered total count;
+  and an authorized, nullable Cost Sheet reference (`id`, `reference`, `title`) for expense
+  consumptions, disclosed only when the caller is authorized to view the sheet. Original movement
+  amounts, currency-specific precision, valid negative balances, independent financial movements,
+  and existing account isolation are preserved. No client-side authoritative balance reconstruction
+  is permitted, and no schema change or migration is introduced by this read contract.
 - **FR-016**: V1 finance work MUST use a shared queue in which every finance officer can view and
   act on every transaction that has reached the finance stage.
 - **FR-017**: Sensitive changes to assignments, expense types, currencies, **petty-cash accounts**,
@@ -1369,6 +1416,7 @@ of all primary workflow actions.
 
 - **FR-071**: The V1 interface MUST be Persian and right-to-left, with all listed elements (sheet status, transaction status, current stage, prior decisions, history, evidence) visible without horizontal scroll at 390px viewport, status color/icon meeting WCAG AA contrast, text ≥12pt Persian font, and adapt to desktop and mobile-sized screens.
   **Keyboard operability (Clarified 2026-10-07).** In addition, a user MUST be able to complete each **primary journey** — the journeys exercised by User Stories 1–7 — **using the keyboard alone**, without a pointer, and every interactive element reached that way MUST present a **visible focus indicator**. "Visible" means a perceivable change to the focused element; a focus indicator that the active host theme renders as absent is a defect, because a keyboard user is then given no indication of where focus is. This is a usability floor, not a full accessibility conformance claim: **screen-reader semantics — form control label association, error-message association with the offending field, and announced status for mutations — are deferred to V2** under FR-076. (Recorded 2026-10-07: `quickstart.md:229` instructed testers to validate keyboard navigation, visible focus, dialog containment/return, labels, error association and live mutation feedback, but no requirement, task or success criterion covered any of them, so the checklist asserted checks that nothing owned while FR-071 promised only contrast, font size and no horizontal scroll. The two criteria V1 adopts are added here and to SC-009; the three deferred items are struck from `quickstart.md`.)
+  **Feature 010 localization exception (owner-approved, 2026-11-25).** The purchaser Accounts page (`/accounts`, Feature 010) is a narrow, surface-scoped exception to the Persian-only clause: it MAY render in English left-to-right as well as Persian right-to-left, with localized interface labels, localized dates, and localized financial formatting, following `005 FR-005-001 … FR-005-005`. Text direction derives from the active language at the application shell; the page MUST NOT hardcode a direction. All other V1 surfaces remain Persian and right-to-left only, and this exception does not authorize an application-wide multilingual UI. The 390px no-horizontal-scroll floor is preserved for every surface except the account-card strip and the statement table on the Accounts page, each of which MAY scroll horizontally within its own self-contained container (see the narrow-screen exception below). This exception does not weaken Persian RTL behavior on any surface.
 - **FR-072**: The primary workflow MUST be usable in Chrome 120+, Edge 120+, and Firefox 115+ (ESR).
 - **FR-073**: The product MUST support the documented V1 operating scale of up to 100 active users
   and 10,000 expense transactions per year without loss of correctness, with p95 latency <3s for
@@ -1423,6 +1471,12 @@ of all primary workflow actions.
   automatically resume interrupted operations.
 - **FR-076**: Independent application backup and restore, active multilingual UI, a standalone
   mobile application, and advanced dashboard shortcuts MUST remain outside V1.
+  **Feature 010 multilingual exception (owner-approved, 2026-11-25).** "Active multilingual UI" is
+  outside V1 except for the purchaser Accounts page (`/accounts`, Feature 010), which MAY render in
+  English left-to-right as well as Persian right-to-left, with localized interface labels, localized
+  dates, and localized financial formatting, following `005 FR-005-001 … FR-005-005`. This is a
+  narrowly scoped, surface-scoped exception; it does not authorize an application-wide multilingual
+  UI, and all other V1 surfaces remain Persian-only as required by FR-071.
   **Accessibility conformance beyond the V1 floor (Clarified 2026-10-07):** form control label
   association, error-message association with the offending field, and announced (live-region) status
   for mutations MUST remain outside V1, alongside full accessibility conformance auditing. V1's stated
@@ -1573,6 +1627,29 @@ of all primary workflow actions.
   requirements and tests. Embedded OPEN-sheet transaction workflows are not altered by this
   requirement. This requirement does not alter authorization, financial rules, workflow state
   transitions, API contracts, or database schema.
+- **FR-094**: The transaction detail payload MUST expose a server-computed `effectiveDecisions`
+  projection (type `Decision[]`, additive to `TransactionDetail` and therefore also present on the
+  embedded `DecisionResult.transaction`) so an authorized purchaser client can present each review
+  stage's effective final decision without deriving effectiveness client-side. The server MUST
+  compute the projection from the existing authoritative workflow and revision semantics — decisions
+  joined to the transaction's **active revision** only, evaluated with the existing
+  `SheetTotals::effectiveOutcome()` rule — and MUST NOT infer outcomes from status labels, fabricate
+  reviewer identities or explanations, or introduce a second decision vocabulary. The projection
+  MUST contain at most one decision per review stage and at most three decisions in total, ordered
+  deterministically Cost Center → Senior → Finance, and MUST contain only effective APPROVE or
+  REJECT decisions: decisions from superseded revisions are excluded by the active-revision scoping;
+  RETURN decisions are excluded; a revision whose review concluded in a RETURN presents no decision
+  from that revision as currently effective (its earlier approvals still count towards the sheet's
+  `stageApprovedTotals`, which follow the deliberately different stage-figures semantics); and
+  stages without an effective decision are absent, with an empty array as the real answer when no
+  effective decisions exist. Each entry reuses the `Decision` schema verbatim — authoritative stage,
+  decision value, reviewer identity and role at the time, decision timestamp, and recorded
+  explanation — and the field widens no access beyond what `decisions[]` already discloses to the
+  same authorized callers. The amendment is additive: no existing response field, schema
+  requirement, `decisions[]` entry, audit history, or revision field changes; legacy clients that do
+  not know the field are unaffected; and a client written before the backend delivery MUST treat a
+  missing field as "not yet delivered" and MUST NOT synthesize the projection. Manager-facing
+  history presentation is unchanged.
 - **FR-077**: PettyCash MUST remain database-portable across the declared V1 database backends:
   MySQL/MariaDB, PostgreSQL, and SQLite. The MariaDB development environment is not an
   application-level dependency, and behavior MUST remain equivalent across the declared backends.

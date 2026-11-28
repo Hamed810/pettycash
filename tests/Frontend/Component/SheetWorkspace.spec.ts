@@ -4,8 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHashHistory, type Router } from 'vue-router'
 import SheetListView from '@/views/sheets/SheetListView.vue'
 import SheetDetailView from '@/views/sheets/SheetDetailView.vue'
+import StatusBadge from '@/components/shared/StatusBadge.vue'
 import { useSheetStore } from '@/stores/sheets'
 import { routes } from '@/router'
+import { installStatementReturnTracking } from '@/utils/accountStatementSession'
 import { formatNumber } from '@/utils/number'
 import type { AuditEvent, Money, SheetDetail, SheetSummary, TransactionStatus, TransactionSummary } from '@/types/api'
 
@@ -217,6 +219,7 @@ describe('sheet workspace (UI-PUR-005/006)', () => {
 		pinia = createPinia()
 		setActivePinia(pinia)
 		router = createRouter({ history: createWebHashHistory(), routes })
+		installStatementReturnTracking(router)
 		ocsRequest.mockReset()
 	})
 
@@ -402,6 +405,55 @@ describe('sheet workspace (UI-PUR-005/006)', () => {
 		for (const badge of badges) expect(badge.text()).toBe('—')
 	})
 
+	it.each([
+		'COST_CENTER_REJECTED',
+		'SENIOR_REJECTED',
+		'COMPLETED_REJECTED',
+	] as TransactionStatus[])('unifies the effective rejected status $status under the purchaser label (T089)', async (status) => {
+		stubTransport({ sheet: sheetFixture({ transactions: [transactionFixture('tx-1', { status })] }) })
+		const wrapper = await mountAt('/sheets/sh-1', SheetListView)
+
+		const badge = wrapper.find('[data-test="transaction-status-badge"]')
+		expect(badge.exists()).toBe(true)
+		expect(badge.text()).toBe('transactions.status.rejected')
+	})
+
+	it('presents the final approval under the unified purchaser label (T089)', async () => {
+		stubTransport({
+			sheet: sheetFixture({ transactions: [transactionFixture('tx-1', { status: 'COMPLETED_APPROVED' as TransactionStatus })] })
+		})
+		const wrapper = await mountAt('/sheets/sh-1', SheetListView)
+
+		const badge = wrapper.find('[data-test="transaction-status-badge"]')
+		expect(badge.exists()).toBe(true)
+		expect(badge.text()).toBe('transactions.status.approved')
+	})
+
+	it.each([
+		['DRAFT', 'reviews.status.draft'],
+		['AWAITING_COST_CENTER_REVIEW', 'workspace.status.awaitingCostCenterReview'],
+		['COST_CENTER_APPROVED', 'reviews.status.costCenterApproved'],
+		['SENIOR_APPROVED', 'reviews.status.seniorApproved'],
+		['AWAITING_PURCHASER_CORRECTION', 'workspace.status.awaitingPurchaserCorrection'],
+	] as [TransactionStatus, string][])('preserves the existing label for $status (T089)', async (status, expectedKey) => {
+		stubTransport({ sheet: sheetFixture({ transactions: [transactionFixture('tx-1', { status })] }) })
+		const wrapper = await mountAt('/sheets/sh-1', SheetListView)
+
+		const badge = wrapper.find('[data-test="transaction-status-badge"]')
+		expect(badge.exists()).toBe(true)
+		expect(badge.text()).toBe(expectedKey)
+	})
+
+	it('leaves the shared StatusBadge vocabulary unchanged for manager-facing consumers (T089)', async () => {
+		// The purchaser table overrides the label through the badge's prop; the badge's own
+		// internal map — which the manager-facing surfaces consume — must still carry the
+		// per-stage vocabulary.
+		const badge = mount(StatusBadge, { props: { status: 'COST_CENTER_REJECTED' }, attachTo: document.body })
+		expect(badge.text()).toBe('reviews.status.costCenterRejected')
+		const approved = mount(StatusBadge, { props: { status: 'COMPLETED_APPROVED' }, attachTo: document.body })
+		expect(approved.text()).toBe('reviews.status.completedApproved')
+	})
+
 	it('names the missing server-enforced fields and a required receipt, never an unknown state', async () => {
 		stubTransport({
 			sheet: sheetFixture({
@@ -577,5 +629,177 @@ describe('sheet workspace (UI-PUR-005/006)', () => {
 		expect(ocsRequest.mock.calls.some((call) => /\/transactions\/tx-1\/audit\?.*page=2/.test(String((call[0] as { url?: string })?.url ?? '')))).toBe(true)
 		expect(wrapper.findAll('[data-test="history-event"]')).toHaveLength(4)
 		expect(wrapper.findAll('[data-test="history-load-more"]')).toHaveLength(0)
+	})
+
+	describe('workspace return origin (account-statement-sheet-return)', () => {
+
+		it('returns to Accounts when opened from Accounts (header close)', async () => {
+			stubTransport()
+			await router.push('/accounts')
+			await router.push('/sheets/sh-1')
+			await router.isReady()
+			const wrapper = track(mount(SheetListView, {
+				global: { plugins: [pinia, router] },
+				attachTo: document.body
+			}))
+			await flushPromises()
+
+			expect(wrapper.find('[data-test="sheet-workspace"]').exists()).toBe(true)
+
+			await wrapper.find('[data-test="close-sheet-workspace"]').trigger('click')
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('accounts')
+		})
+
+		it('returns to Sheets when opened from Sheets (header close)', async () => {
+			stubTransport()
+			const wrapper = await mountAt('/sheets', SheetListView)
+			await wrapper.find('[data-sheet-open="sh-1"]').trigger('click')
+			await flushPromises()
+
+			expect(wrapper.find('[data-test="sheet-workspace"]').exists()).toBe(true)
+
+			await wrapper.find('[data-test="close-sheet-workspace"]').trigger('click')
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('sheets')
+		})
+
+		it('falls back to Sheets on direct entry (header close)', async () => {
+			stubTransport()
+			const wrapper = await mountAt('/sheets/sh-1', SheetDetailView)
+
+			await wrapper.find('[data-test="close-sheet-workspace"]').trigger('click')
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('sheets')
+		})
+
+		it('returns to Accounts when opened from Accounts (Escape)', async () => {
+			stubTransport()
+			await router.push('/accounts')
+			await router.push('/sheets/sh-1')
+			await router.isReady()
+			const wrapper = track(mount(SheetListView, {
+				global: { plugins: [pinia, router] },
+				attachTo: document.body
+			}))
+			await flushPromises()
+
+			await wrapper.find('[data-test="sheet-workspace"]').trigger('keydown', { key: 'Escape' })
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('accounts')
+		})
+
+		it('returns to Sheets when opened from Sheets (Escape)', async () => {
+			stubTransport()
+			const wrapper = await mountAt('/sheets', SheetListView)
+			await wrapper.find('[data-sheet-open="sh-1"]').trigger('click')
+			await flushPromises()
+
+			await wrapper.find('[data-test="sheet-workspace"]').trigger('keydown', { key: 'Escape' })
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('sheets')
+		})
+
+		it('returns to Accounts when opened from Accounts (scrim click)', async () => {
+			stubTransport()
+			await router.push('/accounts')
+			await router.push('/sheets/sh-1')
+			await router.isReady()
+			const wrapper = track(mount(SheetListView, {
+				global: { plugins: [pinia, router] },
+				attachTo: document.body
+			}))
+			await flushPromises()
+
+			await wrapper.find('[data-test="sheet-workspace-scrim"]').trigger('click')
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('accounts')
+		})
+
+		it('returns to Sheets when opened from Sheets (scrim click)', async () => {
+			stubTransport()
+			const wrapper = await mountAt('/sheets', SheetListView)
+			await wrapper.find('[data-sheet-open="sh-1"]').trigger('click')
+			await flushPromises()
+
+			await wrapper.find('[data-test="sheet-workspace-scrim"]').trigger('click')
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('sheets')
+		})
+
+		it('returns to Accounts when opened from Accounts (footer close)', async () => {
+			stubTransport()
+			await router.push('/accounts')
+			await router.push('/sheets/sh-1')
+			await router.isReady()
+			const wrapper = track(mount(SheetListView, {
+				global: { plugins: [pinia, router] },
+				attachTo: document.body
+			}))
+			await flushPromises()
+
+			await wrapper.find('[data-test="close-sheet-workspace-footer"]').trigger('click')
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('accounts')
+		})
+
+		it('returns to Sheets when opened from Sheets (footer close)', async () => {
+			stubTransport()
+			const wrapper = await mountAt('/sheets', SheetListView)
+			await wrapper.find('[data-sheet-open="sh-1"]').trigger('click')
+			await flushPromises()
+
+			await wrapper.find('[data-test="close-sheet-workspace-footer"]').trigger('click')
+			await flushPromises()
+
+			expect(router.currentRoute.value.name).toBe('sheets')
+		})
+
+		it('does not inherit stale Accounts origin when opening from Sheets later', async () => {
+			stubTransport()
+
+			// Step 1: Accounts -> sheet-detail (origin = 'accounts'), then close back to Accounts
+			await router.push('/accounts')
+			await router.push('/sheets/sh-1')
+			await router.isReady()
+			const w1 = track(mount(SheetListView, {
+				global: { plugins: [pinia, router] },
+				attachTo: document.body
+			}))
+			await flushPromises()
+			expect(w1.find('[data-test="sheet-workspace"]').exists()).toBe(true)
+
+			await w1.find('[data-test="close-sheet-workspace"]').trigger('click')
+			await flushPromises()
+			expect(router.currentRoute.value.name).toBe('accounts')
+			w1.unmount()
+
+			// Step 2: Navigate to Sheets list (origin still 'accounts' in the session)
+			await router.push('/sheets')
+			await router.isReady()
+
+			// Step 3: Open a sheet from Sheets (origin must be reset to null)
+			const w2 = track(mount(SheetListView, {
+				global: { plugins: [pinia, router] },
+				attachTo: document.body
+			}))
+			await flushPromises()
+			await w2.find('[data-sheet-open="sh-1"]').trigger('click')
+			await flushPromises()
+			expect(w2.find('[data-test="sheet-workspace"]').exists()).toBe(true)
+
+			// Close -> must go to Sheets, not Accounts
+			await w2.find('[data-test="close-sheet-workspace"]').trigger('click')
+			await flushPromises()
+			expect(router.currentRoute.value.name).toBe('sheets')
+		})
 	})
 })

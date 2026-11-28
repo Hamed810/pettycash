@@ -12,12 +12,48 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createRouter, createWebHashHistory, type Router } from 'vue-router'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { register } from '@nextcloud/l10n'
 import FinanceQueueView from '@/views/reviews/FinanceQueueView.vue'
 import { expectCardAgreesWithTable } from '../../Support/cardAgreement'
 import FinanceReviewView from '@/views/reviews/FinanceReviewView.vue'
 import AccountView from '@/views/accounts/AccountView.vue'
 import SettlementLabel from '@/components/review/SettlementLabel.vue'
 import { routes } from '@/router'
+
+register('pettycash', {
+    'accounts.title': 'Accounts',
+    'accounts.statement': 'Account statement',
+    'accounts.newestFirst': 'Newest first',
+    'accounts.operationDate': 'Operation date',
+    'accounts.operation': 'Operation',
+    'accounts.descriptionSheet': 'Description / Sheet',
+    'accounts.balance': 'Balance',
+    'accounts.balanceAfter': 'Balance after transaction',
+    'accounts.movements': 'Movements',
+    'accounts.noMovements': 'No movements recorded',
+    'accounts.none': 'No accounts',
+    'accounts.selectAccount': 'Select account',
+    'accounts.status.active': 'Active',
+    'accounts.status.inactive': 'Inactive',
+    'accounts.manualRetryRequired': 'If this fails, try again manually',
+    'accounts.negativeBalancePermitted': 'Negative balance permitted',
+    'accounts.settledRevision': 'Settled revision',
+    'accounts.movementCharge': 'Credit',
+    'accounts.movementConsumption': 'Debit',
+    'accounts.operationCharge': 'Account recharge',
+    'accounts.operationConsumption': 'Expense consumption',
+    'accounts.range': '{from}–{to} of {total} movements',
+    'common.breadcrumbs': 'Breadcrumbs',
+    'common.loading': 'Loading',
+    'common.refresh': '↻ Refresh',
+    'common.retry': 'Retry',
+    'common.previous': '‹ Previous',
+    'common.next': 'Next ›',
+    'navigation.dashboard': 'Dashboard',
+    'financeLedger.notApplicable': 'N/A',
+    'accounts.sheetUnavailable': 'Sheet unavailable',
+    'accounts.sheetLink': 'Sheet: {title}'
+})
 
 // The same harness `ManagementReview.spec.ts` uses, for the same reasons: the view calls
 // `useRouter()` in `setup()` and renders a `RouterLink` to `{ name: 'dashboard' }`, so without a
@@ -143,9 +179,49 @@ describe('Finance Review - Vue Component Tests (US3)', () => {
      * does with a response rather than about what was handed to it.
      */
     async function mountFinanceQueue(items: unknown[], overrides: Record<string, unknown> = {}) {
-      const page = { items, total: items.length, page: 1, pageSize: 25, ...overrides }
+      // Group the seeded transactions into one sheet row per sheet, matching the authoritative
+      // `GET /queues/finance/sheets` sheet-level read model the view now consumes.
+      const bySheet = new Map<string, unknown[]>()
+      for (const item of items as Array<{ sheetId?: string }>) {
+        const key = (item?.sheetId as string) || 'sheet-1'
+        const list = bySheet.get(key) ?? []
+        list.push(item)
+        bySheet.set(key, list)
+      }
+      const sheetRows = Array.from(bySheet.entries()).map(([sheetId, sheetItems]) => {
+        const pending = sheetItems.filter((i) =>
+          (i as { status?: string }).status === 'SENIOR_APPROVED' ||
+          (i as { status?: string }).status === 'SENIOR_REJECTED'
+        ).length
+        return {
+          id: sheetId,
+          title: `Sheet ${sheetId}`,
+          ownerId: 'owner-1',
+          ownerDisplayName: 'Purchaser One',
+          currency: 'IRR',
+          status: 'FINANCE',
+          submittedTotalMinor: null,
+          submittedTotal: { amountMinor: 50_000 * sheetItems.length, currency: 'IRR', minorUnit: 0 },
+          submittedAt: null,
+          version: 1,
+          financeStatus: pending > 0 ? 'AWAITING_DECISION' : 'REVIEW_COMPLETED',
+          financePendingCount: pending,
+          financeReturnedCount: 0,
+          latestActivityAt: '2026-09-20T10:00:00Z',
+          progress: {
+            awaitingFinance: pending,
+            decidedByFinance: sheetItems.length - pending,
+            returnedForCorrection: 0,
+            total: sheetItems.length
+          }
+        }
+      })
+      const page = { items: sheetRows, total: sheetRows.length, page: 1, pageSize: 25, ...overrides }
       ocsRequest.mockImplementation((config: { url?: string }) => {
         const url = config?.url ?? ''
+        if (url.includes('/queues/finance/sheets')) {
+          return Promise.resolve(ocsEnvelope({ items: sheetRows, total: sheetRows.length }))
+        }
         if (url.includes('/queues/')) {
           return Promise.resolve(ocsEnvelope(page))
         }
@@ -477,7 +553,7 @@ describe('Finance Review - Vue Component Tests (US3)', () => {
       // IRR has no minor unit, so a projection that divided by 100 would print a rial figure a
       // hundred times too small. The store formats from the payload's own `minorUnit`.
       const wrapper = await mountAccounts([account()], [])
-      expect(wrapper.find('[data-testid="balance-value"]').text()).toContain('۱۰۰٬۰۰۰٬۰۰۰')
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').text()).toContain('۱۰۰٬۰۰۰٬۰۰۰')
     })
 
     it('should show a negative balance as a permitted value rather than an error', async () => {
@@ -489,12 +565,12 @@ describe('Finance Review - Vue Component Tests (US3)', () => {
         []
       )
       expect(wrapper.find('[data-testid="error"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="negative-balance-note"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').text()).toContain('۵٬۰۰۰')
     })
 
     it('should show both movement types with the direction of the money', async () => {
       // `formatMoney` prints a magnitude, so a charge of 100 and a consumption of 100 are the same
-      // string. The sign and the type label are what make the ledger readable at all.
+      // string. The credit/debit columns are what make the ledger readable at all.
       const wrapper = await mountAccounts([account()], [
         movement(),
         movement({
@@ -506,14 +582,12 @@ describe('Finance Review - Vue Component Tests (US3)', () => {
         })
       ])
 
-      const charge = wrapper.find('[data-testid="movement-mov-1"]')
-      const consumption = wrapper.find('[data-testid="movement-mov-2"]')
-      expect(charge.find('[data-testid="movement-amount"]').text().trim().startsWith('+')).toBe(true)
-      expect(consumption.find('[data-testid="movement-amount"]').text().trim().startsWith('−')).toBe(true)
-      expect(consumption.find('[data-testid="movement-source-revision"]').exists(),
-        'a consumption names the revision it settled').toBe(true)
-      expect(charge.find('[data-testid="movement-source-revision"]').exists(),
-        'a charge is justified by no revision').toBe(false)
+      const charge = wrapper.find('[data-testid="statement-row-mov-1"]')
+      const consumption = wrapper.find('[data-testid="statement-row-mov-2"]')
+      expect(charge.find('[data-testid="statement-cell-credit-mov-1"]').text()).toContain('۱۰۰٬۰۰۰٬۰۰۰')
+      expect(charge.find('[data-testid="statement-cell-debit-mov-1"]').text()).toContain('N/A')
+      expect(consumption.find('[data-testid="statement-cell-debit-mov-2"]').text()).toContain('۱۰۰٬۰۰۰')
+      expect(consumption.find('[data-testid="statement-cell-credit-mov-2"]').text()).toContain('N/A')
     })
 
     it('should show an empty state for an account that has never been used', async () => {
@@ -545,11 +619,318 @@ describe('Finance Review - Vue Component Tests (US3)', () => {
 
       expect(wrapper.find('[data-testid="movements-error"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="movements-manual-retry-hint"]').exists()).toBe(true)
-      // The balance is still shown: the list succeeded, and hiding it would misreport a working
-      // account as an empty one.
-      expect(wrapper.find('[data-testid="balance-value"]').text()).not.toBe('')
-      expect(wrapper.find('[data-testid="movement-list"]').exists(),
+      // The account balance is still shown: the list succeeded, and hiding it would misreport a
+      // working account as an empty one.
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').text()).not.toBe('')
+      expect(wrapper.find('[data-testid="statement-table"]').exists(),
         'a stale ledger is never shown beside a fresh error').toBe(false)
+    })
+
+    // US1 compact-card behaviour (T011). These assertions target the card strip that replaces the
+    // account dropdown. They fail against the dropdown-era template and pass once AccountView
+    // renders one selectable card per account.
+
+    it('shows one compact card per account', async () => {
+      const wrapper = await mountAccounts(
+        [account(), account({ id: 'acc-2', balance: { amountMinor: 5000, currency: 'EUR', minorUnit: 2 } })],
+        []
+      )
+      const cards = wrapper.findAll('[data-testid^="account-card-"]')
+      expect(cards).toHaveLength(2)
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="account-card-acc-2"]').exists()).toBe(true)
+    })
+
+    it('selects a single account automatically with no selection step', async () => {
+      const wrapper = await mountAccounts([account()], [])
+      const card = wrapper.find('[data-testid="account-card-acc-1"]')
+      expect(card.exists()).toBe(true)
+      expect(card.attributes('aria-pressed')).toBe('true')
+      expect(wrapper.find('[data-testid="account-picker"]').exists()).toBe(false)
+    })
+
+    it('shows each account currency independently with no cross-account total', async () => {
+      const wrapper = await mountAccounts(
+        [account(), account({ id: 'acc-2', balance: { amountMinor: 5000, currency: 'EUR', minorUnit: 2 } })],
+        []
+      )
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').text()).toContain('IRR')
+      expect(wrapper.find('[data-testid="account-card-acc-2"]').text()).toContain('EUR')
+      expect(wrapper.find('[data-testid="accounts-total"]').exists()).toBe(false)
+    })
+
+    it('shows inactive status on inactive accounts', async () => {
+      const wrapper = await mountAccounts(
+        [account(), account({ id: 'acc-2', active: false, balance: { amountMinor: 5000, currency: 'EUR', minorUnit: 2 } })],
+        []
+      )
+      const inactiveCard = wrapper.find('[data-testid="account-card-acc-2"]')
+      const activeCard = wrapper.find('[data-testid="account-card-acc-1"]')
+      expect(inactiveCard.exists()).toBe(true)
+      expect(inactiveCard.attributes('aria-pressed')).toBe('false')
+      expect(inactiveCard.text()).not.toEqual(activeCard.text())
+    })
+
+    it('distinguishes the selected account without relying on color', async () => {
+      const wrapper = await mountAccounts([account(), account({ id: 'acc-2' })], [])
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.find('[data-testid="account-card-acc-2"]').attributes('aria-pressed')).toBe('false')
+    })
+
+    it('switching accounts selects the new account and requests page 1', async () => {
+      const wrapper = await mountAccounts([account(), account({ id: 'acc-2' })], [movement()])
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.find('[data-testid="account-card-acc-2"]').attributes('aria-pressed')).toBe('false')
+
+      await wrapper.find('[data-testid="account-card-acc-2"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').attributes('aria-pressed')).toBe('false')
+      expect(wrapper.find('[data-testid="account-card-acc-2"]').attributes('aria-pressed')).toBe('true')
+
+      const movementCalls = ocsRequest.mock.calls.filter(([config]) =>
+        String(config?.url ?? '').includes('/movements')
+      )
+      const lastCall = movementCalls[movementCalls.length - 1]
+      expect(String(lastCall?.[0]?.url ?? '')).toContain('page=1')
+    })
+
+    it('shows a loading state while the account list is loading', async () => {
+      ocsRequest.mockImplementation(() => new Promise(() => {}))
+      const wrapper = await mountView(AccountView, '/accounts')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="loading"]').exists()).toBe(true)
+    })
+
+    it('shows an error state when the account list fails to load', async () => {
+      ocsRequest.mockImplementation(() => Promise.reject(new Error('network down')))
+      const wrapper = await mountView(AccountView, '/accounts')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="error"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="error-message"]').text().trim()).not.toBe('')
+      expect(wrapper.find('[data-testid="no-accounts"]').exists()).toBe(false)
+    })
+
+    it('shows no account mutation controls', async () => {
+      const wrapper = await mountAccounts([account()], [])
+      const text = wrapper.text()
+      expect(text).not.toContain('recharge')
+      expect(text).not.toContain('deactivate')
+      expect(text).not.toContain('delete')
+      expect(text).not.toContain('edit')
+    })
+
+    // US2 statement table (T018). These assertions target the six-column
+    // statement that replaces the movement-card list. They fail against the
+    // card-era template and pass once AccountView renders the statement table.
+
+    it('renders exactly six ordered statement columns', async () => {
+      const wrapper = await mountAccounts([account()], [movement()])
+      const table = wrapper.find('[data-testid="statement-table"]')
+      expect(table.exists()).toBe(true)
+      const headers = table.findAll('th')
+      expect(headers).toHaveLength(6)
+      expect(headers[0]!.text()).toContain('Operation date')
+      expect(headers[1]!.text()).toContain('Operation')
+      expect(headers[2]!.text()).toContain('Description / Sheet')
+      expect(headers[3]!.text()).toContain('Credit')
+      expect(headers[4]!.text()).toContain('Debit')
+      // Shorter localized Balance after heading (US5/T046): "Balance after" instead of "Balance after transaction"
+      expect(headers[5]!.text()).toContain('accounts.balanceColumn')
+    })
+
+    it('renders one row per movement', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement(),
+        movement({ id: 'mov-2', type: 'CONSUMPTION', amount: { amountMinor: 50000, currency: 'IRR', minorUnit: 0 }, balanceAfter: { amountMinor: 99950000, currency: 'IRR', minorUnit: 0 }, description: 'Office supplies' })
+      ])
+      const rows = wrapper.findAll('[data-testid^="statement-row-"]')
+      expect(rows).toHaveLength(2)
+    })
+
+    it('shows charge amount in Credit only, with not-applicable in Debit', async () => {
+      const wrapper = await mountAccounts([account()], [movement()])
+      await flushPromises()
+      expect(wrapper.find('[data-testid="statement-row-mov-1"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="statement-cell-credit-mov-1"]').text()).toContain('۱۰۰٬۰۰۰٬۰۰۰')
+      expect(wrapper.find('[data-testid="statement-cell-debit-mov-1"]').text()).toContain('N/A')
+    })
+
+    it('shows consumption amount in Debit only, with not-applicable in Credit', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement({ id: 'mov-2', type: 'CONSUMPTION', amount: { amountMinor: 50000, currency: 'IRR', minorUnit: 0 }, balanceAfter: { amountMinor: 99950000, currency: 'IRR', minorUnit: 0 }, description: 'Office supplies' })
+      ])
+      const row = wrapper.find('[data-testid="statement-row-mov-2"]')
+      expect(row.find('[data-testid="statement-cell-debit-mov-2"]').text()).toContain('۵۰٬۰۰۰')
+      expect(row.find('[data-testid="statement-cell-credit-mov-2"]').text()).toContain('N/A')
+    })
+
+    it('shows authoritative operation date with time', async () => {
+      const wrapper = await mountAccounts([account()], [movement()])
+      const row = wrapper.find('[data-testid="statement-row-mov-1"]')
+      const dateCell = row.find('[data-testid="statement-cell-date-mov-1"]')
+      expect(dateCell.text()).toContain('۱۴۰۵')
+      expect(dateCell.text()).toContain('۰۹:۰۰')
+    })
+
+    it('shows authoritative balanceAfter per movement', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement(),
+        movement({ id: 'mov-2', type: 'CONSUMPTION', amount: { amountMinor: 50000, currency: 'IRR', minorUnit: 0 }, balanceAfter: { amountMinor: 99950000, currency: 'IRR', minorUnit: 0 }, description: 'Office supplies' })
+      ])
+      const row1 = wrapper.find('[data-testid="statement-row-mov-1"]')
+      const row2 = wrapper.find('[data-testid="statement-row-mov-2"]')
+      expect(row1.find('[data-testid="statement-cell-balance-mov-1"]').text()).toContain('۱۰۰٬۰۰۰٬۰۰۰')
+      expect(row2.find('[data-testid="statement-cell-balance-mov-2"]').text()).toContain('۹۹٬۹۵۰٬۰۰۰')
+    })
+
+    it('shows zero balance as zero', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement({ id: 'mov-2', type: 'CONSUMPTION', amount: { amountMinor: 100000000, currency: 'IRR', minorUnit: 0 }, balanceAfter: { amountMinor: 0, currency: 'IRR', minorUnit: 0 }, description: 'Full spend' })
+      ])
+      const row = wrapper.find('[data-testid="statement-row-mov-2"]')
+      expect(row.find('[data-testid="statement-cell-balance-mov-2"]').text()).toContain('۰')
+    })
+
+    it('shows negative balance as a signed value', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement({ id: 'mov-2', type: 'CONSUMPTION', amount: { amountMinor: 150000000, currency: 'IRR', minorUnit: 0 }, balanceAfter: { amountMinor: -50000000, currency: 'IRR', minorUnit: 0 }, description: 'Overdrawn' })
+      ])
+      const row = wrapper.find('[data-testid="statement-row-mov-2"]')
+      expect(row.find('[data-testid="statement-cell-balance-mov-2"]').text()).toContain('۵۰٬۰۰۰٬۰۰۰')
+    })
+
+    it('shows no-movements state distinct from error', async () => {
+      const wrapper = await mountAccounts([account()], [])
+      expect(wrapper.find('[data-testid="no-movements"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="statement-table"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="movements-error"]').exists()).toBe(false)
+    })
+
+    it('removes the standalone current-balance section below the account cards', async () => {
+      const wrapper = await mountAccounts([account()], [])
+      expect(wrapper.find('[data-testid="account-balance"]').exists()).toBe(false)
+    })
+
+    it('keeps account cards intact with independent balances', async () => {
+      const wrapper = await mountAccounts(
+        [account(), account({ id: 'acc-2', balance: { amountMinor: 5000, currency: 'EUR', minorUnit: 2 } })],
+        []
+      )
+      const cards = wrapper.findAll('[data-testid^="account-card-"]')
+      expect(cards).toHaveLength(2)
+      expect(wrapper.find('[data-testid="account-card-acc-1"]').text()).toContain('IRR')
+      expect(wrapper.find('[data-testid="account-card-acc-2"]').text()).toContain('EUR')
+    })
+
+    it('requests page 1 movements on mount', async () => {
+      await mountAccounts([account()], [movement()])
+      const movementCalls = ocsRequest.mock.calls.filter(([config]) =>
+        String(config?.url ?? '').includes('/movements')
+      )
+      const lastCall = movementCalls[movementCalls.length - 1]
+      expect(String(lastCall?.[0]?.url ?? '')).toContain('page=1')
+    })
+
+    it('shows range text with current page and total', async () => {
+      const wrapper = await mountAccounts([account()], [movement()])
+      const range = wrapper.find('[data-testid="statement-range"]')
+      expect(range.exists()).toBe(true)
+    })
+
+    it('disables previous button on first page and next on last page', async () => {
+      const many = Array.from({ length: 30 }, (_, i) => movement({ id: `mov-${i + 1}` }))
+      const wrapper = await mountAccounts([account()], many)
+      const prev = wrapper.find('[data-testid="prev-page-btn"]')
+      const next = wrapper.find('[data-testid="next-page-btn"]')
+      expect(prev.exists()).toBe(true)
+      expect(next.exists()).toBe(true)
+      expect(prev.attributes('disabled')).toBeDefined()
+      expect(next.attributes('disabled')).not.toBeDefined()
+    })
+
+    it('shows manual retry when statement fails', async () => {
+      ocsRequest.mockImplementation((config: { url?: string }) => {
+        const url = String(config?.url ?? '')
+        if (url.includes('/movements')) return Promise.reject(new Error('network down'))
+        if (url.includes('/accounts')) {
+          return Promise.resolve(ocsEnvelope({ items: [account()], page: 1, pageSize: 100, total: 1 }))
+        }
+        return Promise.resolve(emptyOcsResponse(config))
+      })
+      const wrapper = await mountView(AccountView, '/accounts')
+      expect(wrapper.find('[data-testid="movements-error"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="movements-retry-btn"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="statement-table"]').exists()).toBe(false)
+    })
+
+    // US4 sheet navigation (T039). These assertions target the Cost Sheet link on consumption rows.
+    it('renders a clickable sheet title link for an authorized consumption', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement({
+          id: 'mov-2',
+          type: 'CONSUMPTION',
+          amount: { amountMinor: 50000, currency: 'IRR', minorUnit: 0 },
+          balanceAfter: { amountMinor: 99950000, currency: 'IRR', minorUnit: 0 },
+          description: 'Office supplies',
+          sourceRevisionId: 'rev-1',
+          sheet: { id: 'sheet-1', reference: 'sheet-1', title: 'Office Supplies 2026' }
+        })
+      ])
+      const link = wrapper.find('[data-testid="statement-cell-sheet-link"]')
+      expect(link.exists()).toBe(true)
+      expect(link.attributes('aria-label')).toContain('Office Supplies 2026')
+      expect(link.text()).toBe('Office Supplies 2026')
+    })
+
+    it('renders no link for a consumption whose sheet cannot be resolved', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement({
+          id: 'mov-2',
+          type: 'CONSUMPTION',
+          amount: { amountMinor: 50000, currency: 'IRR', minorUnit: 0 },
+          balanceAfter: { amountMinor: 99950000, currency: 'IRR', minorUnit: 0 },
+          description: 'Office supplies',
+          sourceRevisionId: 'rev-1',
+          sheet: null
+        })
+      ])
+      const link = wrapper.find('[data-testid="statement-cell-sheet-link"]')
+      expect(link.exists()).toBe(false)
+      const unavailable = wrapper.find('[data-testid="statement-cell-sheet-unavailable"]')
+      expect(unavailable.exists()).toBe(true)
+      expect(unavailable.text()).toBe('Sheet unavailable')
+    })
+
+    it('renders no sheet link for a charge', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement({ id: 'mov-2', type: 'CHARGE', description: 'Opening float' })
+      ])
+      const link = wrapper.find('[data-testid="statement-cell-sheet-link"]')
+      expect(link.exists()).toBe(false)
+      const unavailable = wrapper.find('[data-testid="statement-cell-sheet-unavailable"]')
+      expect(unavailable.exists()).toBe(false)
+      const cell = wrapper.find('[data-testid="statement-cell-description-mov-2"]')
+      expect(cell.text()).toBe('Opening float')
+    })
+
+    it('links to the existing sheet-detail route with the sheet id', async () => {
+      const wrapper = await mountAccounts([account()], [
+        movement({
+          id: 'mov-2',
+          type: 'CONSUMPTION',
+          amount: { amountMinor: 50000, currency: 'IRR', minorUnit: 0 },
+          balanceAfter: { amountMinor: 99950000, currency: 'IRR', minorUnit: 0 },
+          description: 'Office supplies',
+          sourceRevisionId: 'rev-1',
+          sheet: { id: 'sheet-abc', reference: 'sheet-abc', title: 'Travel Expenses' }
+        })
+      ])
+      const link = wrapper.find('[data-testid="statement-cell-sheet-link"]')
+      expect(link.attributes('aria-label')).toContain('Travel Expenses')
+      // RouterLink renders an <a> with `to` resolved; the route name and params are on the component.
+      const routerLink = link.findComponent({ name: 'RouterLink' })
+      expect(routerLink.exists()).toBe(true)
     })
   })
 

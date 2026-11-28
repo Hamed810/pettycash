@@ -58,6 +58,15 @@ return [
         // Feature 007 (UX-007-07): additive senior-scoped sheet list, including completed sheets.
         // Declared before the generic `{stage}` route like the two sheet reads above.
         ['name' => 'review#seniorSheets', 'url' => '/api/v1/queues/senior/sheets', 'verb' => 'GET'],
+        // bug `finance-queue-status-and-sheet-retention` (Defect B): additive Finance-scoped sheet
+        // list retaining decided and returned sheets. Declared before the generic `{stage}` route
+        // for the same specificity reason as the sibling sheet paths above.
+        ['name' => 'review#financeSheets', 'url' => '/api/v1/queues/finance/sheets', 'verb' => 'GET'],
+        // bug `finance-queue-status-and-sheet-retention` (the sheet-content regression):
+        // additive Finance-scoped sheet detail retaining decided and returned transactions.
+        // Declared before the generic `{stage}` route for the same specificity reason as the
+        // sibling sheet paths above.
+        ['name' => 'review#financeSheet', 'url' => '/api/v1/queues/finance/sheets/{sheetId}', 'verb' => 'GET'],
         ['name' => 'review#index', 'url' => '/api/v1/queues/{stage}', 'verb' => 'GET'],
         ['name' => 'review#returns', 'url' => '/api/v1/returns', 'verb' => 'GET'],
         ['name' => 'review#decide', 'url' => '/api/v1/transactions/{transactionId}/decisions', 'verb' => 'POST'],

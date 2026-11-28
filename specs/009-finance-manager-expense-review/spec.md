@@ -279,7 +279,15 @@ Finance Expense Review is focused on eligible expense review and Finance decisio
 - **FR-009-031** (owner refinement UXC-V2-FU-05): The Finance Manager queue table converges with the Cost Center queue table on the shared base column model (Sheet, Purchaser, Transactions, Amount, Status, Submitted) and the shared visual structure defined in FR-006-054. Finance uses the same base vocabulary without `Your` qualifiers where values represent the complete sheet/stage scope; Cost Center may retain `Your transactions` / `Your relevant amount` because its figures represent only the current manager's assigned scope. Header typography, sortable-column treatment, cell spacing, sheet-title/reference hierarchy, purchaser avatar treatment, amount alignment, status badge placement, submitted/date presentation, and compact identifier treatment (FR-009-030) are aligned so the three queue pages feel like stages of one workflow.
 - **FR-009-032** (owner refinement UXC-V2-FU-06): The Finance queue page establishes a table-first review workspace per FR-006-055: compact header region (breadcrumb, compact eyebrow/stage identity, page title, primary action such as Refresh, export where role-specific), explanatory paragraphs shortened to one concise line or removed, no large permanent instructional panels, compact statistics instead of large KPI cards, and the table beginning materially higher so several rows are visible without initial page scrolling. Search, filter, sort, and role-state controls remain accessible and compact. Finance's comparable vertical rhythm, table start position, search/filter density, and shared table vocabulary match Cost Center and Senior; role-specific actions and status filters remain, and controls are not forced identical where role workflows genuinely differ.
 
-- **FR-009-033** (UXC-V2-FU-07 — canonical queue status contract): For the current reviewer, a sheet queue item's Status column MUST use exactly two primary values: `Awaiting your decision` (when at least one current active transaction still requires a decision from this reviewer) and `Review completed` (when every current active transaction revision has a terminal Approved or Rejected decision for this required stage, i.e. the stage is fully resolved under the existing workflow rules). The Status column MUST NOT encode the role/stage name, transaction counts, percentage/progress, generic phrases such as `Needs attention`, compound phrases such as `N of N awaiting your decision` or `All decided`, or role-specific status synonyms such as `In progress`, `Senior Review`, or `Finance Review`. `Finance Review` MUST NOT be used as a primary Status-column value. Localization MUST support EN and FA.
+- **FR-009-033** (UXC-V2-FU-07 — canonical Finance sheet status contract): The Finance sheet queue presents each Finance-visible Cost Sheet in exactly one of three primary statuses, applied in precedence order:
+
+1. `Awaiting your decision` — when at least one current active transaction revision legitimately requires a Finance decision under the existing workflow and decision policy (a Finance-eligible senior-approved or senior-rejected transaction at the Finance stage). A Finance decision recorded on a superseded revision does not satisfy the current revision's requirement.
+2. `Awaiting correction` — when no current transaction requires a Finance decision and at least one relevant transaction has been returned for correction and remains in a non-final correction/re-review cycle. A return is not a terminal approval or rejection; a corrected transaction resubmitted but not yet back at Finance keeps the sheet in this state, without exposing unauthorized draft or revision details.
+3. `Review completed` — only when all relevant Finance-visible transaction lifecycles have reached their applicable terminal outcomes, with no outstanding Finance actions and no unresolved correction/re-review cycles.
+
+A sheet's status MUST NOT be derived merely because the actionable queue currently contains zero transactions. The Status column MUST NOT encode the role/stage name, transaction counts, percentage/progress, generic phrases such as `Needs attention`, compound phrases such as `N of N awaiting your decision` or `All decided`, or role-specific status synonyms such as `In progress`, `Senior Review`, or `Finance Review`. `Finance Review` MUST NOT be used as a primary Status-column value. Localization MUST support EN and FA.
+
+Status precedence (highest first): `Awaiting your decision` > `Awaiting correction` > `Review completed`. A sheet with any current Finance-pending transaction is `Awaiting your decision` even when it also holds finally decided or returned transactions.
 
 - **FR-009-034** (UXC-V2-FU-07 — returned-transaction secondary context): When one or more returned-for-correction transactions are currently back at this reviewer and require a decision, display secondary context `1 returned transaction` (count = 1) or `N returned transactions` (count > 1) alongside the primary status. Hide this indicator when the count is 0. It never replaces the primary status and is never a third primary sheet status. Localization MUST support EN and FA.
 
@@ -289,10 +297,30 @@ Finance Expense Review is focused on eligible expense review and Finance decisio
 
 - **FR-009-037** (UXC-V2-FU-08-D — compact summary counter non-wrapping): Summary/KPI numbers MUST never wrap digit-by-digit. Compact summary counters MUST render as one uninterrupted numeric value. This is a presentation requirement, not a change to calculations.
 
+- **FR-009-038** (Durable Finance sheet retention): A sheet that has legitimately entered Finance review MUST remain discoverable in the Finance workspace after Finance decisions and after return for correction, subject to current authorization and permitted information disclosure. Retention MUST survive queue refresh, browser reload, logout and login, application restart, completion of all Finance decisions, return for purchaser correction, and subsequent workflow-stage changes. Retention MUST be provided by the authoritative backend read model (`GET /queues/finance/sheets`), never by frontend caching, localStorage, fabricated rows, or synthetic transaction statuses.
+
+- **FR-009-039** (Completed-sheet read-only review): A sheet whose relevant Finance-visible transaction lifecycles have all reached terminal outcomes (`Review completed`) MUST remain accessible through All sheets and the Review completed tab. Finance MAY read authorized transaction information, evidence, and decision history, but MUST NOT record repeat Finance decisions, re-settle, or modify final financial outcomes.
+
+- **FR-009-040** (Returned-sheet visibility): A sheet with no current Finance-pending transaction but at least one relevant transaction returned for correction and remaining in a non-final correction/re-review cycle MUST remain discoverable in All sheets, labelled `Awaiting correction`. It MUST NOT appear in Awaiting your decision or Review completed. Finance MAY read the Finance-visible information permitted by existing authorization and revision policies, MUST NOT expose unauthorized current purchaser drafts, and MUST NOT enable Finance decision actions until the active revision legitimately becomes Finance-eligible again.
+
+- **FR-009-041** (Status precedence): Sheet status is classified in precedence order: `Awaiting your decision`, then `Awaiting correction`, then `Review completed`. A sheet with any current Finance-pending transaction is `Awaiting your decision` even when it also holds finally decided or returned transactions.
+
+- **FR-009-042** (Tab membership): The Finance queue preserves exactly three tabs — All sheets, Awaiting your decision, Review completed. No fourth tab is added. Membership: `Awaiting your decision` → All + Awaiting your decision; `Awaiting correction` → All only; `Review completed` → All + Review completed. Returned sheets remain discoverable in All sheets.
+
+- **FR-009-043** (Current-revision awareness): Classification, pending counts, and decision eligibility are based on the current active transaction revision. A Finance decision belonging to a superseded revision MUST NOT satisfy the current revision's Finance decision requirement, MUST NOT suppress the `Awaiting your decision` state for a Finance-eligible current revision, and MUST NOT mark a sheet `Review completed` while its current revision lacks a Finance decision.
+
+- **FR-009-044** (Pending statistics): `Sheets needing attention` counts distinct sheets containing at least one current Finance-actionable transaction. `Transactions to review` counts current Finance-actionable transaction revisions. Neither counts completed Finance transactions, returned transactions currently unavailable for Finance action, superseded revisions, historical decisions, unauthorized transactions, or non-Finance-eligible transactions. Statistics, status badges, status sorting, and tab membership derive from consistent classification semantics.
+
+- **FR-009-045** (Authorization-safe retained information): A historical appearance in Finance MUST NOT permanently grant access to a user whose current Finance authorization has been revoked. The retained-sheet list and detail operations are server-authorized by the existing Finance role; no transaction, evidence, purchaser identity, or individual decision-history visibility is widened beyond what the acting Finance officer already sees through the actionable Finance queue.
+
+- **FR-009-046** (Refresh and reload persistence): Retained-sheet visibility, sheet status, pending counts, tab membership, and summary statistics are derived from server-authoritative data on every queue load, so they are stable across queue refresh, browser reload, logout and login, and application restart.
+
+- **FR-009-047** (Modal reconciliation): After recording a Finance decision, the modal is reconciled using the authoritative updated sheet state. The modal MUST NOT close merely because the last actionable transaction disappeared from the flat actionable queue. Existing explicit close/navigation behavior is preserved. Completed and returned sheets remain read-only as above.
+
 ### Change Control
 
 - **FR-009-025**: This feature MUST NOT change the Cost Center Manager workflow, the Senior Manager workflow, or any existing public contract except under separate authorization.
-- **FR-009-026**: This feature MUST NOT require a new backend endpoint at this stage; implementation architecture is a planning decision.
+- **FR-009-026**: This feature introduces the additive, Finance-scoped, read-only `GET /queues/finance/sheets` endpoint for durable retained-sheet visibility (Defect B, bug `finance-queue-status-and-sheet-retention`). The existing actionable `GET /queues/{stage}` contract (including `stage=finance`) and its meaning for current consumers are preserved unchanged; no existing endpoint is removed or altered. No other new backend endpoint is introduced by this specification.
 - **FR-009-027**: Existing working-tree changes, including unrelated user changes, MUST be preserved; no Git writes are authorized by this specification.
 
 ### Key Entities
@@ -319,6 +347,15 @@ Finance Expense Review is focused on eligible expense review and Finance decisio
 - **SC-009-008**: Evidence rendered in the modal is bound to the correct transaction in 100% of tested cases; preview overlay returns to the same transaction context.
 - **SC-009-009**: No account-management/recharge controls appear in the Finance Expense Review module.
 - **SC-009-010**: Existing Finance authorization is unchanged; unauthorized access is denied.
+- **SC-009-011**: A sheet with at least one current Finance-pending transaction (senior-approved or senior-rejected at the Finance stage) is classified `Awaiting your decision` and counted in `Sheets needing attention` / `Transactions to review`.
+- **SC-009-012**: A sheet with no current Finance-pending transaction but at least one relevant returned transaction in a non-final correction/re-review cycle is classified `Awaiting correction`, appears in All sheets only, and is not counted as needing attention.
+- **SC-009-013**: A sheet whose relevant Finance-visible transaction lifecycles have all reached terminal outcomes is classified `Review completed`, appears in All sheets and Review completed, and is read-only.
+- **SC-009-014**: A historical Finance decision on a superseded revision does not satisfy the current revision's Finance decision requirement and does not suppress `Awaiting your decision` for a Finance-eligible current revision.
+- **SC-009-015**: Returned sheets remain discoverable in All sheets after refresh/reload; status, counts, tabs, and badges are stable across queue refresh, browser reload, logout/login, and application restart.
+- **SC-009-016**: A completed sheet is read-only: no repeat Finance decisions, no re-settlement, no modification of final financial outcomes; authorized transaction information, evidence, and decision history remain readable.
+- **SC-009-017**: A non-actionable returned revision shows no Finance decision actions until the active revision legitimately becomes Finance-eligible again; a corrected transaction returning to Finance re-enters `Awaiting your decision`.
+- **SC-009-018**: Revoked Finance authorization does not preserve access to retained Finance sheets or their details.
+- **SC-009-019**: The existing actionable `GET /queues/finance` contract and consumers remain compatible after adding `GET /queues/finance/sheets`.
 
 ### Explicit Acceptance Criteria (mapped to the required scenarios)
 
@@ -338,6 +375,16 @@ Finance Expense Review is focused on eligible expense review and Finance decisio
 14. **AC-14** (Persian/RTL): Persian/RTL behavior works.
 15. **AC-15** (authorization unchanged): Existing Finance authorization remains unchanged.
 16. **AC-16** (no account-management controls): Account-management/recharge controls do not appear in this review module.
+17. **AC-17** (three-status classification): Senior-approved pending, senior-rejected pending, mixed pending/completed, all-decided, returned-only, returned+pending, and superseded-revision-history cases each classify to the correct sheet state.
+18. **AC-18** (tab membership): `Awaiting your decision` sheets appear in All + Awaiting your decision only; `Awaiting correction` sheets appear in All only; `Review completed` sheets appear in All + Review completed only.
+19. **AC-19** (summary counts): `Sheets needing attention` and `Transactions to review` count only current Finance-actionable transactions; completed, returned-unavailable, superseded, historical, unauthorized, and non-eligible transactions are excluded.
+20. **AC-20** (return and resubmission): A returned sheet stays in All sheets labelled `Awaiting correction`; a corrected transaction resubmitted to Finance re-enters `Awaiting your decision`; decisions on superseded revisions are not read as decisions on the current revision.
+21. **AC-21** (read-only completed/returned modal): Completed sheets are read-only in the modal; returned sheets show no Finance decision actions until the active revision is Finance-eligible again.
+22. **AC-22** (modal reconciliation): After a Finance decision the modal reconciles to the updated sheet state and does not close merely because the actionable queue emptied.
+23. **AC-23** (persistence): Status, counts, tabs, and retained sheets survive queue refresh, browser reload, logout/login, and application restart.
+24. **AC-24** (authorization): Non-Finance users and users with revoked Finance authorization cannot access retained Finance sheets or details; Finance scope is not broadened.
+25. **AC-25** (l10n): English and Persian status labels (`Awaiting your decision` / `در انتظار تصمیم شما`, `Awaiting correction` / `در انتظار اصلاح`, `Review completed` / `بررسی کامل‌شده`) render completely and correctly in LTR and RTL.
+26. **AC-26** (existing queue compatibility): The actionable `GET /queues/finance` response shape and consumers are unchanged.
 
 ---
 
@@ -365,7 +412,7 @@ Finance Expense Review is focused on eligible expense review and Finance decisio
 
 - Holder directory, account balance inspection, account ledger, holder management, recharge (Feature 008, Module B).
 - Completed Cost Sheet account-history browsing (Feature 008).
-- Database schema changes, migrations, or new backend endpoints at this stage.
+- Database schema changes, migrations (none required by this bug fix).
 - Finance authorization redesign or broadening/narrowing of Finance scope.
 - Financial settlement-rule changes or new decision types.
 - Correction/resubmission redesign.

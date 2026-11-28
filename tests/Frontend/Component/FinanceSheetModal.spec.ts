@@ -12,7 +12,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import FinanceQueueView from '@/views/reviews/FinanceQueueView.vue'
 import { useReviewsStore } from '@/stores/reviews'
-import type { FinanceSheetQueueItem } from '@/composables/useFinanceQueue'
+import type { FinanceSheetQueueItem } from '@/types/api'
 import type {
 	Decision,
 	DecisionResult,
@@ -233,20 +233,30 @@ function decisionResult(id: string, kind: DecisionValue): DecisionResult {
 
 function sheetItem(sheetId: string, transactions: TransactionDetail[], withMetadata: boolean = true): FinanceSheetQueueItem {
 	return {
-		sheetId,
-		sheetTitle: withMetadata ? `Sheet ${sheetId}` : '',
-		sheetOwnerId: withMetadata ? 'owner-1' : '',
-		sheetOwnerDisplayName: withMetadata ? 'Purchaser One' : '',
-		sheetSubmittedAt: withMetadata ? '2026-09-20T08:00:00Z' : null,
+		id: sheetId,
+		title: withMetadata ? `Sheet ${sheetId}` : '',
+		ownerId: withMetadata ? 'owner-1' : '',
+		ownerDisplayName: withMetadata ? 'Purchaser One' : '',
+		currency: 'IRR',
+		status: 'FINANCE',
+		submittedTotalMinor: null,
+		submittedTotal: null,
+		submittedAt: withMetadata ? '2026-09-20T08:00:00Z' : null,
+		version: 1,
+		financeStatus: 'AWAITING_DECISION',
+		financePendingCount: transactions.length,
+		financeReturnedCount: 0,
+		latestActivityAt: '2026-09-20T10:00:00Z',
+		progress: {
+			awaitingFinance: transactions.length,
+			decidedByFinance: 0,
+			returnedForCorrection: 0,
+			total: transactions.length,
+		},
+		stageApprovedTotals: null,
 		transactions,
 		transactionCount: transactions.length,
-		totals: [{ currency: 'IRR', minorUnit: 0, amountMinor: transactions.length * 50_000 }],
-		latestActivityAt: '2026-09-20T10:00:00Z',
-		costCenters: [{ code: 'CC-1', name: 'Cost Center' }],
-		// The view re-groups the flattened queue items, so the modal's aggregate is captured from
-		// the transactions' own `stageApprovedTotals` payloads (stamp via `withSheetTotals`).
-		stageApprovedTotals: null,
-	} as FinanceSheetQueueItem
+	} as FinanceSheetQueueItem & { transactions: TransactionDetail[] }
 }
 
 /** UXC-7F-05: the server's whole-sheet aggregate, stamped identically on every queue item. */
@@ -259,12 +269,10 @@ function stageTotals(overrides: Partial<StageApprovedTotals> = {}): StageApprove
 	}
 }
 
-/** Stamps the aggregate onto each of the sheet's queue items, as `GET /queues/finance` does. */
+/** Stamps the aggregate onto the sheet's queue item, as `GET /queues/finance/sheets` does. */
 function withSheetTotals(item: FinanceSheetQueueItem, totals: StageApprovedTotals | null): FinanceSheetQueueItem {
-	const transactions = totals === null
-		? item.transactions
-		: item.transactions.map((transaction) => ({ ...transaction, stageApprovedTotals: totals }))
-	return { ...item, transactions } as FinanceSheetQueueItem
+	item.stageApprovedTotals = totals
+	return { ...item } as FinanceSheetQueueItem
 }
 
 function seedDetails(ids: string[]) {
@@ -280,11 +288,21 @@ function seedDetails(ids: string[]) {
 }
 
 function seedQueue(store: ReturnType<typeof useReviewsStore>, sheets: FinanceSheetQueueItem[]) {
-	const items = sheets.flatMap((sheet) => sheet.transactions)
+	const items = sheets.flatMap((sheet) => (sheet as any).transactions ?? [])
+	store.financeSheets = { items: sheets, page: 1, pageSize: 100, total: sheets.length } as never
 	store.financeQueue = { items, page: 1, pageSize: 100, total: items.length } as never
 	store.financeQueueCompleteness = { complete: true, reason: 'complete' }
 	store.loading = false
 	store.error = null
+	// The Transactions tab now reads from the server-side sheet-detail read, so seed that cache
+	// too — mirroring what `GET /queues/finance/sheets/{sheetId}` returns for an opened sheet.
+	for (const sheet of sheets) {
+		store.financeSheetReviews = {
+			...store.financeSheetReviews,
+			[sheet.id]: { sheet, progress: sheet.progress, transactions: (sheet as any).transactions ?? [] }
+		} as never
+		store.financeSheetReadStates = { ...store.financeSheetReadStates, [sheet.id]: 'loaded' } as never
+	}
 }
 
 describe('Finance shared Sheet review — content (Phase D retargeted)', () => {
@@ -294,6 +312,10 @@ describe('Finance shared Sheet review — content (Phase D retargeted)', () => {
 		setActivePinia(pinia)
 		reviewsStore = useReviewsStore()
 		reviewsStore.fetchFinanceQueue = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheets = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheetReview = vi.fn().mockImplementation(async (sheetId: string) =>
+			reviewsStore.financeSheetReviews[sheetId] ?? null
+		) as never
 	})
 
 	afterEach(() => {
@@ -310,7 +332,7 @@ describe('Finance shared Sheet review — content (Phase D retargeted)', () => {
 		})
 		await flushPromises()
 		await document.body.querySelector<HTMLElement>(
-			`[data-testid="sheet-row-${item.sheetId}"] [data-testid="sheet-title"]`
+			`[data-testid="sheet-row-${item.id}"] [data-testid="sheet-title"]`
 		)!.click()
 		await flushPromises()
 		return wrapper
@@ -469,6 +491,10 @@ describe('Finance shared Sheet review — decisions & evidence (Phase E/F retarg
 		setActivePinia(pinia)
 		reviewsStore = useReviewsStore()
 		reviewsStore.fetchFinanceQueue = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheets = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheetReview = vi.fn().mockImplementation(async (sheetId: string) =>
+			reviewsStore.financeSheetReviews[sheetId] ?? null
+		) as never
 		fetchManagerTransactionDetail = vi.fn().mockResolvedValue(null)
 		clearManagerTransactionDetail = vi.fn()
 		recordDecision = vi.fn()
@@ -490,7 +516,7 @@ describe('Finance shared Sheet review — decisions & evidence (Phase E/F retarg
 		})
 		await flushPromises()
 		await document.body.querySelector<HTMLElement>(
-			`[data-testid="sheet-row-${item.sheetId}"] [data-testid="sheet-title"]`
+			`[data-testid="sheet-row-${item.id}"] [data-testid="sheet-title"]`
 		)!.click()
 		await flushPromises()
 		return wrapper
@@ -513,6 +539,12 @@ describe('Finance shared Sheet review — decisions & evidence (Phase E/F retarg
 			await flushPromises()
 		}
 		await document.body.querySelector<HTMLElement>('[data-testid="decision-confirm-btn"]')!.click()
+		await flushPromises()
+		// Simulate the server-authoritative detail refetch that `onDecided` requests
+		// (`fetchManagerTransactionDetail(transactionId, true)`), so the card re-renders from
+		// the decided transaction instead of staying behind a transient loading spinner.
+		reviewsStore.managerTransactionDetails[transactionId] = decidedDetail(transactionId, kind) as never
+		reviewsStore.managerTransactionReads[transactionId] = 'loaded' as never
 		await flushPromises()
 	}
 
@@ -674,6 +706,222 @@ describe('Finance shared Sheet review — decisions & evidence (Phase E/F retarg
 	})
 })
 
+describe('Finance sheet — transaction retention after Finance decisions', () => {
+	let recordDecision: ReturnType<typeof vi.fn>
+
+	beforeEach(() => {
+		pinia = createPinia()
+		setActivePinia(pinia)
+		reviewsStore = useReviewsStore()
+		recordDecision = vi.fn()
+		reviewsStore.recordDecision = recordDecision as never
+		reviewsStore.fetchFinanceQueue = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheets = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheetReview = vi.fn().mockImplementation(async (sheetId: string) =>
+			reviewsStore.financeSheetReviews[sheetId] ?? null
+		) as never
+		reviewsStore.fetchManagerTransactionDetail = vi.fn(async (id: string) =>
+			reviewsStore.managerTransactionDetails[id] ?? null
+		) as never
+	})
+
+	afterEach(() => {
+		document.body.innerHTML = ''
+		vi.restoreAllMocks()
+	})
+
+	function cardFor(transactionId: string) {
+		return document.body.querySelector<HTMLElement>(`[data-testid="sheet-transaction-${transactionId}"]`)
+	}
+	function decideBarFor(transactionId: string, kind: DecisionValue) {
+		return cardFor(transactionId)?.querySelector<HTMLElement>(
+			`[data-testid="transaction-card-decide-${kind.toLowerCase()}"]`
+		)
+	}
+
+	async function decideTransaction(transactionId: string, kind: DecisionValue): Promise<void> {
+		const btn = document.body.querySelector<HTMLElement>(
+			`[data-testid="sheet-transaction-${transactionId}"] [data-testid="transaction-card-decide-${kind.toLowerCase()}"]`
+		)
+		expect(btn, `decide ${kind} control for ${transactionId}`).not.toBeNull()
+		btn!.click()
+		await flushPromises()
+		if (kind !== 'APPROVE') {
+			const note = document.body.querySelector<HTMLTextAreaElement>('[data-testid="decision-note-input"]')
+			note!.value = 'ok'
+			note!.dispatchEvent(new Event('input'))
+			await flushPromises()
+		}
+		await document.body.querySelector<HTMLElement>('[data-testid="decision-confirm-btn"]')!.click()
+		await flushPromises()
+		// Simulate the server-authoritative detail refetch that `onDecided` requests
+		// (`fetchManagerTransactionDetail(transactionId, true)`), so the card re-renders from
+		// the decided transaction instead of staying behind a transient loading spinner.
+		reviewsStore.managerTransactionDetails[transactionId] = decidedDetail(transactionId, kind) as never
+		reviewsStore.managerTransactionReads[transactionId] = 'loaded' as never
+		await flushPromises()
+	}
+
+	async function mountModal(item: FinanceSheetQueueItem) {
+		seedQueue(reviewsStore, [item])
+		const wrapper = mount(FinanceQueueView, {
+			global: { plugins: [pinia], stubs: ['RouterLink'] },
+			attachTo: document.body,
+		})
+		await flushPromises()
+		await document.body.querySelector<HTMLElement>(
+			`[data-testid="sheet-row-${item.id}"] [data-testid="sheet-title"]`
+		)!.click()
+		await flushPromises()
+		return wrapper
+	}
+
+	it('case A — keeps the decided transaction card visible after Finance approval', async () => {
+		recordDecision.mockResolvedValue(decisionResult('a', 'APPROVE'))
+		seedDetails(['a', 'b'])
+		await mountModal(sheetItem('sheet-1', [summary('a'), summary('b')]))
+		await flushPromises()
+		await decideTransaction('a', 'APPROVE')
+		await flushPromises()
+
+		expect(cardFor('a')).not.toBeNull()
+		expect(cardFor('a')?.textContent).toContain('Approved')
+		expect(decideBarFor('a', 'APPROVE')).toBeNull()
+		expect(decideBarFor('a', 'REJECT')).toBeNull()
+		expect(decideBarFor('a', 'RETURN')).toBeNull()
+		// The sibling is untouched and still decidable.
+		expect(cardFor('b')).not.toBeNull()
+		expect(decideBarFor('b', 'APPROVE')).not.toBeNull()
+	})
+
+	it('case B — keeps the decided transaction card visible after Finance rejection', async () => {
+		recordDecision.mockResolvedValue(decisionResult('a', 'REJECT'))
+		seedDetails(['a'])
+		await mountModal(sheetItem('sheet-1', [summary('a')]))
+		await flushPromises()
+		await decideTransaction('a', 'REJECT')
+		await flushPromises()
+
+		expect(cardFor('a')).not.toBeNull()
+		expect(cardFor('a')?.textContent).toContain('Rejected')
+		expect(decideBarFor('a', 'APPROVE')).toBeNull()
+		expect(decideBarFor('a', 'REJECT')).toBeNull()
+		expect(decideBarFor('a', 'RETURN')).toBeNull()
+	})
+
+	it('case C — keeps the returned transaction card visible after Finance return', async () => {
+		recordDecision.mockResolvedValue(decisionResult('a', 'RETURN'))
+		seedDetails(['a'])
+		await mountModal(sheetItem('sheet-1', [summary('a')]))
+		await flushPromises()
+		await decideTransaction('a', 'RETURN')
+		await flushPromises()
+
+		expect(cardFor('a')).not.toBeNull()
+		expect(cardFor('a')?.textContent).toContain('completedRejected')
+		expect(decideBarFor('a', 'APPROVE')).toBeNull()
+		expect(decideBarFor('a', 'REJECT')).toBeNull()
+		expect(decideBarFor('a', 'RETURN')).toBeNull()
+	})
+
+	it('case D — deciding one transaction in a multi-transaction sheet keeps every card', async () => {
+		recordDecision.mockResolvedValue(decisionResult('a', 'APPROVE'))
+		seedDetails(['a', 'b', 'c'])
+		await mountModal(sheetItem('sheet-1', [summary('a'), summary('b'), summary('c')]))
+		await flushPromises()
+		await decideTransaction('a', 'APPROVE')
+		await flushPromises()
+
+		expect(cardFor('a')).not.toBeNull()
+		expect(cardFor('b')).not.toBeNull()
+		expect(cardFor('c')).not.toBeNull()
+		expect(decideBarFor('b', 'APPROVE')).not.toBeNull()
+		expect(decideBarFor('c', 'APPROVE')).not.toBeNull()
+	})
+
+	it('case G — after the last actionable transaction is decided, the sheet and its cards remain', async () => {
+		recordDecision.mockResolvedValue(decisionResult('a', 'APPROVE'))
+		seedDetails(['a'])
+		await mountModal(sheetItem('sheet-1', [summary('a')]))
+		await flushPromises()
+		await decideTransaction('a', 'APPROVE')
+		await flushPromises()
+
+		// No empty state: the retained sheet still shows its authorized transaction content.
+		expect(document.body.querySelector('[data-testid="sheet-details-modal-no-transactions"]')).toBeNull()
+		expect(cardFor('a')).not.toBeNull()
+		expect(decideBarFor('a', 'APPROVE')).toBeNull()
+	})
+
+	it('case J — mixed Approve, Reject, Return decisions each keep their card', async () => {
+		seedDetails(['a', 'b', 'c'])
+		await mountModal(sheetItem('sheet-1', [summary('a'), summary('b'), summary('c')]))
+		await flushPromises()
+
+		recordDecision.mockResolvedValue(decisionResult('a', 'APPROVE'))
+		await decideTransaction('a', 'APPROVE')
+		await flushPromises()
+
+		recordDecision.mockResolvedValue(decisionResult('b', 'REJECT'))
+		await decideTransaction('b', 'REJECT')
+		await flushPromises()
+
+		recordDecision.mockResolvedValue(decisionResult('c', 'RETURN'))
+		await decideTransaction('c', 'RETURN')
+		await flushPromises()
+
+		expect(cardFor('a')).not.toBeNull()
+		expect(cardFor('b')).not.toBeNull()
+		expect(cardFor('c')).not.toBeNull()
+		expect(decideBarFor('a', 'APPROVE')).toBeNull()
+		expect(decideBarFor('b', 'APPROVE')).toBeNull()
+		expect(decideBarFor('c', 'APPROVE')).toBeNull()
+	})
+
+	it('reopen after close preserves the decided transaction content', async () => {
+		recordDecision.mockResolvedValue(decisionResult('a', 'APPROVE'))
+		seedDetails(['a'])
+		await mountModal(sheetItem('sheet-1', [summary('a')]))
+		await flushPromises()
+		await decideTransaction('a', 'APPROVE')
+		await flushPromises()
+		expect(cardFor('a')).not.toBeNull()
+
+		await document.body.querySelector<HTMLElement>('[data-testid="sheet-details-modal-close"]')!.click()
+		await flushPromises()
+		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
+
+		// Reopen the same retained sheet.
+		await document.body.querySelector<HTMLElement>(
+			'[data-testid="sheet-row-sheet-1"] [data-testid="sheet-title"]'
+		)!.click()
+		await flushPromises()
+
+		expect(cardFor('a')).not.toBeNull()
+		expect(cardFor('a')?.textContent).toContain('Approved')
+		expect(decideBarFor('a', 'APPROVE')).toBeNull()
+	})
+
+	it('case K — a corrected transaction that re-enters Finance regains its decision actions', async () => {
+		// A corrected transaction re-enters Finance: the server-side sheet-detail read presents it
+		// as awaiting decision, with a fresh detail granting Finance actions. A historical Return on
+		// a superseded revision must not incorrectly disable the new revision. The fresh mount
+		// clears the `patchedTransactions` map, so no stale decided detail shadows the new revision.
+		reviewsStore.managerTransactionDetails = {} as never
+		reviewsStore.managerTransactionReads = {} as never
+		reviewsStore.managerTransactionDetails['a'] = detail('a') as never
+		reviewsStore.managerTransactionReads['a'] = 'loaded' as never
+
+		await mountModal(sheetItem('sheet-1', [summary('a')]))
+		await flushPromises()
+
+		expect(cardFor('a')).not.toBeNull()
+		expect(decideBarFor('a', 'APPROVE')).not.toBeNull()
+		expect(decideBarFor('a', 'REJECT')).not.toBeNull()
+		expect(decideBarFor('a', 'RETURN')).not.toBeNull()
+	})
+})
+
 describe('Finance inline transaction expansion (UXC-V2-11)', () => {
 	let pinia: ReturnType<typeof createPinia>
 	let reviewsStore: ReturnType<typeof useReviewsStore>
@@ -688,6 +936,10 @@ describe('Finance inline transaction expansion (UXC-V2-11)', () => {
 		recordDecision = vi.fn()
 		reviewsStore.recordDecision = recordDecision as never
 		reviewsStore.fetchFinanceQueue = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheets = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheetReview = vi.fn().mockImplementation(async (sheetId: string) =>
+			reviewsStore.financeSheetReviews[sheetId] ?? null
+		) as never
 		reviewsStore.fetchManagerTransactionDetail = vi.fn(async (id: string) => reviewsStore.managerTransactionDetails[id] ?? null) as never
 	})
 
@@ -705,7 +957,7 @@ describe('Finance inline transaction expansion (UXC-V2-11)', () => {
 		})
 		await flushPromises()
 		await document.body.querySelector<HTMLElement>(
-			`[data-testid="sheet-row-${item.sheetId}"] [data-testid="sheet-title"]`
+			`[data-testid="sheet-row-${item.id}"] [data-testid="sheet-title"]`
 		)!.click()
 		await flushPromises()
 		return wrapper
@@ -802,6 +1054,7 @@ describe('Cross-role tab semantics — Approvals is sheet-level (UXC-7-01/02/03)
 		setActivePinia(pinia)
 		reviewsStore = useReviewsStore()
 		reviewsStore.fetchFinanceQueue = vi.fn().mockResolvedValue(undefined) as never
+		reviewsStore.fetchFinanceSheets = vi.fn().mockResolvedValue(undefined) as never
 	})
 
 	afterEach(() => {
@@ -831,7 +1084,7 @@ describe('Cross-role tab semantics — Approvals is sheet-level (UXC-7-01/02/03)
 		})
 		await flushPromises()
 		await document.body.querySelector<HTMLElement>(
-			`[data-testid="sheet-row-${item.sheetId}"] [data-testid="sheet-title"]`
+			`[data-testid="sheet-row-${item.id}"] [data-testid="sheet-title"]`
 		)!.click()
 		await flushPromises()
 		return wrapper
@@ -967,7 +1220,7 @@ describe('Cross-role tab semantics — Approvals is sheet-level (UXC-7-01/02/03)
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 		// Two queue items of one sheet disagree — an inconsistency the queue must not resolve by
 		// picking a side: the aggregate is treated as unavailable and the conflict is reported.
-		const item = sheetItem('sheet-1', [summary('a'), summary('b')])
+		const item = sheetItem('sheet-1', [summary('a'), summary('b')]) as FinanceSheetQueueItem & { transactions: TransactionDetail[] }
 		const conflicting = [
 			{ ...item.transactions[0]!, stageApprovedTotals: stageTotals() },
 			{ ...item.transactions[1]!, stageApprovedTotals: stageTotals({ costCenterApproved: { amountMinor: 999_999, currency: 'IRR', minorUnit: 0 } }) },

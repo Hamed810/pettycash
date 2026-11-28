@@ -74,6 +74,54 @@ interface ExpenseTransactionRepository
     public function findForFinanceQueue(int $offset = 0, int $limit = 100): array;
 
     /**
+     * One compact row per Cost Sheet that has legitimately reached Finance review.
+     *
+     * A sheet qualifies for retention when at least one of its transactions has ever reached Finance
+     * review — either it is currently finance-eligible (stage Finance, status senior-approved or
+     * senior-rejected on the active revision), or it carries a Finance-stage decision on any
+     * revision. Only the active revision is considered for the current-revision counts and for
+     * status: a Finance decision on a superseded revision never satisfies the current revision's
+     * requirement, but it does keep the sheet discoverable while the correction cycle is open.
+     * Counts are current-revision only; `hasHistoricalFinanceDecision` / `hasHistoricalFinanceReturn`
+     * capture historical participation for retention and the unresolved-correction classification.
+     *
+     * Finance is a shared queue with no cost-center scoping, so every qualifying sheet in the
+     * instance is returned; the acting user's Finance role is enforced by the caller.
+     *
+     * @return array<int, array{
+     *   sheet_id: int,
+     *   awaitingFinance: int,
+     *   decidedByFinance: int,
+     *   returnedForCorrection: int,
+     *   hasHistoricalFinanceDecision: bool,
+     *   hasHistoricalFinanceReturn: bool,
+     *   activityCreated: ?\DateTimeImmutable,
+     *   activityUpdated: ?\DateTimeImmutable,
+     *   activityDecided: ?\DateTimeImmutable,
+     *   sheetCreated: ?\DateTimeImmutable,
+     *   sheetFirstSubmitted: ?\DateTimeImmutable,
+     *   sheetCompleted: ?\DateTimeImmutable,
+     * }> keyed by the sheet's database id
+     */
+    public function financeSheetListRows(): array;
+
+    /**
+     * All Finance-relevant transactions of one sheet: transactions at the Finance stage on the
+     * active revision (currently finance-eligible, or decided/returned at Finance on the active
+     * revision), plus any transaction of the sheet that carries a Finance-stage decision on any
+     * revision (retention across correction cycles).
+     *
+     * Finance is a shared queue with no cost-center scoping: every qualifying transaction of the
+     * sheet is returned. Current-revision actionability and status are applied by the caller;
+     * this read returns the authorized transaction *content* a retained Finance sheet may show,
+     * not a decision capability.
+     *
+     * @param int $sheetDbId
+     * @return list<ExpenseTransaction>
+     */
+    public function financeSheetTransactions(int $sheetDbId): array;
+
+    /**
      * How many transactions exist instance-wide, at every stage and in every status.
      *
      * Added for T379. `DashboardController` published `count(findForFinanceQueue(...))` under the

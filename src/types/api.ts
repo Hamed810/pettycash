@@ -250,6 +250,18 @@ export interface TransactionSummary {
 export interface TransactionDetail extends TransactionSummary {
 	allowedActions: AllowedActions
 	decisions: Decision[]
+	/**
+	 * FR-094: the server-computed effective-decision projection — at most one APPROVE/REJECT
+	 * decision per stage (Cost Center, Senior, Finance), at most three entries in that order,
+	 * recorded on the **active revision** only. `[]` is a real answer (draft, awaiting review,
+	 * or a revision whose review concluded in a RETURN); a RETURN itself and an approval that
+	 * preceded one on the same revision are never presented. Optional in the type because the
+	 * contract schema does not require it and a pre-delivery server omits it: a consumer MUST
+	 * treat `undefined` as "not yet delivered" and MUST NOT synthesize the projection from
+	 * `decisions[]` or `status`. A delivered backend emits it on every detail read, including
+	 * the embedded `DecisionResult.transaction`.
+	 */
+	effectiveDecisions?: Decision[]
 	evidence: Evidence[]
 }
 
@@ -394,6 +406,98 @@ export interface SeniorSheetListRow extends SeniorSheetSummary {
 	latestActivityAt: string | null
 	/** This senior's scoped progress; `total` is the sum of `awaitingSenior` + `decidedBySenior`. */
 	progress: SeniorSheetProgress
+}
+
+/**
+ * The Finance sheet queue's three primary display states, in precedence order:
+ * `AWAITING_DECISION` > `AWAITING_CORRECTION` > `REVIEW_COMPLETED`.
+ *
+ * Backend-computed on current-revision semantics (`GET /queues/finance/sheets`, bug
+ * `finance-queue-status-and-sheet-retention`). Distinct from the domain `SheetStatus` and never
+ * derived client-side.
+ */
+export type FinanceSheetStatus = 'AWAITING_DECISION' | 'AWAITING_CORRECTION' | 'REVIEW_COMPLETED'
+
+/**
+ * Finance-scoped progress for one sheet (current revisions only). `total` is the sum of the three
+ * counts; it is not the sheet's overall transaction count.
+ */
+export interface FinanceSheetProgress {
+	awaitingFinance: number
+	decidedByFinance: number
+	returnedForCorrection: number
+	total: number
+}
+
+/**
+ * The Finance sheet queue's sheet header: the owning Cost Sheet's identity, submission money and
+ * status, plus the authoritative three-status Finance review status and current-revision counts.
+ * Reuses the same shape as `GET /queues/finance/sheets` list rows so the list and any per-sheet
+ * read cannot disagree.
+ */
+export interface FinanceSheetSummary {
+	id: string
+	title: string
+	ownerId: string
+	ownerDisplayName: string
+	currency: string
+	status: SheetStatus
+	submittedTotalMinor: number | null
+	submittedTotal: Money | null
+	submittedAt: string | null
+	version: number
+	/**
+	 * Authoritative three-status Finance review status, backend-computed on current-revision
+	 * semantics. `AWAITING_DECISION` when at least one current active transaction legitimately
+	 * requires a Finance decision; `AWAITING_CORRECTION` when no current Finance-pending
+	 * transaction remains but at least one relevant transaction is returned for correction in a
+	 * non-final cycle; `REVIEW_COMPLETED` only when all relevant Finance-visible lifecycles are
+	 * terminal.
+	 */
+	financeStatus: FinanceSheetStatus
+	/** Current-revision transactions awaiting a Finance decision (senior-approved or senior-rejected at the Finance stage). */
+	financePendingCount: number
+	/** Current-revision transactions returned from Finance for correction and not yet re-decided. */
+	financeReturnedCount?: number
+	/**
+	 * The owning Cost Sheet's whole-sheet stage-approved aggregate (owner decision, 2026-11-20),
+	 * captured from the queue item's authoritative payload — never derived from the finance-visible
+	 * transaction subset. `null` when the list row did not carry one.
+	 */
+	stageApprovedTotals?: StageApprovedTotals | null
+}
+
+/**
+ * One row of `GET /queues/finance/sheets` (bug `finance-queue-status-and-sheet-retention`,
+ * Defect B): the Finance-scoped sheet list that retains decided and returned Cost Sheets.
+ * Reuses `FinanceSheetSummary` so a list row and the per-sheet read cannot disagree, and adds
+ * the members only a list row carries. The row carries no transactions: a sheet's transactions
+ * arrive through the existing per-transaction detail reads, never reconstructed from this row.
+ */
+export interface FinanceSheetQueueItem extends FinanceSheetSummary {
+	/**
+	 * The newest authoritative timestamp the acting Finance manager may read for this sheet; `null`
+	 * only when the backend holds none of those. Never fabricated from client input.
+	 */
+	latestActivityAt: string | null
+	/** Finance-scoped progress; `total` is `awaitingFinance + decidedByFinance + returnedForCorrection`. */
+	progress: FinanceSheetProgress
+}
+
+/**
+ * `GET /queues/finance/sheets/{sheetId}`'s sheet review projection (bug
+ * `finance-queue-status-and-sheet-retention`): the retained Finance sheet header plus every
+ * transaction of the sheet that has legitimately reached Finance review.
+ *
+ * The per-sheet read carries `stageApprovedTotals` on the sheet header (required here, optional on
+ * the queue list rows) — aggregate disclosure only, never a transaction, evidence, or individual
+ * decision. `allowedActions`, `decisions`, and `evidence` are read per-transaction through the
+ * existing detail surface keyed by `id`.
+ */
+export interface FinanceSheetReview {
+	sheet: FinanceSheetSummary & { stageApprovedTotals: StageApprovedTotals }
+	progress: FinanceSheetProgress
+	transactions: TransactionSummary[]
 }
 
 export interface SeniorManagerSheetReview {
@@ -739,7 +843,38 @@ export interface Movement {
 	 * justifies" indistinguishable from a projection that forgot the field.
 	 */
 	sourceRevisionId?: string | null
+	/**
+	 * The originating Cost Sheet reference and title for an expense consumption; `null` for a
+	 * recharge and for unresolvable or unauthorized chains. Both unresolved and unauthorized chains
+	 * resolve to `null`; the distinction is not exposed to the purchaser. Reuses `FinanceSheetRef`.
+	 */
+	sheet?: FinanceSheetRef | null
 	occurredAt: string
+}
+
+/**
+ * Movement query-filter vocabulary: `all` keeps both recharges and consumptions, `charge` and
+ * `consumption` narrow to one side. Mirrors the canonical `type` query parameter enum
+ * (`all` / `charge` / `consumption`) — distinct from `Movement['type']`, which is `CHARGE` /
+ * `CONSUMPTION` on the wire.
+ */
+export type MovementTypeFilter = 'all' | 'charge' | 'consumption'
+
+/**
+ * Optional movement filters applied server-side before pagination. Every member is optional so
+ * existing callers that supply none keep the current unfiltered URL; only explicitly supplied
+ * values are serialized by `listMovements`.
+ */
+export interface MovementFilters {
+	from?: string
+	to?: string
+	type?: MovementTypeFilter
+	search?: string
+}
+
+export interface AccountMutationResult {
+	account: Account
+	movement: Movement
 }
 
 export interface AccountMutationResult {

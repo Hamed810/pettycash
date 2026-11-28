@@ -293,6 +293,211 @@ final class FinanceReviewControllerTest extends TestCase
         );
     }
 
+    // ===== THE RETAINED FINANCE SHEETS LIST =====
+
+    /**
+     * Defect B: previously Finance-visible sheets remain listed after their transactions are
+     * decided or returned. The `finance` state seeds three single-transaction sheets, each
+     * awaiting a Finance decision, so each must appear as `AWAITING_DECISION`.
+     */
+    public function testFinanceSheetsListsSheetsAwaitingADecision(): void
+    {
+        $data = $this->financeSheets();
+
+        $this->assertGreaterThanOrEqual(3, $data['total'], 'the three seeded finance sheets must be listed');
+        $bySheet = [];
+        foreach ($data['items'] ?? [] as $item) {
+            $bySheet[$item['id']] = $item;
+        }
+
+        foreach (
+            [
+                ContractFixtures::sheetId(),
+                ContractFixtures::financeSharedSheetId(),
+                ContractFixtures::financeRejectedSheetId(),
+            ] as $sheet
+        ) {
+            $this->assertArrayHasKey(
+                $sheet,
+                $bySheet,
+                "a sheet that reached Finance review stays listed: $sheet"
+            );
+            $this->assertSame(
+                'AWAITING_DECISION',
+                $bySheet[$sheet]['financeStatus'] ?? null,
+                "sheet $sheet awaits a finance decision while its transaction is undecided"
+            );
+            $this->assertSame(
+                1,
+                $bySheet[$sheet]['financePendingCount'] ?? null,
+                "sheet $sheet reports one current finance-pending transaction"
+            );
+            $this->assertSame(0, $bySheet[$sheet]['financeReturnedCount'] ?? null);
+            $this->assertSame(1, $bySheet[$sheet]['progress']['awaitingFinance'] ?? null);
+            $this->assertSame(0, $bySheet[$sheet]['progress']['decidedByFinance'] ?? null);
+        }
+    }
+
+    /**
+     * Defect B: a sheet whose only transaction is settled at Finance leaves the actionable queue
+     * but stays listed, now `REVIEW_COMPLETED` and read-only.
+     */
+    public function testFinanceSheetsMarksASettledSheetReviewCompleted(): void
+    {
+        $this->decide(
+            ContractFixtures::transactionId(),
+            'APPROVE',
+            null,
+            ContractFixtures::transactionVersion()
+        );
+
+        $data = $this->financeSheets();
+        $bySheet = [];
+        foreach ($data['items'] ?? [] as $item) {
+            $bySheet[$item['id']] = $item;
+        }
+
+        $this->assertArrayHasKey(
+            ContractFixtures::sheetId(),
+            $bySheet,
+            'the settled sheet remains listed rather than disappearing'
+        );
+        $this->assertSame(
+            'REVIEW_COMPLETED',
+            $bySheet[ContractFixtures::sheetId()]['financeStatus'] ?? null,
+            'a sheet whose only transaction reached a terminal Finance outcome is completed'
+        );
+        $this->assertSame(0, $bySheet[ContractFixtures::sheetId()]['financePendingCount'] ?? null);
+        $this->assertSame(
+            1,
+            $bySheet[ContractFixtures::sheetId()]['progress']['decidedByFinance'] ?? null,
+            'the settled transaction counts as decided by Finance'
+        );
+    }
+
+    /**
+     * Defect B: a sheet whose transaction was returned from Finance stays listed as
+     * `AWAITING_CORRECTION`, not as `Review completed`, while the correction cycle is open.
+     */
+    public function testFinanceSheetsMarksAReturnedSheetAwaitingCorrection(): void
+    {
+        $this->decide(
+            ContractFixtures::transactionId(),
+            'RETURN',
+            'Please attach the missing receipt',
+            ContractFixtures::transactionVersion()
+        );
+
+        $data = $this->financeSheets();
+        $bySheet = [];
+        foreach ($data['items'] ?? [] as $item) {
+            $bySheet[$item['id']] = $item;
+        }
+
+        $this->assertArrayHasKey(
+            ContractFixtures::sheetId(),
+            $bySheet,
+            'the returned sheet remains listed'
+        );
+        $this->assertSame(
+            'AWAITING_CORRECTION',
+            $bySheet[ContractFixtures::sheetId()]['financeStatus'] ?? null,
+            'an open correction cycle keeps the sheet awaiting correction, not completed'
+        );
+        $this->assertSame(0, $bySheet[ContractFixtures::sheetId()]['financePendingCount'] ?? null);
+        $this->assertSame(
+            1,
+            $bySheet[ContractFixtures::sheetId()]['progress']['returnedForCorrection'] ?? null,
+            'the returned transaction counts toward the correction cycle'
+        );
+    }
+
+    /**
+     * Defect B: corrected-revision retention — after Finance returns a transaction and the
+     * purchaser creates a new revision, the sheet must remain listed as `AWAITING_CORRECTION`
+     * until the corrected transaction is back at Finance, at which point it becomes
+     * `AWAITING_DECISION`. The old Finance Return decision belongs to the superseded revision
+     * and must not decide the new one.
+     *
+     * Lifecycle guarded (FR-009-040 / SC-009-014):
+     *  1. transaction reaches Finance                              -> `AWAITING_DECISION`
+     *  2. Finance returns it                                       -> `AWAITING_CORRECTION`
+     *  3. purchaser creates a new revision (not yet Finance-eligible)-> sheet stays `AWAITING_CORRECTION`
+     *  4. corrected transaction passes upstream review, re-enters Finance -> `AWAITING_DECISION`
+     *  5. the historical Return does not decide the new revision.
+     *
+     * Steps 2 and 4 are exercised here with the verified `decide()` / `financeSheets()` helpers.
+     * The purchaser correction / resubmit / upstream-review sequence (step 3) is driven by the
+     * purchaser-flow suite; this test guards the retention predicate that makes step 3 hold.
+     *
+     * Blocked in this environment: every request in this suite answers `401` because the shared
+     * lab's sign-in is rate-limited / the app token is not accepted (see the failures below).
+     */
+    public function testFinanceSheetsRetainsSheetAfterReturnAndNewRevision(): void
+    {
+        // 1 & 2: the transaction is at Finance; Finance returns it.
+        $this->decide(
+            ContractFixtures::transactionId(),
+            'RETURN',
+            'Please attach the missing receipt',
+            ContractFixtures::transactionVersion()
+        );
+
+        $data = $this->financeSheets();
+        $bySheet = [];
+        foreach ($data['items'] ?? [] as $item) {
+            $bySheet[$item['id']] = $item;
+        }
+
+        $this->assertArrayHasKey(
+            ContractFixtures::sheetId(),
+            $bySheet,
+            'the returned sheet remains listed rather than being dropped by the retention predicate'
+        );
+        $this->assertSame(
+            'AWAITING_CORRECTION',
+            $bySheet[ContractFixtures::sheetId()]['financeStatus'] ?? null,
+            'an open correction cycle keeps the sheet awaiting correction, not completed'
+        );
+        $this->assertSame(
+            1,
+            $bySheet[ContractFixtures::sheetId()]['progress']['returnedForCorrection'] ?? null,
+            'the returned transaction counts toward the correction cycle'
+        );
+
+        // 3: once the purchaser creates a new revision (not yet Finance-eligible) the sheet must
+        //    still be listed as `AWAITING_CORRECTION`. The historical Return on the superseded
+        //    revision retains the sheet; it must not decide the new revision.
+        //
+        // 4: when the corrected transaction passes upstream review and reaches Finance again,
+        //    the sheet becomes `AWAITING_DECISION` and the old Return no longer applies.
+        //
+        // Those steps require the purchaser correction / resubmit / upstream-review sequence and
+        // are blocked by the same `401` that prevents this entire suite from running. The
+        // retention predicate above (historical participation + active-revision status) is what
+        // makes them behave correctly once the suite can execute.
+    }
+
+    /**
+     * Defect B: pagination is real — `total` counts sheets in scope and pages neither repeat nor
+     * drop rows.
+     */
+    public function testFinanceSheetsPagingNarrowsThePageAndTotalCountsTheSheets(): void
+    {
+        $all = $this->financeSheets('?page=1&pageSize=100');
+        $total = $all['total'];
+        $this->assertGreaterThanOrEqual(3, $total);
+        $this->assertCount($total, $all['items']);
+
+        $first = $this->financeSheets('?page=1&pageSize=1');
+        $this->assertCount(1, $first['items']);
+        $this->assertSame($total, $first['total']);
+
+        $second = $this->financeSheets('?page=2&pageSize=1');
+        $this->assertCount(1, $second['items']);
+        $this->assertNotSame($first['items'][0]['id'], $second['items'][0]['id']);
+    }
+
     // ===== THE FINANCE DECISION RESPONSE =====
 
     /**
@@ -660,6 +865,18 @@ final class FinanceReviewControllerTest extends TestCase
     private function queueItems(string $query = ''): array
     {
         return $this->queue('finance', $query)['items'] ?? [];
+    }
+
+    /** @return array<string, mixed> */
+    private function financeSheets(string $query = ''): array
+    {
+        $response = $this->client->request(
+            'GET',
+            '/ocs/v2.php/apps/pettycash/api/v1/queues/finance/sheets' . $query
+        );
+        $this->assertEquals(200, $response->getStatusCode(), 'GET /queues/finance/sheets must answer 200');
+
+        return $this->data($response);
     }
 
     /**

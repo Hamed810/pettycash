@@ -11,8 +11,8 @@
 
 		<header class="queue-header">
 			<div class="queue-header__intro">
-				<p class="queue-header__eyebrow">{{ t('pettycash', 'reviews.seniorSheet.eyebrow') }}</p>
-				<h2 class="queue-header__title">{{ t('pettycash', 'reviews.seniorQueue') }}</h2>
+				<p class="queue-header__eyebrow">{{ t('pettycash', 'reviews.sheetQueue.eyebrow') }}</p>
+				<h2 class="queue-header__title">{{ t('pettycash', 'reviews.sheetQueue.title') }}</h2>
 			</div>
 			<div class="queue-header__aside">
 				<NcButton :disabled="loading" data-testid="refresh-btn" @click="refresh">
@@ -60,32 +60,34 @@
 			</div>
 
 			<template v-else>
-				<section class="summary" :aria-label="t('pettycash', 'reviews.seniorSheet.stats.label')" data-testid="senior-stats">
-					<article class="stat">
-						<div class="stat__top">
-							<span class="stat__label">
-								<span class="stat__icon stat__icon--primary" aria-hidden="true">
-									<NcIconSvgWrapper :path="mdiFileDocumentOutline" :size="16" />
-								</span>
-								{{ t('pettycash', 'reviews.seniorSheet.stats.sheetsAwaiting.label') }}
-							</span>
-						</div>
-						<span class="stat__value">{{ formatNumber(awaitingSheetCount) }}</span>
-						<span class="stat__hint">{{ t('pettycash', 'reviews.seniorSheet.stats.sheetsAwaiting.hint', { count: formatNumber(awaitingTransactionCount) }) }}</span>
-					</article>
-					<article class="stat">
-						<div class="stat__top">
-							<span class="stat__label">
-								<span class="stat__icon stat__icon--review" aria-hidden="true">
-									<NcIconSvgWrapper :path="mdiCheckCircle" :size="16" />
-								</span>
-								{{ t('pettycash', 'reviews.seniorSheet.stats.transactionsPending.label') }}
-							</span>
-						</div>
-						<span class="stat__value">{{ formatNumber(awaitingTransactionCount) }}</span>
-						<span class="stat__hint">{{ t('pettycash', 'reviews.seniorSheet.stats.transactionsPending.hint', { count: formatNumber(awaitingSheetCount) }) }}</span>
-					</article>
-				</section>
+			<div class="summary" data-testid="senior-stats">
+				<article class="stat" data-testid="stat-sheets">
+					<div class="stat__top">
+						<span class="stat__label">
+							{{ t('pettycash', 'reviews.sheetQueue.stats.sheets') }}
+						</span>
+						<span class="stat__icon stat__icon--primary" aria-hidden="true">
+							<NcIconSvgWrapper :path="mdiFileDocumentOutline" :size="20" />
+						</span>
+					</div>
+					<strong class="stat__value">{{ formatNumber(awaitingSheetCount) }}</strong>
+					<span class="stat__hint stat__hint--accent">
+						{{ t('pettycash', 'reviews.sheetQueue.stats.sheetsHint', { count: formatNumber(awaitingTransactionCount) }) }}
+					</span>
+				</article>
+				<article class="stat" data-testid="stat-transactions">
+					<div class="stat__top">
+						<span class="stat__label">
+							{{ t('pettycash', 'reviews.sheetQueue.stats.transactions') }}
+						</span>
+						<span class="stat__icon stat__icon--review" aria-hidden="true">
+							<NcIconSvgWrapper :path="mdiCheckCircle" :size="20" />
+						</span>
+					</div>
+					<strong class="stat__value">{{ formatNumber(awaitingTransactionCount) }}</strong>
+					<span class="stat__hint">{{ t('pettycash', 'reviews.sheetQueue.stats.transactionsHint') }}</span>
+				</article>
+			</div>
 
 				<div class="sheet-panel" data-testid="senior-sheet-queue">
 					<div class="senior-queue-toolbar" data-testid="senior-queue-toolbar">
@@ -176,6 +178,7 @@
 							test-id-prefix="senior-queue"
 							:row-test-id="sheetRowTestId"
 							:card-row-test-id="sheetCardRowTestId"
+							surface
 						/>
 					</div>
 				</div>
@@ -462,6 +465,7 @@ import SheetDetailsModal from '@/components/review/SheetDetailsModal.vue'
 import SheetApprovalsSummary from '@/components/review/SheetApprovalsSummary.vue'
 import TransactionReviewCard, { type TransactionReviewCardStageDecisions } from '@/components/review/TransactionReviewCard.vue'
 import CompactIdentifier from '@/components/review/CompactIdentifier.vue'
+import CompactSheetIdentity from '@/components/review/CompactSheetIdentity.vue'
 import type { TransactionInlineDetailStageConfig } from '@/components/review/TransactionInlineDetail.vue'
 import DecisionConfirmation, { type DecisionConfirmationTransaction } from '@/components/review/DecisionConfirmation.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
@@ -777,39 +781,11 @@ const queueCaption = t('pettycash', 'reviews.seniorQueue')
 function sheetCell(sheet: SeniorSheetQueueItem, column: SheetColumn): VNode | string | number {
 	switch (column.key) {
 	case 'reference':
-		return h(
-			'span',
-			{ class: 'sheet-row__identity' },
-			[
-				h('span', { class: 'sheet-row__icon', 'aria-hidden': 'true' }, [
-					h(NcIconSvgWrapper, { path: mdiFileDocumentOutline, size: 20 }),
-				]),
-				h('span', { class: 'sheet-row__text' }, [
-					// The human-readable title is THIS row's primary interaction (mission UX correction):
-					// a real, keyboard-accessible button that opens the sheet modal over the still-mounted
-					// queue, mirroring the Sheets page's clickable title (`SheetListView.listCell`, a
-					// tertiary NcButton). It stays ENABLED for completed sheets so they open in the modal's
-					// read-only presentation — never a misleading disabled appearance here.
-					h(
-						NcButton,
-						{
-							class: 'sheet-row__title-button',
-							variant: 'tertiary',
-							'data-testid': 'sheet-title',
-							title: sheetTitle(sheet),
-							'aria-label': sheetTitle(sheet),
-							onClick: () => openSheet(sheet),
-						},
-						() => sheetTitle(sheet)
-					),
-					h(CompactIdentifier, {
-						value: sheet.sheetId,
-						'data-testid': 'sheet-reference',
-						class: 'sheet-row__reference',
-					}),
-				]),
-			]
-		)
+		return h(CompactSheetIdentity, {
+			title: sheetTitle(sheet),
+			reference: sheet.sheetId,
+			onTitleClick: () => openSheet(sheet),
+		})
 	case 'owner': {
 		const name = purchaserName(sheet)
 		const initials = purchaserInitials(sheet)
@@ -1703,19 +1679,18 @@ onBeforeUnmount(() => {
 .summary {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 10px;
+	gap: 8px;
 	align-items: baseline;
 	padding: 0;
-	margin-block-end: 10px;
 }
 
 .stat {
 	display: flex;
 	flex-direction: row;
-	gap: 8px;
+	gap: 6px;
 	align-items: center;
 	min-inline-size: 0;
-	padding: 4px 10px;
+	padding: 3px 8px;
 	border: 1px solid var(--color-border);
 	border-radius: 8px;
 	background-color: var(--color-main-background);
@@ -1730,13 +1705,10 @@ onBeforeUnmount(() => {
 }
 
 .stat__label {
-	display: flex;
-	align-items: center;
-	gap: 6px;
 	color: var(--color-text-maxcontrast);
 	font-size: var(--font-size-floor);
 	font-weight: 600;
-	line-height: 1.3;
+	line-height: 1.35;
 }
 
 .stat__icon {
@@ -1768,14 +1740,18 @@ onBeforeUnmount(() => {
 }
 
 .stat__hint {
-	display: flex;
-	align-items: center;
-	gap: 4px;
 	color: var(--color-text-maxcontrast);
 	font-size: var(--font-size-floor);
+	line-height: 1.4;
 }
 
-.stat__hint::before {
+.stat__hint--accent {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.stat__hint--accent::before {
 	content: '';
 	flex: none;
 	inline-size: 6px;
@@ -1785,10 +1761,7 @@ onBeforeUnmount(() => {
 }
 
 .sheet-panel {
-	padding: 16px;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large, 8px);
-	background-color: var(--color-main-background);
+	min-inline-size: 0;
 }
 
 .queue-state {
@@ -1827,50 +1800,6 @@ onBeforeUnmount(() => {
    (child component scope), so the scoped selectors below would not reach them. Just as the narrow
    card's touch-target rule does, these use `:deep()` to style the same classes the view passes
    through its `cell` prop — the single place that defines the desktop table and narrow cards. */
-:deep(.sheet-row__identity) {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	min-width: 0;
-}
-
-:deep(.sheet-row__icon) {
-	display: inline-flex;
-	color: var(--color-text-maxcontrast);
-	flex: none;
-}
-
-:deep(.sheet-row__text) {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-/* The clickable title (a tertiary NcButton, mirroring the Sheets page pattern). Constrain it to the
-   identity cell so a long title can never force the row past the table's width; the reference line
-   below keeps its own truncation. */
-:deep(.sheet-row__title-button) {
-	max-width: 100%;
-	min-width: 0;
-	font-size: var(--font-size-floor);
-	font-weight: 600;
-	color: var(--color-text-maxcontrast);
-}
-
-/* Latin isolate: the public-id prefix is a left-to-right identifier even inside an RTL page
-   (T030, same policy as the Cost Center baseline's `.sheet-row__reference`). */
-:deep(.sheet-row__reference) {
-	direction: ltr;
-	unicode-bidi: isolate;
-	text-align: start;
-	font-family: monospace;
-	font-size: var(--font-size-floor);
-	font-weight: 500;
-	overflow-wrap: anywhere;
-	color: var(--color-text-maxcontrast);
-}
-
 :deep(.sheet-row__owner) {
 	display: flex;
 	align-items: center;

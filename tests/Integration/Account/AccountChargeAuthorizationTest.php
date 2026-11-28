@@ -79,6 +79,9 @@ final class AccountChargeAuthorizationTest extends TestCase
             new IdempotencyService(new InMemoryCommandResultRepository()),
             new InMemoryCurrentUser(self::OWNER),
             new AccountPayloadFormatter(),
+            new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
+                public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
+            },
             $this->auditWriter = new InMemoryAuditWriter()
         );
     }

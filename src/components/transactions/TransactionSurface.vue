@@ -7,6 +7,7 @@ import { mdiClose, mdiDelete, mdiLock, mdiPencil, mdiUndoVariant } from '@mdi/js
 import TransactionFormView from '@/views/transactions/TransactionFormView.vue'
 import EvidenceList from '@/components/evidence/EvidenceList.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
+import PriorDecisionHistory from '@/components/review/PriorDecisionHistory.vue'
 import StatusBadge from '@/components/shared/StatusBadge.vue'
 import { useTransactionStore } from '@/stores/transactions'
 import { useTransactionDeletion } from '@/composables/useTransactionDeletion'
@@ -14,7 +15,7 @@ import { direction } from '@/utils/direction'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
 import { formatMoney } from '@/utils/money'
 import { stageKey } from '@/l10n'
-import type { Evidence, SheetStatus, TransactionStatus } from '@/types/api'
+import type { Decision, Evidence, SheetStatus, TransactionStatus } from '@/types/api'
 
 /**
  * A transaction read/act surface opened from the sheet workspace (005 T066–T069).
@@ -175,6 +176,54 @@ const officialRevisions = computed(() => {
 const workingCorrectionLabel = computed(() => {
 	const revision = workingCorrection.value
 	return revision ? `#${revision.number}` : ''
+})
+
+/**
+ * FR-005-074: the purchaser's effective-decision summary, read EXCLUSIVELY from the
+ * server-computed projection. `undefined` means the field was not delivered (a pre-delivery
+ * server) and renders as explicitly unavailable — it is never synthesized from `decisions[]`,
+ * the status, or any frontend effectiveness rule; `[]` is the server's real "nothing is
+ * effective" answer.
+ */
+const effectiveDecisions = computed<Decision[] | undefined>(() => transaction.value?.effectiveDecisions)
+
+/** One group per review stage, in the projection's own guaranteed order. */
+interface EffectiveStageGroup {
+	key: 'cost-center' | 'senior' | 'finance'
+	stage: 'COST_CENTER' | 'SENIOR' | 'FINANCE'
+	stageLabelKey: string
+	decisions: Decision[]
+}
+
+/**
+ * The three review stages in the server's deterministic order (COST_CENTER → SENIOR → FINANCE).
+ * Each stage shows its single effective decision — with the recorded reviewer, timestamp and
+ * explanation — through the managerial history component's compact variant, or the explicit
+ * no-decision state when the server supplied none for it.
+ */
+const effectiveStageGroups = computed<EffectiveStageGroup[]>(() => {
+	const decisions = effectiveDecisions.value
+	if (decisions === undefined) return []
+	return [
+		{
+			key: 'cost-center',
+			stage: 'COST_CENTER',
+			stageLabelKey: 'reviews.decisionStage.costCenter',
+			decisions: decisions.filter((decision) => decision.stage === 'COST_CENTER'),
+		},
+		{
+			key: 'senior',
+			stage: 'SENIOR',
+			stageLabelKey: 'reviews.decisionStage.senior',
+			decisions: decisions.filter((decision) => decision.stage === 'SENIOR'),
+		},
+		{
+			key: 'finance',
+			stage: 'FINANCE',
+			stageLabelKey: 'reviews.decisionStage.finance',
+			decisions: decisions.filter((decision) => decision.stage === 'FINANCE'),
+		},
+	]
 })
 
 async function loadData(): Promise<void> {
@@ -502,16 +551,39 @@ function closePreview(): void {
 
 					<section class="transaction-surface__card" data-test="transaction-surface-decisions">
 						<h3 class="transaction-surface__section-title">{{ t('pettycash', 'transactions.decisions') }}</h3>
-						<div v-if="transaction.decisions.length > 0" class="transaction-surface__decisions">
-							<div v-for="decision in transaction.decisions" :key="decision.id" class="transaction-surface__decision" data-test="transaction-surface-decision">
-								<span>{{ t('pettycash', stageKey(decision.stage)) }}</span>
-								<time>{{ formatSheetDateTime(decision.decidedAt) }}</time>
-								<span v-if="decision.explanation">{{ decision.explanation }}</span>
+						<!--
+							FR-005-074: the purchaser's per-stage effective-decision summary, sourced
+							EXCLUSIVELY from the server-computed `effectiveDecisions` projection — never
+							derived from `decisions[]`, the status, or any frontend effectiveness rule.
+							A missing projection (pre-delivery server) renders as explicitly unavailable;
+							an empty one renders the approved empty-summary behavior: the three review
+							stages in the server's own order, each showing its effective decision or the
+							explicit no-decision state. The presentation reuses the managerial
+							decision-history component's compact variant; its manager-facing consumers
+							render exactly as before.
+						-->
+						<p
+							v-if="effectiveDecisions === undefined"
+							class="transaction-surface__muted"
+							data-test="transaction-surface-decisions-unavailable"
+						>
+							{{ t('pettycash', 'reviews.sheetQueue.unavailableField') }}
+						</p>
+						<div v-else class="transaction-surface__decision-groups">
+							<div
+								v-for="group in effectiveStageGroups"
+								:key="group.stage"
+								class="transaction-surface__decision-group"
+								:data-test="`transaction-surface-effective-${group.key}`"
+							>
+								<PriorDecisionHistory
+									variant="compact"
+									:decisions="group.decisions"
+									:heading="t('pettycash', group.stageLabelKey)"
+									:empty-text="t('pettycash', 'reviews.decisionStage.noDecision')"
+								/>
 							</div>
 						</div>
-						<p v-else class="transaction-surface__muted" data-test="transaction-surface-no-decisions">
-							{{ t('pettycash', 'transactions.noDecisions') }}
-						</p>
 					</section>
 
 					<section class="transaction-surface__card" data-test="transaction-surface-evidence">
@@ -689,16 +761,10 @@ function closePreview(): void {
 	background-color: var(--color-background-dark);
 }
 
-.transaction-surface__decisions {
+.transaction-surface__decision-groups {
 	display: flex;
 	flex-direction: column;
-	gap: 0.5rem;
-}
-
-.transaction-surface__decision {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.5rem;
+	gap: 0.75rem;
 }
 
 @media (width <= 640px) {

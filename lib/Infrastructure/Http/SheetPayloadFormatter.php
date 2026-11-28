@@ -68,6 +68,10 @@ final readonly class SheetPayloadFormatter
             'ownerDisplayName' => $this->displayNameOf($sheet->ownerUid),
             'currency' => $currency,
             'status' => $sheet->status->value,
+            'submittedTotalMinor' => $sheet->submittedTotalMinor,
+            'submittedTotal' => $sheet->submittedTotalMinor === null
+                ? null
+                : $this->money($sheet->submittedTotalMinor, $currency),
             // Counted through the repository, not from `$sheet->transactions()`: the aggregate is not
             // composed on read, so counting it reported 0 for a sheet that has transactions — a
             // response contradicting its own `status`. T279 owns that defect.

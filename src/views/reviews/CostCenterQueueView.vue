@@ -171,6 +171,7 @@
 							test-id-prefix="costcenter-queue"
 							:row-test-id="sheetRowTestId"
 							:card-row-test-id="sheetCardRowTestId"
+							surface
 						/>
 					</div>
 			</template>
@@ -431,6 +432,7 @@ import TransactionReviewCard, { type TransactionReviewCardStageDecisions } from 
 import SheetApprovalsSummary from '@/components/review/SheetApprovalsSummary.vue'
 import SheetDetailsModal, { type SheetDetailsModalAdapter } from '@/components/review/SheetDetailsModal.vue'
 import CompactIdentifier from '@/components/review/CompactIdentifier.vue'
+import CompactSheetIdentity from '@/components/review/CompactSheetIdentity.vue'
 import type { TransactionInlineDetailStageConfig } from '@/components/review/TransactionInlineDetail.vue'
 import ResponsiveTable from '@/components/shared/ResponsiveTable.vue'
 import StatusBadge from '@/components/shared/StatusBadge.vue'
@@ -714,35 +716,12 @@ function sheetCardRowTestId(sheet: SheetQueueItem): string {
 function sheetCell(sheet: SheetQueueItem, column: { key: string; label: string }): VNode | string | number {
 	switch (column.key) {
 		case 'reference':
-			return h(
-				'span',
-				{ class: 'sheet-row__identity' },
-				[
-					h('span', { class: 'sheet-row__icon', 'aria-hidden': 'true' }, [
-						h(NcIconSvgWrapper, { path: mdiFileDocumentOutline, size: 20 }),
-					]),
-					h('span', { class: 'sheet-row__text' }, [
-						h(
-							NcButton,
-							{
-								class: 'sheet-row__title-button',
-								variant: 'tertiary',
-								'data-testid': 'sheet-title',
-								title: sheetTitle(sheet),
-								'aria-label': sheetTitle(sheet),
-								onClick: () => openSheet(sheet),
-							},
-							() => sheetTitle(sheet)
-						),
-						h(CompactIdentifier, {
-							value: sheet.sheetId,
-							'data-testid': 'sheet-reference',
-							class: 'sheet-row__reference',
-						}),
-						h('span', { class: 'sheet-row__meta' }, costCenterLabel(sheet)),
-					]),
-				]
-			)
+			return h(CompactSheetIdentity, {
+				title: sheetTitle(sheet),
+				reference: sheet.sheetId,
+				meta: costCenterLabel(sheet),
+				onTitleClick: () => openSheet(sheet),
+			})
 		case 'purchaser': {
 			const name = purchaserName(sheet)
 			const initials = purchaserInitials(sheet)
@@ -1707,64 +1686,6 @@ function queueCell(item: TransactionSummary, column: QueueColumn): VNode | strin
 	}
 }
 
-:deep(.sheet-row__identity) {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	min-width: 0;
-}
-
-:deep(.sheet-row__icon) {
-	display: inline-flex;
-	color: var(--color-text-maxcontrast);
-	flex: none;
-}
-
-:deep(.sheet-row__text) {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-:deep(.sheet-row__title-button) {
-	max-width: 100%;
-	min-width: 0;
-	font-size: var(--font-size-floor);
-	font-weight: 600;
-	color: var(--color-text-maxcontrast);
-}
-
-:deep(.sheet-row__meta-line) {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	flex-wrap: wrap;
-	min-inline-size: 0;
-}
-
-:deep(.sheet-row__reference) {
-	font-family: monospace;
-	font-size: var(--font-size-floor);
-	font-weight: 500;
-	direction: ltr;
-	unicode-bidi: isolate;
-	text-align: start;
-	overflow-wrap: anywhere;
-}
-
-:deep(.sheet-row__meta) {
-	color: var(--color-text-maxcontrast);
-	font-size: var(--font-size-floor);
-	overflow-wrap: anywhere;
-}
-
-:deep(.sheet-row__meta::before) {
-	content: '·';
-	margin-inline-end: 6px;
-	color: var(--color-text-maxcontrast);
-}
-
 .sheet-row__metrics {
 	display: contents;
 }
@@ -1811,7 +1732,7 @@ function queueCell(item: TransactionSummary, column: QueueColumn): VNode | strin
 	margin-block-start: 2px;
 }
 
-.sheet-row__owner {
+:deep(.sheet-row__owner) {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -1820,7 +1741,7 @@ function queueCell(item: TransactionSummary, column: QueueColumn): VNode | strin
 	font-size: var(--font-size-floor);
 }
 
-.sheet-row__owner-avatar {
+:deep(.sheet-row__owner-avatar) {
 	flex: none;
 	inline-size: 26px;
 	block-size: 26px;
@@ -1832,7 +1753,7 @@ function queueCell(item: TransactionSummary, column: QueueColumn): VNode | strin
 	font-weight: 700;
 }
 
-.sheet-row__owner-name {
+:deep(.sheet-row__owner-name) {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -2122,7 +2043,7 @@ function queueCell(item: TransactionSummary, column: QueueColumn): VNode | strin
 		padding: 12px 4px;
 	}
 
-	.sheet-row__owner-avatar {
+	:deep(.sheet-row__owner-avatar) {
 		inline-size: 26px;
 		block-size: 26px;
 	}

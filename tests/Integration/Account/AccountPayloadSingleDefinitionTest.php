@@ -73,6 +73,9 @@ final class AccountPayloadSingleDefinitionTest extends TestCase
             new IdempotencyService(new InMemoryCommandResultRepository()),
             new InMemoryCurrentUser(self::PROBE_USER),
             new AccountPayloadFormatter(),
+            new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
+                public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
+            },
             new \OCA\PettyCash\Tests\TestDoubles\InMemoryAuditWriter()
         );
     }

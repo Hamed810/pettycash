@@ -75,6 +75,9 @@ final class AccountActiveStateTest extends TestCase
             new IdempotencyService(new InMemoryCommandResultRepository()),
             new InMemoryCurrentUser(self::ADMIN),
             new AccountPayloadFormatter(),
+            new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
+                public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
+            },
             $this->audit
         );
     }

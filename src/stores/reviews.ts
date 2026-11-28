@@ -8,12 +8,13 @@ import type {
 	ManagerSheetReview,
 	ManagerTransactionReadState,
 	SeniorManagerSheetReview,
+	FinanceSheetReview,
 	ExportRequest,
 	ExportResult,
 } from '@/types/api'
 import { ApiError } from '@/types/api'
 import * as reviewsApi from '@/services/reviewsApi'
-import type { SeniorSheetListPage, TransactionPage } from '@/services/reviewsApi'
+import type { SeniorSheetListPage, TransactionPage, FinanceSheetListPage } from '@/services/reviewsApi'
 import { checkFinanceQueueCompleteness, type FinanceQueueCompleteness } from '@/composables/useFinanceQueue'
 import { requestExport } from '@/services/reportsApi'
 
@@ -43,6 +44,17 @@ export const useReviewsStore = defineStore('reviews', () => {
    * sheet projection must render an honest unavailable state rather than partial rows.
    */
   const financeQueueCompleteness = ref<FinanceQueueCompleteness | null>(null)
+  /**
+   * The additive Finance-scoped sheet list that retains decided and returned Cost Sheets
+   * (`GET /queues/finance/sheets`, bug `finance-queue-status-and-sheet-retention`, Defect B).
+   *
+   * Unlike the transaction queue (`financeQueue`), this is a proven-complete sheet set: every
+   * page is fetched (`fetchAllFinanceSheets`) so a retained sheet on a later server page is never
+   * silently truncated. Each row carries the server-computed `financeStatus` and current-revision
+   * finance-pending counts; it is authoritative for sheet status, summary counts and tab
+   * membership, and never derived client-side.
+   */
+  const financeSheets = ref<FinanceSheetListPage>({ items: [], page: 1, pageSize: 25, total: 0 })
   const returnsQueue = ref<TransactionPage>({ items: [], page: 1, pageSize: 25, total: 0 })
   const selectedTransaction = ref<TransactionDetail | null>(null)
   /**
@@ -88,6 +100,21 @@ export const useReviewsStore = defineStore('reviews', () => {
    * a "no such sheet" or a client-derived claim (FR-007-013/014).
    */
   const seniorSheetReadStates = ref<Record<string, ManagerTransactionReadState>>({})
+  /**
+   * Finance-scoped sheet detail reads, keyed by public sheet id.
+   *
+   * The Finance modal's Transactions tab reads the retained sheet's authorized transactions from
+   * this map instead of deriving them from the currently-actionable Finance queue (`financeQueue`),
+   * which drops a transaction once it leaves the Finance-actionable stage (bug
+   * `finance-queue-status-and-sheet-retention`). A failed read leaves the entry absent; the modal
+   * renders its honest loading/unavailable state rather than inventing cards or blanking the tab.
+   */
+  const financeSheetReviews = ref<Record<string, FinanceSheetReview>>({})
+  /**
+   * How the last Finance sheet read of each sheet ended, reusing the same read-state vocabulary as
+   * the Senior sheet reads.
+   */
+  const financeSheetReadStates = ref<Record<string, ManagerTransactionReadState>>({})
   /**
    * The Senior queue's XLSX export attempt (Feature 007, owner D3/D4; `[BD←BE2]`).
    *
@@ -221,6 +248,33 @@ export const useReviewsStore = defineStore('reviews', () => {
     seniorSheetReadStates.value = {}
   }
 
+  async function fetchFinanceSheetReview(sheetId: string, force = false): Promise<FinanceSheetReview | null> {
+    if (!force && financeSheetReviews.value[sheetId]) {
+      return financeSheetReviews.value[sheetId] as FinanceSheetReview
+    }
+
+    setFinanceSheetReadState(sheetId, 'loading')
+    try {
+      const review = await reviewsApi.fetchFinanceSheet(sheetId)
+      financeSheetReviews.value = { ...financeSheetReviews.value, [sheetId]: review }
+      setFinanceSheetReadState(sheetId, 'loaded')
+      return review
+    } catch (e: unknown) {
+      setFinanceSheetReadState(sheetId, 'unavailable')
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return null
+      return null
+    }
+  }
+
+  function setFinanceSheetReadState(sheetId: string, state: ManagerTransactionReadState): void {
+    financeSheetReadStates.value = { ...financeSheetReadStates.value, [sheetId]: state }
+  }
+
+  function clearFinanceSheetReviews(): void {
+    financeSheetReviews.value = {}
+    financeSheetReadStates.value = {}
+  }
+
   function beginSeniorExport(): void {
     seniorExport.value = { status: 'exporting', reason: null }
   }
@@ -298,6 +352,20 @@ export const useReviewsStore = defineStore('reviews', () => {
     }
   }
 
+  async function fetchFinanceSheets(): Promise<void> {
+    loading.value = true
+    error.value = null
+    try {
+      financeSheets.value = await reviewsApi.fetchAllFinanceSheets()
+    } catch (e: unknown) {
+      error.value = e instanceof Error ? e.message : 'Failed to fetch finance sheets'
+      financeSheets.value = { items: [], page: 1, pageSize: 25, total: 0 }
+      throw e
+    } finally {
+      loading.value = false
+    }
+  }
+
   async function fetchReturnsQueue(params: reviewsApi.ReturnsParams = {}) {
     loading.value = true
     error.value = null
@@ -355,6 +423,7 @@ export const useReviewsStore = defineStore('reviews', () => {
     seniorQueue,
     financeQueue,
     financeQueueCompleteness,
+    financeSheets,
     returnsQueue,
     selectedTransaction,
     managerSheetReviews,
@@ -362,6 +431,8 @@ export const useReviewsStore = defineStore('reviews', () => {
     managerTransactionReads,
     seniorSheetReviews,
     seniorSheetReadStates,
+    financeSheetReviews,
+    financeSheetReadStates,
     seniorExport,
     loading,
     error,
@@ -377,12 +448,16 @@ export const useReviewsStore = defineStore('reviews', () => {
     fetchSeniorSheetReview,
     setSeniorSheetReadState,
     clearSeniorSheetReviews,
+    fetchFinanceSheetReview,
+    setFinanceSheetReadState,
+    clearFinanceSheetReviews,
     beginSeniorExport,
     settleSeniorExport,
     resetSeniorExport,
     exportSeniorSelection,
     fetchSeniorQueue,
     fetchFinanceQueue,
+    fetchFinanceSheets,
     fetchReturnsQueue,
     fetchTransactionForReview,
     recordDecision,

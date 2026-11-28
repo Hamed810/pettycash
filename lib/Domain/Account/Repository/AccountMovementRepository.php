@@ -6,6 +6,7 @@ namespace OCA\PettyCash\Domain\Account\Repository;
 
 use DateTimeImmutable;
 use OCA\PettyCash\Domain\Account\AccountMovement;
+use OCA\PettyCash\Domain\Shared\Enum\MovementType;
 
 /** @extends \IteratorAggregate<int, AccountMovement> */
 interface AccountMovementRepository
@@ -53,6 +54,33 @@ interface AccountMovementRepository
      * @param int $accountId surrogate `pettycash_accounts.id`
      */
     public function countByAccountId(int $accountId): int;
+
+    /**
+     * One deterministic filtered page of an account's ledger.
+     *
+     * Ordered `occurred_at DESC, id DESC`. Filter predicates are applied before pagination, so the
+     * returned page is already the filtered slice and no whole-history load is required.
+     *
+     * @param array{from?: DateTimeImmutable, to?: DateTimeImmutable, type?: MovementType, search?: string|null} $filters
+     * @return list<AccountMovement>
+     */
+    public function findByAccountIdPagedFiltered(
+        int $accountId,
+        int $offset,
+        int $limit,
+        array $filters
+    ): array;
+
+    /**
+     * The filtered movement population, counted independently of any page.
+     *
+     * Uses the same filter predicates as `findByAccountIdPagedFiltered` so `total` and the page
+     * always describe the same population.
+     *
+     * @param array{from?: DateTimeImmutable, to?: DateTimeImmutable, type?: MovementType, search?: string|null} $filters
+     * @param int $accountId surrogate `pettycash_accounts.id`
+     */
+    public function countByAccountIdFiltered(int $accountId, array $filters): int;
 
     public function save(AccountMovement $movement): void;
 }

@@ -7,6 +7,7 @@ namespace OCA\PettyCash\AppInfo;
 use OCA\PettyCash\Application\Command\CommandResultRepository;
 use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Account\AccountAdministrationService;
+use OCA\PettyCash\Application\Account\AccountSheetRead;
 use OCA\PettyCash\Application\Configuration\ConfigurationPayloadFormatter;
 use OCA\PettyCash\Application\Configuration\CostCenterService;
 use OCA\PettyCash\Domain\Shared\Clock;
@@ -87,6 +88,7 @@ use OCA\PettyCash\Infrastructure\Nextcloud\SystemClock;
 use OCA\PettyCash\Infrastructure\Nextcloud\TechnicalLogger;
 use OCA\PettyCash\Infrastructure\Persistence\Account\DbAccountMovementRepository;
 use OCA\PettyCash\Infrastructure\Persistence\Account\DbAccountRepository;
+use OCA\PettyCash\Infrastructure\Persistence\Account\DbAccountSheetRead;
 use OCA\PettyCash\Infrastructure\Persistence\Audit\DbAuditEventRepository;
 use OCA\PettyCash\Infrastructure\Persistence\Command\DbCommandResultRepository;
 use OCA\PettyCash\Infrastructure\Persistence\Configuration\DbCostCenterRepository;
@@ -461,6 +463,18 @@ final class Application extends App implements IBootstrap
         // to the same `FinanceReadQuery` instance the explicit registration above builds.
         $context->registerService(FinanceRead::class, function ($c) {
             return $c->query(FinanceReadQuery::class);
+        });
+
+        // Feature 010 (T037): purchaser-scoped batched sheet read. Registered explicitly because it
+        // takes the connection, which the container cannot resolve on its own.
+        $context->registerService(DbAccountSheetRead::class, function ($c) {
+            return new DbAccountSheetRead($c->query(IDBConnection::class));
+        });
+
+        // The Application-layer Account sheet read depends on the `AccountSheetRead` port, which
+        // resolves to `DbAccountSheetRead`.
+        $context->registerService(AccountSheetRead::class, function ($c) {
+            return $c->query(DbAccountSheetRead::class);
         });
 
         // Feature 008 (T006/T007): the holder directory read — holder population from account

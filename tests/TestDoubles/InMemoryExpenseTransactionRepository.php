@@ -28,6 +28,7 @@ final class InMemoryExpenseTransactionRepository implements \OCA\PettyCash\Domai
         'findBySheetId' => 0,
         'findById' => 0,
         'seniorSheetListRows' => 0,
+        'financeSheetListRows' => 0,
     ];
 
     /**
@@ -306,7 +307,202 @@ final class InMemoryExpenseTransactionRepository implements \OCA\PettyCash\Domai
     }
 
     /**
-     * The decision recorded against this transaction's **current** revision for one stage.
+     * Mirror of `DbExpenseTransactionRepository::financeSheetListRows()`: one compact row per sheet
+     * that has legitimately reached Finance review, computed from current-revision predicates plus
+     * historical Finance participation (any revision) for retention.
+     *
+     * Finance is a shared queue with no cost-center scoping: every qualifying sheet is returned.
+     * A sheet qualifies when at least one current-revision transaction is currently finance-eligible
+     * (stage Finance, status senior-approved or senior-rejected) or carries a Finance-stage decision
+     * on any revision. A Finance decision on a superseded revision never counts toward the active
+     * revision's counts, but it does keep the sheet discoverable while the correction cycle is open.
+     *
+     * @return array<int, array{
+     *   sheet_id: int,
+     *   awaitingFinance: int,
+     *   decidedByFinance: int,
+     *   returnedForCorrection: int,
+     *   hasHistoricalFinanceDecision: bool,
+     *   hasHistoricalFinanceReturn: bool,
+     *   activityCreated: ?DateTimeImmutable,
+     *   activityUpdated: ?DateTimeImmutable,
+     *   activityDecided: ?DateTimeImmutable,
+     *   sheetCreated: ?DateTimeImmutable,
+     *   sheetFirstSubmitted: ?DateTimeImmutable,
+     *   sheetCompleted: ?DateTimeImmutable,
+     * }> keyed by the sheet's database id
+     */
+    public function financeSheetListRows(): array
+    {
+        $this->readProbes['financeSheetListRows']++;
+
+        $financeStage = WorkflowStage::Finance;
+        $awaitingStatuses = [
+            TransactionStatus::SeniorApproved,
+            TransactionStatus::SeniorRejected,
+        ];
+
+        $bySheet = [];
+        foreach ($this->transactions as $transaction) {
+            $sheetDbId = $transaction->sheetId;
+            if ($sheetDbId === null) {
+                continue;
+            }
+            if (!isset($bySheet[$sheetDbId])) {
+                $bySheet[$sheetDbId] = [];
+            }
+            $bySheet[$sheetDbId][] = $transaction;
+        }
+
+        $rows = [];
+        foreach ($bySheet as $sheetDbId => $sheetTransactions) {
+            $awaitingFinance = 0;
+            $decidedByFinance = 0;
+            $returnedForCorrection = 0;
+            $hasHistoricalFinanceDecision = false;
+            $hasHistoricalFinanceReturn = false;
+            $hasUnresolvedFinanceReturn = false;
+            $activityCreated = null;
+            $activityUpdated = null;
+            $activityDecided = null;
+
+            foreach ($sheetTransactions as $transaction) {
+                $financeDecision = $this->currentRevisionDecision($transaction, $financeStage);
+
+                $currentlyEligible =
+                    $transaction->stage === $financeStage
+                    && in_array($transaction->status, $awaitingStatuses, true)
+                    && $financeDecision === null;
+
+                if ($currentlyEligible) {
+                    $awaitingFinance++;
+                    $activityCreated = $this->maxInstant($activityCreated, $transaction->createdAt);
+                    $activityUpdated = $this->maxInstant($activityUpdated, $transaction->updatedAt);
+                }
+
+                if ($financeDecision !== null) {
+                    $decidedByFinance++;
+                    $activityCreated = $this->maxInstant($activityCreated, $transaction->createdAt);
+                    $activityUpdated = $this->maxInstant($activityUpdated, $transaction->updatedAt);
+                    $activityDecided = $this->maxInstant($activityDecided, $financeDecision->decidedAt);
+                    if ($financeDecision->decision === Decision::Return) {
+                        $returnedForCorrection++;
+                    }
+                }
+
+                if ($this->hasHistoricalFinanceDecision($transaction)) {
+                    $hasHistoricalFinanceDecision = true;
+                }
+                if ($this->hasHistoricalFinanceReturn($transaction)) {
+                    $hasHistoricalFinanceReturn = true;
+                }
+                // An unresolved correction cycle: a historical Finance return whose active revision
+                // has not (yet) been decided at Finance and is not itself awaiting a Finance
+                // decision. Evaluated per transaction before the sheet aggregates, so a final
+                // decision on one sibling never hides another's open cycle.
+                if ($this->hasHistoricalFinanceReturn($transaction) && $financeDecision === null && !$currentlyEligible) {
+                    $hasUnresolvedFinanceReturn = true;
+                }
+            }
+
+            // Retention is driven by historical Finance participation: a sheet that has ever
+            // reached Finance stays discoverable even when its active revision is no longer
+            // finance-eligible or decided at Finance.
+            if ($awaitingFinance === 0 && !$hasHistoricalFinanceDecision) {
+                continue;
+            }
+
+            [$sheetCreated, $sheetFirstSubmitted, $sheetCompleted] = $this->sheets?->sheetInstantsForProjection($sheetDbId)
+                ?? [null, null, null];
+
+            $rows[$sheetDbId] = [
+                'sheet_id' => $sheetDbId,
+                'awaitingFinance' => $awaitingFinance,
+                'decidedByFinance' => $decidedByFinance,
+                'returnedForCorrection' => $returnedForCorrection,
+                'hasHistoricalFinanceDecision' => $hasHistoricalFinanceDecision,
+                'hasHistoricalFinanceReturn' => $hasHistoricalFinanceReturn,
+                'hasUnresolvedFinanceReturn' => $hasUnresolvedFinanceReturn,
+                'activityCreated' => $activityCreated,
+                'activityUpdated' => $activityUpdated,
+                'activityDecided' => $activityDecided,
+                'sheetCreated' => $sheetCreated,
+                'sheetFirstSubmitted' => $sheetFirstSubmitted,
+                'sheetCompleted' => $sheetCompleted,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Mirror of `DbExpenseTransactionRepository::financeSheetTransactions()`: all Finance-relevant
+     * transactions of one sheet (at the Finance stage on the active revision, or carrying a
+     * Finance-stage decision on any revision), in created_at/id order.
+     *
+     * @param int $sheetDbId
+     * @return list<ExpenseTransaction>
+     */
+    public function financeSheetTransactions(int $sheetDbId): array
+    {
+        $result = array_filter($this->transactions, function (ExpenseTransaction $t) use ($sheetDbId): bool {
+            if ($t->sheetId !== $sheetDbId) {
+                return false;
+            }
+            if ($t->stage === WorkflowStage::Finance) {
+                return true;
+            }
+            if ($t->dbId === null || $this->decisions === null) {
+                return false;
+            }
+            foreach ($this->decisions->findByTransactionId($t->dbId) as $decision) {
+                if ($decision->stage === WorkflowStage::Finance) {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+
+        return array_values($result);
+    }
+
+    /**
+     * Whether the transaction has ever reached Finance review — a Finance-stage decision recorded
+     * on any of its revisions. Mirrors the historical-participation half of the production query.
+     */
+    private function hasHistoricalFinanceDecision(ExpenseTransaction $transaction): bool
+    {
+        if ($transaction->dbId === null || $this->decisions === null) {
+            return false;
+        }
+        foreach ($this->decisions->findByTransactionId($transaction->dbId) as $decision) {
+            if ($decision->stage === WorkflowStage::Finance) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the transaction has ever been returned from Finance — a Finance-stage `Return`
+     * decision recorded on any of its revisions. Mirrors the historical-return half of the
+     * production query.
+     */
+    private function hasHistoricalFinanceReturn(ExpenseTransaction $transaction): bool
+    {
+        if ($transaction->dbId === null || $this->decisions === null) {
+            return false;
+        }
+        foreach ($this->decisions->findByTransactionId($transaction->dbId) as $decision) {
+            if ($decision->stage === WorkflowStage::Finance && $decision->decision === Decision::Return) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      *
      * Mirrors `ManagementReviewService`'s revision-scoped rule: only the decision whose revision is
      * the transaction's active one counts, and with the (revision_id, stage) unique index there is

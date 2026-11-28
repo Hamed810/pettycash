@@ -755,7 +755,7 @@ const DANGLING_CURRENCY_ID = 4294000000;
 const DANGLING_ACCOUNT_ID = 4294000001;
 
 $scenario = $argv[1] ?? '';
-$scenarios = ['configuration', 'account', 'expense', 'command', 'retention', 'appdata', 'exportservice', 'sheetlist', 'dashboardcounts', 'provisioning', 'financereads', 'financeledger', 'postedamounts', 'stageapprovedtotals'];
+$scenarios = ['configuration', 'account', 'expense', 'command', 'retention', 'appdata', 'exportservice', 'sheetlist', 'dashboardcounts', 'provisioning', 'financereads', 'financeledger', 'postedamounts', 'stageapprovedtotals', 'accountstatement'];
 if (!in_array($scenario, $scenarios, true)) {
     fwrite(STDERR, 'Unknown scenario ' . var_export($scenario, true) . '; expected one of ' . implode(', ', $scenarios) . ".\n");
     exit(1);
@@ -1239,6 +1239,41 @@ try {
 
             // Include per-page query counts in the result
             return $result;
+        })(),
+        // T017: bounded statement reads — LIMIT/OFFSET pagination, independent COUNT(*), total ordering,
+        // no complete-history fetch — over real MariaDB. Asserted in AccountStatementRoundTripTest.
+        'accountstatement' => (function () use (
+            $db,
+            $currencies,
+            $accounts,
+            $movements,
+            $sheets,
+            $transactions,
+            $revisions,
+            $actorUid,
+            $now,
+            $track,
+            $surrogateIdOf,
+            $surrogateIdOfCurrency,
+            $currencyCode,
+            $commandIdFor
+        ): array {
+            return scenarioAccountStatement(
+                $db,
+                $currencies,
+                $accounts,
+                $movements,
+                $sheets,
+                $transactions,
+                $revisions,
+                $actorUid,
+                $now,
+                $track,
+                $surrogateIdOf,
+                $surrogateIdOfCurrency,
+                $currencyCode,
+                $commandIdFor
+            );
         })(),
         // T014/T019: `SheetSummaryQuery::postedAmountsFor()` must answer one row per requested
         // completed sheet even when the sheet has no linked consumption movement. The scenario
@@ -2108,6 +2143,321 @@ function scenarioAccount(
                 $ledger
             ),
             'pagedCount' => count($ledgerPaged),
+        ],
+    ];
+}
+
+/**
+ * T017: bounded statement reads over real MariaDB — `LIMIT`/`OFFSET` pagination, independent
+ * `COUNT(*)`, total ordering, and no complete-history fetch.
+ *
+ * Seeds eight movements on one account across two pages (page size 3: 3/3/2), back-dates them to
+ * known instants including one same-timestamp pair, and reports every page plus raw SQL probes so
+ * the assertions in `AccountStatementRoundTripTest` are checked against the table rather than
+ * against the repository agreeing with itself.
+ *
+ * @param callable(string): string $commandIdFor
+ * @param callable(string, string): int $surrogateIdOf
+ * @param callable(): string $currencyCode
+ */
+function scenarioAccountStatement(
+    IDBConnection $db,
+    DbCurrencyRepository $currencies,
+    DbAccountRepository $accounts,
+    DbAccountMovementRepository $movements,
+    DbExpenseSheetRepository $sheets,
+    DbExpenseTransactionRepository $transactions,
+    DbTransactionRevisionRepository $revisions,
+    string $actorUid,
+    DateTimeImmutable $now,
+    callable $track,
+    callable $surrogateIdOf,
+    callable $surrogateIdOfCurrency,
+    callable $currencyCode,
+    callable $commandIdFor
+): array {
+    $code = $currencyCode();
+    $currencies->save(Currency::create($code, 'Statement Round Trip Currency', 0));
+    $track('pettycash_currencies', $surrogateIdOfCurrency($code));
+    $currency = $currencies->findByCode($code);
+    if ($currency === null) {
+        throw new RuntimeException('Statement round-trip currency did not persist');
+    }
+
+    $account = PettyCashAccount::create((string) Uuid::random(), $actorUid, $currency);
+    $accounts->save($account);
+    $track('pettycash_accounts', (int) $account->dbId);
+    $accountDbId = (int) $account->dbId;
+
+    $otherCode = $currencyCode();
+    while ($otherCode === $code) {
+        $otherCode = $currencyCode();
+    }
+    $currencies->save(Currency::create($otherCode, 'Statement Round Trip Currency II', 0));
+    $track('pettycash_currencies', $surrogateIdOfCurrency($otherCode));
+    $otherCurrency = $currencies->findByCode($otherCode);
+
+    $otherAccount = PettyCashAccount::create((string) Uuid::random(), $actorUid, $otherCurrency);
+    $otherAccount->balanceMinor = 0;
+    $accounts->save($otherAccount);
+    $track('pettycash_accounts', (int) $otherAccount->dbId);
+
+    $thirdCode = $currencyCode();
+    while ($thirdCode === $code || $thirdCode === $otherCode) {
+        $thirdCode = $currencyCode();
+    }
+    $currencies->save(Currency::create($thirdCode, 'Statement Round Trip Currency III', 0));
+    $track('pettycash_currencies', $surrogateIdOfCurrency($thirdCode));
+    $thirdCurrency = $currencies->findByCode($thirdCode);
+
+    $emptyAccount = PettyCashAccount::create((string) Uuid::random(), $actorUid, $thirdCurrency);
+    $accounts->save($emptyAccount);
+    $track('pettycash_accounts', (int) $emptyAccount->dbId);
+
+    $currencyValue = CurrencyCode::fromString($code);
+    $otherCurrencyValue = CurrencyCode::fromString($otherCode);
+    $thirdCurrencyValue = CurrencyCode::fromString($thirdCode);
+
+    $commandIdFor = static function (string $label) use ($commandIdFor): string {
+        return $commandIdFor($label);
+    };
+
+    /** @var array<string, AccountMovement> $seeded */
+    $seeded = [];
+    /** @var array<string, int> $movementDbIds */
+    $movementDbIds = [];
+    $saveMovement = static function (string $label, AccountMovement $movement) use (
+        $movements,
+        $track,
+        $surrogateIdOf,
+        &$seeded,
+        &$movementDbIds,
+        $commandIdFor
+    ): void {
+        $movements->save($movement);
+        $movementDbIds[$label] = $surrogateIdOf('pettycash_account_movements', $movement->id);
+        $track('pettycash_account_movements', $movementDbIds[$label]);
+        $seeded[$label] = $movement;
+    };
+
+    // Balance walk: 0 + 1000 = 1000; +200 = 1200; +300 = 1500; +400 = 1900; +500 = 2400; +600 = 3000;
+    // +700 = 3700; +800 = 4500. Eight movements, page size 3 -> pages of 3/3/2.
+    $saveMovement('m1', $account->charge(Money::of(1000, $currencyValue), $commandIdFor('stmt-m1'), 'Round trip charge one', $now));
+    $saveMovement('m2', $account->charge(Money::of(200, $currencyValue), $commandIdFor('stmt-m2'), 'Round trip charge two', $now));
+    $saveMovement('m3', $account->charge(Money::of(300, $currencyValue), $commandIdFor('stmt-m3'), 'Round trip charge three', $now));
+    $saveMovement('m4', $account->charge(Money::of(400, $currencyValue), $commandIdFor('stmt-m4'), 'Round trip charge four', $now));
+    $saveMovement('m5', $account->charge(Money::of(500, $currencyValue), $commandIdFor('stmt-m5'), 'Round trip charge five', $now));
+    $saveMovement('m6', $account->charge(Money::of(600, $currencyValue), $commandIdFor('stmt-m6'), 'Round trip charge six', $now));
+    $saveMovement('m7', $account->charge(Money::of(700, $currencyValue), $commandIdFor('stmt-m7'), 'Round trip charge seven', $now));
+    // m8 is a consumption against a seeded sheet: the sheet chain resolves for the owner.
+    $sheet = new \OCA\PettyCash\Domain\Expense\ExpenseSheet(
+        (string) \OCA\PettyCash\Domain\Shared\Uuid::random(),
+        $actorUid,
+        $account->id,
+        $account->currencyCode(),
+        title: 'Statement Sheet Title'
+    );
+    $sheets->save($sheet);
+    $track('pettycash_sheets', (int) $sheet->dbId);
+    $sheetDbId = (int) $sheet->dbId;
+
+    $revision = new \OCA\PettyCash\Domain\Expense\TransactionRevision(
+        (string) \OCA\PettyCash\Domain\Shared\Uuid::random(),
+        1,
+        $now,
+        Money::of(800, $currencyValue)
+    );
+
+    $transaction = new \OCA\PettyCash\Domain\Expense\ExpenseTransaction(
+        (string) \OCA\PettyCash\Domain\Shared\Uuid::random(),
+        $actorUid,
+        $revision
+    );
+    $transaction->sheetId = $sheetDbId;
+    $transactions->save($transaction);
+    $track('pettycash_transactions', (int) $transaction->dbId);
+    $transactionDbId = (int) $transaction->dbId;
+
+    // The revision names its transaction after the transaction row exists.
+    $revision->transactionDbId = $transactionDbId;
+    $revisions->save($revision);
+    $track('pettycash_transaction_revisions', (int) $revision->dbId);
+    $revisionDbId = (int) $revision->dbId;
+
+    // The transaction names its active revision after both rows exist.
+    $transactions->save($transaction);
+
+    $decisionId = (string) \OCA\PettyCash\Domain\Shared\Uuid::random();
+    $qb = $db->getQueryBuilder();
+    $qb->insert('pettycash_workflow_decisions')
+        ->values([
+            'public_id' => $qb->createNamedParameter($decisionId),
+            'transaction_id' => $qb->createNamedParameter($transactionDbId, IQueryBuilder::PARAM_INT),
+            'revision_id' => $qb->createNamedParameter($revisionDbId, IQueryBuilder::PARAM_INT),
+            'stage' => $qb->createNamedParameter('COST_CENTER'),
+            'decision' => $qb->createNamedParameter('APPROVED'),
+            'explanation' => $qb->createNamedParameter('round trip decision'),
+            'actor_uid' => $qb->createNamedParameter($actorUid),
+            'actor_name' => $qb->createNamedParameter('Round Trip'),
+            'actor_role' => $qb->createNamedParameter('cost-center'),
+            'command_id' => $qb->createNamedParameter($commandIdFor('stmt-m8-decision')),
+            'decided_at' => $qb->createNamedParameter($now->format('Y-m-d H:i:s')),
+        ])
+        ->executeStatement();
+    $decisionDbId = (int) $db->lastInsertId('pettycash_workflow_decisions');
+    $inserted[] = ['pettycash_workflow_decisions', $decisionDbId];
+
+    $saveMovement('m8', $account->consume(
+        Money::of(800, $currencyValue),
+        $commandIdFor('stmt-m8'),
+        $revision->id(),
+        $decisionId
+    ));
+
+    // Other account's movements must never appear on this account's pages.
+    $saveMovement('other1', $otherAccount->charge(Money::of(50, $otherCurrencyValue), $commandIdFor('stmt-other1'), 'Other account charge', $now));
+
+    // Back-date to known instants. m1 and m2 share the newest timestamp to exercise the id DESC
+    // tie-break on page 1. m2 was saved second so its surrogate id is higher and comes first.
+    // Descending order: m2, m1, m3, m4, m5, m6, m7, m8.
+    $instants = [
+        'm1' => '2024-04-08 10:00:00', // same instant as m2; lower surrogate id, comes second
+        'm2' => '2024-04-08 10:00:00', // same instant as m1; higher surrogate id, comes first
+        'm3' => '2024-04-07 10:00:00',
+        'm4' => '2024-04-06 10:00:00',
+        'm5' => '2024-04-05 10:00:00',
+        'm6' => '2024-04-04 10:00:00',
+        'm7' => '2024-04-03 10:00:00',
+        'm8' => '2024-04-02 10:00:00',
+        'other1' => '2024-04-01 10:00:00',
+    ];
+    foreach ($instants as $label => $occurredAt) {
+        $qb = $db->getQueryBuilder();
+        $qb->update('pettycash_account_movements')
+            ->set('occurred_at', $qb->createNamedParameter($occurredAt))
+            ->where($qb->expr()->eq('id', $qb->createNamedParameter($movementDbIds[$label], IQueryBuilder::PARAM_INT)))
+            ->executeStatement();
+    }
+
+    // Raw SQL probes, written by hand rather than through the repository under test.
+    $rawCount = static function (int $accountDbId) use ($db): int {
+        $qb = $db->getQueryBuilder();
+        $qb->select($qb->func()->count('m.id'))
+            ->from('pettycash_account_movements', 'm')
+            ->where($qb->expr()->eq('m.account_id', $qb->createNamedParameter($accountDbId, IQueryBuilder::PARAM_INT)));
+
+        return (int) $qb->executeQuery()->fetchOne();
+    };
+    $rawOrdered = static function (int $accountDbId) use ($db): array {
+        $qb = $db->getQueryBuilder();
+        $qb->select('m.public_id', 'm.movement_type', 'm.occurred_at', 'm.amount_minor', 'm.balance_after_minor')
+            ->from('pettycash_account_movements', 'm')
+            ->where($qb->expr()->eq('m.account_id', $qb->createNamedParameter($accountDbId, IQueryBuilder::PARAM_INT)))
+            ->orderBy('m.occurred_at', 'DESC')
+            ->addOrderBy('m.id', 'DESC');
+
+        return array_map(static fn (array $row): array => [
+            'publicId' => (string) $row['public_id'],
+            'type' => (string) $row['movement_type'],
+            'occurredAt' => (string) $row['occurred_at'],
+            'amountMinor' => (int) $row['amount_minor'],
+            'balanceAfterMinor' => (int) $row['balance_after_minor'],
+        ], $qb->executeQuery()->fetchAllAssociative());
+    };
+    $rawPage = static function (int $accountDbId, int $offset, int $limit) use ($db): array {
+        $qb = $db->getQueryBuilder();
+        $qb->select('m.public_id')
+            ->from('pettycash_account_movements', 'm')
+            ->where($qb->expr()->eq('m.account_id', $qb->createNamedParameter($accountDbId, IQueryBuilder::PARAM_INT)))
+            ->orderBy('m.occurred_at', 'DESC')
+            ->addOrderBy('m.id', 'DESC')
+            ->setFirstResult($offset)
+            ->setMaxResults($limit);
+
+        return array_map(static fn (array $row): string => (string) $row['public_id'], $qb->executeQuery()->fetchAllAssociative());
+    };
+
+    // Bounded repository reads: count + page, never the whole ledger.
+    $total = $movements->countByAccountId($accountDbId);
+    $page1 = $movements->findByAccountIdPaged($accountDbId, 0, 3);
+    $page2 = $movements->findByAccountIdPaged($accountDbId, 3, 3);
+    $page3 = $movements->findByAccountIdPaged($accountDbId, 6, 3);
+    $pageBeyond = $movements->findByAccountIdPaged($accountDbId, 9, 3);
+    $otherTotal = $movements->countByAccountId((int) $otherAccount->dbId);
+    $emptyTotal = $movements->countByAccountId((int) $emptyAccount->dbId);
+
+    // Batched sheet resolution for the account's consumption movements: one IN query, no N+1.
+    $sheetRead = new \OCA\PettyCash\Infrastructure\Persistence\Account\DbAccountSheetRead($db);
+    $consumptionRevisions = [];
+    foreach ([$page1, $page2, $page3] as $page) {
+        foreach ($page as $movement) {
+            if ($movement->type->value === 'CONSUMPTION' && $movement->sourceRevisionId !== null) {
+                $consumptionRevisions[] = $movement->sourceRevisionId;
+            }
+        }
+    }
+    $sheetContexts = $sheetRead->contextsFor($actorUid, $consumptionRevisions);
+
+    // Empty input issues no query: a second call with no revisions returns an empty map.
+    $emptyContexts = $sheetRead->contextsFor($actorUid, []);
+
+    $serializePage = static function (array $page): array {
+        return array_map(static fn (AccountMovement $m): array => [
+            'id' => $m->id,
+            'type' => $m->type->value,
+            'amountMinor' => $m->amount->minorUnits(),
+            'balanceAfterMinor' => $m->balanceAfter->minorUnits(),
+            'occurredAt' => $m->occurredAt?->format('Y-m-d H:i:s'),
+        ], $page);
+    };
+
+    return [
+        'seed' => [
+            'accountId' => $account->id,
+            'otherAccountId' => $otherAccount->id,
+            'emptyAccountId' => $emptyAccount->id,
+            'movements' => array_map(
+                static fn (string $label): array => [
+                    'label' => $label,
+                    'publicId' => $seeded[$label]->id,
+                    'dbId' => $movementDbIds[$label],
+                ],
+                array_keys($seeded)
+            ),
+            'sheet' => [
+                'id' => $sheet->id,
+                'title' => $sheet->title,
+            ],
+            'transaction' => [
+                'id' => $transaction->id,
+                'sheetId' => $sheet->id,
+            ],
+            'revision' => [
+                'id' => $revision->id(),
+                'transactionId' => $transaction->id,
+            ],
+        ],
+        'raw' => [
+            'count' => $rawCount($accountDbId),
+            'ordered' => $rawOrdered($accountDbId),
+            'otherCount' => $rawCount((int) $otherAccount->dbId),
+            'pageOne' => $rawPage($accountDbId, 0, 3),
+            'pageTwo' => $rawPage($accountDbId, 3, 3),
+            'pageThree' => $rawPage($accountDbId, 6, 3),
+            'pageBeyond' => $rawPage($accountDbId, 9, 3),
+        ],
+        'repository' => [
+            'total' => $total,
+            'page1' => $serializePage($page1),
+            'page2' => $serializePage($page2),
+            'page3' => $serializePage($page3),
+            'pageBeyond' => $serializePage($pageBeyond),
+            'otherTotal' => $otherTotal,
+            'emptyTotal' => $emptyTotal,
+        ],
+        'sheet' => [
+            'contexts' => $sheetContexts,
+            'emptyContexts' => $emptyContexts,
         ],
     ];
 }

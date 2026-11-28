@@ -10,9 +10,11 @@ use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository;
 use OCA\PettyCash\Domain\Expense\Repository\ExpenseSheetRepository;
+use OCA\PettyCash\Domain\Expense\SheetTotals;
 use OCA\PettyCash\Domain\Expense\TransactionRevision;
 use OCA\PettyCash\Domain\Evidence\Evidence;
 use OCA\PettyCash\Domain\Shared\Enum\Role;
+use OCA\PettyCash\Domain\Workflow\Decision;
 use OCA\PettyCash\Domain\Workflow\WorkflowDecision;
 use OCA\PettyCash\Domain\Evidence\Repository\EvidenceRepository;
 use OCA\PettyCash\Domain\Expense\ExpenseTransaction;
@@ -109,8 +111,9 @@ final readonly class TransactionPayloadFormatter
     }
 
     /**
-     * `TransactionDetail` — adds the capability set, the full decision history, and the
-     * evidence list, which is what the review views and decision form consume.
+     * `TransactionDetail` — adds the capability set, the full decision history, the
+     * effective-decision projection, and the evidence list, which is what the review
+     * views, the decision form, and the purchaser's decision summary consume.
      *
      * @return array<string, mixed>
      */
@@ -126,8 +129,82 @@ final readonly class TransactionPayloadFormatter
         return array_merge($this->summary($transaction), [
             'allowedActions' => $this->allowedActions($transaction),
             'decisions' => array_map([$this, 'decision'], $decisions),
+            // FR-094: the purchaser's per-stage effective-decision projection, computed from the
+            // same already-fetched decision list — no second read.
+            'effectiveDecisions' => $this->effectiveDecisions($transaction, $decisions),
             'evidence' => array_map([$this, 'evidence'], $evidence),
         ]);
+    }
+
+    /**
+     * FR-094: the server-computed effective-decision projection.
+     *
+     * One decision per review stage, at most three entries, ordered Cost Center → Senior →
+     * Finance, and only effective APPROVE/REJECT decisions recorded on the transaction's
+     * **active revision**. The semantics are the existing authoritative ones, reused rather
+     * than restated:
+     *
+     * - **Active-revision scoping** excludes every superseded revision's decisions by itself —
+     *   no chronological inference. A resubmitted transaction's new revision therefore starts
+     *   from an empty projection regardless of how far the returned revision once got.
+     * - **`SheetTotals::effectiveOutcome()`** decides whether the active revision presents an
+     *   effective outcome at all. A RETURN is the most advanced recorded decision whenever a
+     *   revision's review concluded in a return, and the existing rule resolves that to `null`:
+     *   the transaction awaits its purchaser, and neither the RETURN itself nor the approval
+     *   that preceded it on the same revision may be presented as currently effective. This is
+     *   the deliberate headline semantics, distinct from the sheet's `stageApprovedTotals`,
+     *   which follow the stage-figures semantics and keep counting those approvals; the two
+     *   aggregates coexist by design (`SheetTotals` documents both groupings).
+     * - When the outcome stands, every recorded active-revision decision is by construction an
+     *   APPROVE or REJECT — a RETURN cannot be followed by a later-stage decision on the same
+     *   revision — and an awaiting-review transaction keeps the approvals it has already
+     *   earned. The RETURN filter below is a structural guard for that invariant, not a
+     *   semantic rule: the null outcome has already excluded the return-concluded revisions.
+     *
+     * Outcomes are never inferred from status labels, and reviewer identity, stage, decision
+     * value, timestamp, and explanation are the recorded ones — this method serializes the same
+     * domain objects through `decision()`, so it can neither invent nor rewrite them.
+     *
+     * @param list<WorkflowDecision> $decisions the transaction's complete decision history,
+     *        already fetched by `detail()` and shared with `decisions[]`
+     * @return list<array<string, mixed>>
+     */
+    private function effectiveDecisions(ExpenseTransaction $transaction, array $decisions): array
+    {
+        $activeRevisionId = $transaction->revision()->id();
+
+        // The `(revision_id, stage)` unique index means at most one decision per stage on the
+        // active revision; `??=` keeps the first (rows arrive `decided_at` ASC) so a violating
+        // row could not silently reorder the outcome.
+        $byStage = [];
+        foreach ($decisions as $decision) {
+            if ($decision->revisionId !== $activeRevisionId) {
+                continue;
+            }
+            $byStage[$decision->stage->value] ??= $decision;
+        }
+
+        $finance = $byStage[WorkflowStage::Finance->value] ?? null;
+        $senior = $byStage[WorkflowStage::Senior->value] ?? null;
+        $costCenter = $byStage[WorkflowStage::CostCenter->value] ?? null;
+
+        if (SheetTotals::effectiveOutcome(
+            $finance?->decision,
+            $senior?->decision,
+            $costCenter?->decision
+        ) === null) {
+            return [];
+        }
+
+        $projection = [];
+        foreach ([WorkflowStage::CostCenter, WorkflowStage::Senior, WorkflowStage::Finance] as $stage) {
+            $decision = $byStage[$stage->value] ?? null;
+            if ($decision !== null && $decision->decision !== Decision::Return) {
+                $projection[] = $this->decision($decision);
+            }
+        }
+
+        return $projection;
     }
 
     /**

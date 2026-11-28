@@ -4,7 +4,8 @@
   "installed_integrations": [
     "opencode",
     "kilocode",
-    "zcode"
+    "zcode",
+    "qodercli"
   ],
   "integration_settings": {
     "opencode": {
@@ -16,6 +17,10 @@
       "invoke_separator": "."
     },
     "zcode": {
+      "script": "sh",
+      "invoke_separator": "-"
+    },
+    "qodercli": {
       "script": "sh",
       "invoke_separator": "-"
     }

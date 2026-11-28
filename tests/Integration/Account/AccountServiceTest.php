@@ -57,6 +57,9 @@ final class AccountServiceTest extends TestCase
             $this->container->query(\OCA\PettyCash\Application\Command\IdempotencyService::class),
             $this->container->query(\OCA\PettyCash\Application\Port\CurrentUser::class),
             new AccountPayloadFormatter(),
+            new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
+                public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
+            },
             $this->container->query(\OCA\PettyCash\Application\Port\AuditWriter::class)
         );
         $this->userUid = 'account-service-test-user';
@@ -165,5 +168,62 @@ final class AccountServiceTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->service->listForUser($this->userUid, 1, 101);
+    }
+
+    public function testListForUserIncludeInactiveTrueReturnsInactiveAccounts(): void
+    {
+        $active = $this->seedAccount($this->userUid, 2, 500);
+        $inactive = $this->seedAccount($this->userUid, 2, 750);
+        $inactive->active = false;
+        $this->accounts->save($inactive);
+
+        $page = $this->service->listForUser($this->userUid, 1, 100, true);
+
+        $ids = array_column($page['items'], 'id');
+        $this->assertContains($active->id, $ids);
+        $this->assertContains($inactive->id, $ids, 'includeInactive=true must include inactive accounts');
+        $inactiveRow = array_values(array_filter($page['items'], fn($a) => $a['id'] === $inactive->id))[0];
+        $this->assertFalse($inactiveRow['active']);
+        $this->assertSame(750, $inactiveRow['balance']['amountMinor']);
+    }
+
+    public function testListForUserIncludeInactiveFalseExcludesInactiveAccounts(): void
+    {
+        $active = $this->seedAccount($this->userUid, 2, 500);
+        $inactive = $this->seedAccount($this->userUid, 2, 750);
+        $inactive->active = false;
+        $this->accounts->save($inactive);
+
+        $page = $this->service->listForUser($this->userUid, 1, 100, false);
+
+        $ids = array_column($page['items'], 'id');
+        $this->assertContains($active->id, $ids);
+        $this->assertNotContains(
+            $inactive->id,
+            $ids,
+            'includeInactive=false must exclude inactive accounts',
+        );
+        $inactiveRow = array_values(array_filter($page['items'], fn($a) => $a['id'] === $inactive->id));
+        $this->assertSame([], $inactiveRow);
+    }
+
+    public function testListForUserDefaultExcludesInactiveAccounts(): void
+    {
+        $active = $this->seedAccount($this->userUid, 2, 500);
+        $inactive = $this->seedAccount($this->userUid, 2, 750);
+        $inactive->active = false;
+        $this->accounts->save($inactive);
+
+        $page = $this->service->listForUser($this->userUid);
+
+        $ids = array_column($page['items'], 'id');
+        $this->assertContains($active->id, $ids);
+        $this->assertNotContains(
+            $inactive->id,
+            $ids,
+            'default account listing must exclude inactive accounts',
+        );
+        $inactiveRow = array_values(array_filter($page['items'], fn($a) => $a['id'] === $inactive->id));
+        $this->assertSame([], $inactiveRow);
     }
 }

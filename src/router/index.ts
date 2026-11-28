@@ -2,6 +2,7 @@ import { defineComponent, h } from 'vue'
 import { createRouter, createWebHashHistory, type Router, type RouteRecordRaw } from 'vue-router'
 import { direction } from '../utils/direction'
 import { installSheetListReturnTracking } from '../utils/sheetListSession'
+import { installStatementReturnTracking } from '../utils/accountStatementSession'
 
 const DashboardView = () => import('../views/DashboardView.vue')
 const SheetListView = () => import('../views/sheets/SheetListView.vue')
@@ -121,6 +122,8 @@ export function createAppRouter(): Router {
 	// here rather than in the view so the fact is recorded for every navigation, including the ones
 	// that happen while the list is not mounted.
 	installSheetListReturnTracking(router)
+	// UI-PUR-010: records whether an arrival at Accounts is a return from a sheet surface.
+	installStatementReturnTracking(router)
 	return router
 }
 

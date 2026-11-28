@@ -20,10 +20,24 @@ import { formatNumber } from '@/utils/number'
  */
 export function formatMoney(money: Money | null | undefined): string {
 	if (!money) return ''
-	const divisor = 10 ** money.minorUnit
-	const formatted = formatNumber(money.amountMinor / divisor, {
-		minimumFractionDigits: money.minorUnit,
-		maximumFractionDigits: money.minorUnit
+	const absMinor = Math.abs(money.amountMinor)
+	const absMinorStr = String(absMinor).padStart(money.minorUnit + 1, '0')
+	const splitPoint = absMinorStr.length - money.minorUnit
+	const wholeStr = splitPoint > 0 ? absMinorStr.slice(0, splitPoint) : '0'
+	const fractionStr = absMinorStr.slice(Math.max(0, splitPoint)).padEnd(money.minorUnit, '0')
+	const wholeFormatted = formatNumber(Number(wholeStr), {
+		minimumFractionDigits: 0,
+		maximumFractionDigits: 0
 	})
-	return `${formatted} ${money.currency}`
+	const sign = money.amountMinor < 0 ? '-' : ''
+	if (money.minorUnit === 0) {
+		return `${sign}${wholeFormatted} ${money.currency}`
+	}
+	const fractionFormatted = formatNumber(Number(fractionStr), {
+		minimumIntegerDigits: money.minorUnit,
+		minimumFractionDigits: 0,
+		maximumFractionDigits: 0,
+		useGrouping: false
+	})
+	return `${sign}${wholeFormatted}.${fractionFormatted} ${money.currency}`
 }

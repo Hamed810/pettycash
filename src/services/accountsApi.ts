@@ -6,6 +6,7 @@ import type {
 	AccountCreate,
 	AccountMutationResult,
 	Movement,
+	MovementTypeFilter,
 	Page,
 	CommandOptions
 } from '../types/api'
@@ -13,6 +14,16 @@ import type {
 export interface AccountListParams {
 	page?: number
 	pageSize?: number
+	includeInactive?: boolean
+}
+
+export interface MovementListParams {
+	page?: number
+	pageSize?: number
+	from?: string
+	to?: string
+	type?: MovementTypeFilter
+	search?: string
 }
 
 /**
@@ -23,10 +34,13 @@ export interface AccountListParams {
  * currency's configured scale instead of assuming rial.
  */
 export async function listAccounts(params: AccountListParams = {}): Promise<Page<Account>> {
-	const { page = 1, pageSize = 100 } = params
+	const { page = 1, pageSize = 100, includeInactive } = params
 	const query = new URLSearchParams()
 	query.set('page', String(page))
 	query.set('pageSize', String(pageSize))
+	if (includeInactive !== undefined) {
+		query.set('includeInactive', String(includeInactive))
+	}
 	return ocs<Page<Account>>(`/accounts?${query.toString()}`)
 }
 
@@ -40,12 +54,25 @@ export async function listAccounts(params: AccountListParams = {}): Promise<Page
  */
 export async function listMovements(
 	accountId: string,
-	params: AccountListParams = {}
+	params: MovementListParams = {}
 ): Promise<Page<Movement>> {
-	const { page = 1, pageSize = 25 } = params
+	const { page = 1, pageSize = 25, from, to, type, search } = params
 	const query = new URLSearchParams()
 	query.set('page', String(page))
 	query.set('pageSize', String(pageSize))
+	if (from !== undefined) {
+		query.set('from', from)
+	}
+	if (to !== undefined) {
+		query.set('to', to)
+	}
+	if (type !== undefined) {
+		query.set('type', type)
+	}
+	const trimmedSearch = (search ?? '').trim()
+	if (trimmedSearch !== '') {
+		query.set('search', trimmedSearch)
+	}
 	return ocs<Page<Movement>>(`/accounts/${encodeURIComponent(accountId)}/movements?${query.toString()}`)
 }
 

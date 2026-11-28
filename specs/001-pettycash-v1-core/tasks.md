@@ -12671,3 +12671,119 @@ behavior. The `T439` pass changed the contract, generated/hand-written types, th
 projection, the service/store request type, the edit request body, the focused tests, and this
 documentation; it changed no schema, migration, settlement, or other frontend behavior.
 `T080` remains `BLOCKED_BY_BACKEND`; `T079` is unchanged and `DONE_VERIFIED`.
+
+---
+
+## Phase 78: `effectiveDecisions` projection (2026-11-27 owner-approved additive contract amendment; delivered and verified 2026-11-28)
+
+**Purpose**: Deliver the owner-approved server-computed `effectiveDecisions` projection (Option B;
+001 FR-094; contract `TransactionDetail.effectiveDecisions` amended additively by the
+2026-11-27 documentation pass, which deliberately did **not** regenerate `src/generated/api.ts`) so
+the purchaser decision summary (005 `FR-005-074`/`T090`) can present each review stage's effective
+APPROVE/REJECT decision without client-side effectiveness rules. The owner authorized the bounded
+implementation of `T442`–`T444`; all three are now **delivered and verified** (2026-11-28). No
+schema, migration, workflow state-machine, authorization, or financial-rule change exists in this
+phase, and `decisions[]`, audit, and revision payload fields are unchanged.
+
+- [X] T442 [US6] **Contract delivery and formatter projection** — emit `effectiveDecisions` on
+      `TransactionDetail` per FR-094 and the plan's projection approach: read decisions joined to
+      the transaction's **active revision** only (the `SheetSummaryQuery::rowsForSheet()` join
+      pattern; at most one per `(revision_id, stage)` by the existing unique index), evaluate the
+      existing `SheetTotals::effectiveOutcome(finance, senior, costCenter)`, and emit `[]` when the
+      outcome is `null` (the active revision's review concluded in a RETURN) or when no decision
+      exists; otherwise emit the recorded per-stage APPROVE/REJECT decisions ordered
+      COST_CENTER → SENIOR → FINANCE, reusing the existing `decision()` wire mapping verbatim. Emit
+      in `TransactionPayloadFormatter::detail()` only (`summary()` unchanged); the projection flows
+      into `DecisionResult.transaction` automatically. Regenerate the typed client through
+      `scripts/validate-openapi.sh --write` (never hand-edit `src/generated/api.ts`) and update the
+      hand-written `src/types/api.ts` in the same slice, closing the drift gate this amendment
+      opened. Add the projection property to strict response-shape contract fixtures that enumerate
+      detail properties. Files: `lib/Infrastructure/Http/TransactionPayloadFormatter.php`
+      (projection emission; a small domain/application helper is added only if the formatter cannot
+      reuse `SheetTotals::effectiveOutcome()` without duplication), `src/generated/api.ts`,
+      `src/types/api.ts`, strict-shape contract fixtures as affected,
+      `tests/Unit/Infrastructure/Http/TransactionPayloadFormatterEffectiveDecisionsTest.php` (new:
+      empty for draft/awaiting/returned, per-stage selection, ordering, ≤3 entries, unchanged
+      `decisions[]`). Depends on separate implementation authorization. Gate: formatter unit test
+      green; drift gate green after regeneration.
+      Status: **DONE_VERIFIED** (2026-11-28) · Evidence: the new private
+      `TransactionPayloadFormatter::effectiveDecisions()` filters the already-fetched decision list
+      by `$decision->revisionId === $transaction->revision()->id()` (no second query), groups by
+      stage, evaluates the unchanged `SheetTotals::effectiveOutcome()`, and emits through the
+      existing `decision()` mapper; `detail()` alone gained the key. `scripts/validate-openapi.sh
+      --write` regenerated `src/generated/api.ts` (fingerprint `4730553540ef5f8c`) and the
+      subsequent read-only run answered **OK**; `src/types/api.ts` declares the optional
+      `effectiveDecisions?: Decision[]` mirroring the contract (absence = "not yet delivered").
+      No strict detail-key-set fixture existed to update (verified against the contract suites).
+      New unit suite `TransactionPayloadFormatterEffectiveDecisionsTest` **13 tests / 25
+      assertions, green**; the whole `tests/Unit/Infrastructure/Http/` dir **53 tests / 116
+      assertions, green** (2 pre-existing PHPUnit deprecations in older files).
+- [X] T443 [US6] **Acceptance-scenario matrix and regression** — pin FR-094's ten owner-approved
+      scenarios at the contract/service layer: (1) no effective decisions → `[]`; (2) cost-center
+      approval only → one entry; (3) senior rejection after cost-center approval → `COST_CENTER`
+      APPROVE + `SENIOR` REJECT; (4) finance rejection after earlier approvals → all three;
+      (5) final approval → three APPROVE entries; (6) returned transaction → no RETURN entry and no
+      invalidated approval presented (projection `[]` for the returned revision, including the
+      pre-correction window while the returned revision is still active); (7) revised and
+      resubmitted transaction → superseded-revision decisions excluded (the resubmitted revision
+      presents only its own decisions, restarting at Cost Center); (8) existing manager-facing
+      history unchanged (`decisions[]` and audit payloads byte-compatible for the same fixture);
+      (9) authorization unchanged — a foreign transaction read remains denied and the projection
+      discloses no reviewer information beyond what `decisions[]` already grants the same authorized
+      caller; (10) additive compatibility — responses without a projection-consuming client remain
+      valid and no existing required field changes. Files:
+      `tests/Contract/Controller/PurchaserFlowControllerTest.php` or a focused new contract test
+      (`tests/Contract/Controller/EffectiveDecisionsProjectionTest.php`), the correction/integration
+      suites for the resubmission case (`tests/Integration/Workflow/TransactionCorrectionTest.php`),
+      and the authorization regression suites already covering foreign-transaction refusal. Depends
+      on T442. Gate: all ten scenarios green; the unchanged-history and authorization cases
+      explicitly asserted.
+      Status: **DONE_VERIFIED** (2026-11-28) · Evidence: new live-HTTP suite
+      `tests/Contract/Controller/EffectiveDecisionsProjectionTest.php` — **10 tests / 197
+      assertions, green** — covering scenarios 1–10: undecided `[]`; CC-approve retention while
+      senior is pending (`COST_CENTER_APPROVED` + one entry); senior-reject pair; finance-reject
+      triple in stage order; the RETURN journey (`[]` with both history entries kept); the full
+      correction→resubmit→re-decide journey proving the presented decision is the revision-2 one
+      (`assertNotSame` against the revision-1 approval id) while `decisions[]` carries all three;
+      `DecisionResult.transaction.effectiveDecisions` presence on the 201 decision response;
+      actor/`decidedAt`/explanation deep-equality with `decisions[]`; probe-user
+      (`pettycash-fr094-probe`, created and purged per run) foreign detail read answers the
+      unchanged **404**; and the additive-members presence assertion. Auth preflight before the
+      HTTP suites: `SheetCreationInactiveAccountTest` 1/1.
+- [X] T444 [US6] **Focused verification, drift-gate closure, and 005 unblock record** — run the
+      focused suites from T442/T443 plus the OpenAPI and TypeScript gates
+      (`scripts/validate-openapi.sh`, `npm run typecheck`) and record the delivery in this ledger
+      with exact commands, counts, changed paths, and a `git status` enumeration; state that the
+      2026-11-27 drift (the contract amendment without regeneration) is closed; record that 005
+      `T090`'s backend prerequisite (005 `FR-005-076`) is satisfied and 005 `T090` may then proceed
+      under its own authorization. No comprehensive suite and no unrelated regression run belongs to
+      this slice. Files: this ledger, 001 `spec.md`/`plan.md` status reconciliation as affected, and
+      the 005 ledger cross-reference. Depends on T442/T443. Gate: focused suites green with recorded
+      counts; drift gate green; the 005 unblock statement recorded.
+      Status: **DONE_VERIFIED** (2026-11-28) · Evidence: targeted `scripts/dev/phpunit` runs —
+      formatter units `tests/Unit/Infrastructure/Http/` 53/53; `tests/Integration/Workflow/
+      TransactionCorrectionTest.php` 9/9; `tests/Contract/Controller/CorrectionControllerTest.php`
+      17/17; `SingleTransactionDecisionTest.php` 8/8; `ManagementReviewControllerTest.php` 23/23
+      (489 assertions); `FinanceReviewControllerTest.php` 29/29 (1,115 assertions);
+      `HistoryEvidenceControllerTest.php` 8/8 (authorization/foreign-404 regression);
+      `EffectiveDecisionsProjectionTest.php` 10/10. `PurchaserFlowControllerTest.php` answered
+      61/64: the three failures (`testListSheetsReturns200WithPagedSheets`,
+      `testSheetListCarriesTotalsToo`, `testSheetSummaryCarriesNoUndeclaredAccountId`) are the
+      **pre-existing** sheet-list `422` data fault recorded at T441 (dangling `active_revision_id`
+      on transactions 2438/2441, "not repaired or deleted and not part of the T441 gate"); the
+      failing reads are `GET /sheets`-scoped and untouched by this slice, and every
+      transaction-detail/decision case in the file passed. `scripts/validate-openapi.sh` answered
+      **OK — generated types match the contract** (the 2026-11-27 drift is closed);
+      `npm run typecheck` clean. Lab environment note: `config.php` `debug` was temporarily set
+      `false` so `scripts/dev/route-settle`'s documented bound applied (the lab runs with
+      `debug=true`, whose short router TTL the script does not model), and was **restored to
+      `true`** after the HTTP suites; no credential value was read, displayed, or changed; the
+      fixture mutations were confined to the reseeded fixture namespace.
+
+**Checkpoint**: `T442`, `T443`, and `T444` are complete and verified (2026-11-28). The projection
+is additive: `summary()`, `decisions[]`, audit payloads, workflow state, settlement, and
+authorization are unchanged, with the targeted suites above as the evidence. 005 `T090`'s backend
+prerequisite (005 `FR-005-076`, owner-approved Option B) is **satisfied**: the `effectiveDecisions`
+projection is delivered, the generated and hand-written types agree with the contract, and the
+drift gate is green. 005 `T090` is no longer backend-blocked and awaits its own bounded
+implementation authorization; `T089` and `T091` are unchanged.

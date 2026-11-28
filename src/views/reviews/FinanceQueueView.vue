@@ -11,8 +11,8 @@
 
 		<header class="queue-header">
 			<div class="queue-header__intro">
-				<p class="queue-header__eyebrow">{{ t('pettycash', 'reviews.financeSheet.eyebrow') }}</p>
-				<h2 class="queue-header__title">{{ t('pettycash', 'reviews.financeQueue') }}</h2>
+				<p class="queue-header__eyebrow">{{ t('pettycash', 'reviews.sheetQueue.eyebrow') }}</p>
+				<h2 class="queue-header__title">{{ t('pettycash', 'reviews.sheetQueue.title') }}</h2>
 			</div>
 			<div class="queue-header__aside">
 				<NcButton :disabled="loading" data-testid="refresh-btn" @click="refresh">
@@ -51,7 +51,7 @@
 		</div>
 
 		<template v-else>
-			<div v-if="sheetItems.length === 0" data-testid="empty-queue">
+			<div v-if="visibleSheets.length === 0" data-testid="empty-queue">
 				<NcEmptyContent
 					:name="t('pettycash', 'reviews.financeSheet.empty.title')"
 					:description="t('pettycash', 'reviews.financeSheet.empty.body')"
@@ -59,57 +59,56 @@
 			</div>
 
 			<template v-else>
-				<section class="summary" :aria-label="t('pettycash', 'reviews.financeSheet.stats.label')" data-testid="finance-stats">
-					<article class="stat" data-testid="stat-sheets">
-						<div class="stat__top">
-							<span class="stat__label">
-								<span class="stat__icon stat__icon--primary" aria-hidden="true">
-									<NcIconSvgWrapper :path="mdiFileDocumentOutline" :size="16" />
-								</span>
-								{{ t('pettycash', 'reviews.financeSheet.stats.sheetsAwaiting.label') }}
-							</span>
-						</div>
-						<span class="stat__value">{{ formatNumber(awaitingSheetCount) }}</span>
-						<span class="stat__hint">{{ t('pettycash', 'reviews.financeSheet.stats.sheetsAwaiting.hint', { count: formatNumber(awaitingTransactionCount) }) }}</span>
-					</article>
-					<article class="stat" data-testid="stat-transactions">
-						<div class="stat__top">
-							<span class="stat__label">
-								<span class="stat__icon stat__icon--review" aria-hidden="true">
-									<NcIconSvgWrapper :path="mdiClipboardCheckOutline" :size="16" />
-								</span>
-								{{ t('pettycash', 'reviews.financeSheet.stats.transactionsPending.label') }}
-							</span>
-						</div>
-						<span class="stat__value">{{ formatNumber(awaitingTransactionCount) }}</span>
-						<span class="stat__hint">{{ t('pettycash', 'reviews.financeSheet.stats.transactionsPending.hint', { count: formatNumber(awaitingSheetCount) }) }}</span>
-					</article>
-				</section>
+			<div class="summary" data-testid="finance-stats">
+				<article class="stat" data-testid="stat-sheets">
+					<div class="stat__top">
+						<span class="stat__label">
+							{{ t('pettycash', 'reviews.sheetQueue.stats.sheets') }}
+						</span>
+						<span class="stat__icon stat__icon--primary" aria-hidden="true">
+							<NcIconSvgWrapper :path="mdiFileDocumentOutline" :size="20" />
+						</span>
+					</div>
+					<strong class="stat__value">{{ formatNumber(awaitingSheetCount) }}</strong>
+					<span class="stat__hint stat__hint--accent">
+						{{ t('pettycash', 'reviews.sheetQueue.stats.sheetsHint', { count: formatNumber(awaitingTransactionCount) }) }}
+					</span>
+				</article>
+				<article class="stat" data-testid="stat-transactions">
+					<div class="stat__top">
+						<span class="stat__label">
+							{{ t('pettycash', 'reviews.sheetQueue.stats.transactions') }}
+						</span>
+						<span class="stat__icon stat__icon--review" aria-hidden="true">
+							<NcIconSvgWrapper :path="mdiClipboardCheckOutline" :size="20" />
+						</span>
+					</div>
+					<strong class="stat__value">{{ formatNumber(awaitingTransactionCount) }}</strong>
+					<span class="stat__hint">{{ t('pettycash', 'reviews.sheetQueue.stats.transactionsHint') }}</span>
+				</article>
+			</div>
 
 				<div class="senior-queue-toolbar" data-testid="senior-queue-toolbar">
-					<div class="senior-queue-search" data-testid="senior-queue-search-field">
-						<label class="sheet-search__label" data-testid="finance-queue-search-label">
-							{{ t('pettycash', 'reviews.financeSheet.searchLabel') }}
-						</label>
-						<input
-							type="search"
-							class="senior-queue-search__input"
-							:value="sheetSearchQuery"
-							:placeholder="t('pettycash', 'reviews.financeSheet.searchPlaceholder')"
-							:aria-label="t('pettycash', 'reviews.financeSheet.searchLabel')"
-							data-testid="finance-queue-search-field"
-							@input="onSheetSearchInput"
-						>
-						<NcButton
-							v-if="sheetSearchQuery !== ''"
-							variant="tertiary"
-							size="small"
-							data-testid="finance-queue-search-clear"
-							@click="clearSheetSearch"
-						>
-							{{ t('pettycash', 'common.clear') }}
-						</NcButton>
-					</div>
+				<div class="senior-queue-search" data-testid="senior-queue-search-field">
+					<input
+						type="search"
+						class="senior-queue-search__input"
+						:value="sheetSearchQuery"
+						:placeholder="t('pettycash', 'reviews.financeSheet.searchPlaceholder')"
+						:aria-label="t('pettycash', 'reviews.financeSheet.searchLabel')"
+						data-testid="finance-queue-search-field"
+						@input="onSheetSearchInput"
+					>
+					<NcButton
+						v-if="sheetSearchQuery !== ''"
+						variant="tertiary"
+						size="small"
+						data-testid="finance-queue-search-clear"
+						@click="clearSheetSearch"
+					>
+						{{ t('pettycash', 'common.clear') }}
+					</NcButton>
+				</div>
 
 					<div
 						class="senior-queue-tabs"
@@ -148,6 +147,7 @@
 					test-id-prefix="finance-queue"
 					:row-test-id="sheetRowTestId"
 					:card-row-test-id="sheetCardRowTestId"
+					surface
 				/>
 				</div>
 			</template>
@@ -170,9 +170,10 @@
 				always shown — nothing is fabricated.
 			-->
 			<template #identity-meta>
-				<CompactIdentifier :value="openSheetItem?.sheetId ?? ''" class="finance-identity__reference" data-testid="sheet-details-modal-reference" />
-				<span class="finance-identity__dot" aria-hidden="true">&#183;</span>
-				<span data-testid="sheet-details-modal-owner">{{ t('pettycash', 'reviews.financeSheet.modal.ownerUnavailable') }}</span>
+				<CompactIdentifier :value="openSheetItem?.id ?? ''" class="finance-identity__reference" data-testid="sheet-details-modal-reference" />
+				<span v-if="openSheetItem?.ownerDisplayName" class="finance-identity__dot" aria-hidden="true">&#183;</span>
+				<span v-if="openSheetItem?.ownerDisplayName" data-testid="sheet-details-modal-owner">{{ openSheetItem.ownerDisplayName }}</span>
+				<span v-else data-testid="sheet-details-modal-owner">{{ t('pettycash', 'reviews.financeSheet.modal.ownerUnavailable') }}</span>
 			</template>
 
 			<template #tab-transactions>
@@ -251,17 +252,17 @@
 				<dl class="finance-overview" data-testid="finance-tab-overview">
 					<div class="finance-overview__item">
 						<dt>{{ t('pettycash', 'reviews.financeSheet.reference') }}</dt>
-						<dd><CompactIdentifier :value="openSheetItem?.sheetId ?? ''" /></dd>
+						<dd><CompactIdentifier :value="openSheetItem?.id ?? ''" /></dd>
 					</div>
 					<div class="finance-overview__item">
 						<dt>{{ t('pettycash', 'reviews.financeSheet.pendingCount') }}</dt>
-						<dd data-testid="finance-overview-transaction-count">{{ formatNumber(openSheetItem?.transactionCount ?? 0) }}</dd>
+						<dd data-testid="finance-overview-transaction-count">{{ formatNumber(openSheetItem?.financePendingCount ?? 0) }}</dd>
 					</div>
 					<div class="finance-overview__item">
 						<dt>{{ t('pettycash', 'reviews.amount') }}</dt>
 						<dd data-testid="finance-overview-totals">
 							<span
-								v-for="total in openSheetItem?.totals ?? []"
+								v-for="total in openSheetItem?.submittedTotal ? [openSheetItem.submittedTotal] : []"
 								:key="`${total.currency}-${total.minorUnit}`"
 								class="finance-overview__money"
 							>
@@ -329,6 +330,7 @@ import ResponsiveTable from '@/components/shared/ResponsiveTable.vue'
 import StatusBadge from '@/components/shared/StatusBadge.vue'
 import SheetDetailsModal, { type SheetDetailsModalAdapter } from '@/components/review/SheetDetailsModal.vue'
 import CompactIdentifier from '@/components/review/CompactIdentifier.vue'
+import CompactSheetIdentity from '@/components/review/CompactSheetIdentity.vue'
 import SheetApprovalsSummary from '@/components/review/SheetApprovalsSummary.vue'
 import TransactionReviewCard, { type TransactionReviewCardStageDecisions } from '@/components/review/TransactionReviewCard.vue'
 import type { TransactionInlineDetailStageConfig } from '@/components/review/TransactionInlineDetail.vue'
@@ -343,8 +345,7 @@ import {
 import { formatMoney } from '@/utils/money'
 import { formatNumber } from '@/utils/number'
 import { formatSheetDateTime } from '@/utils/date'
-import { checkFinanceQueueCompleteness, buildFinanceSheetQueue, dedupeFinanceTransactions } from '@/composables/useFinanceQueue'
-import type { FinanceSheetQueueItem } from '@/composables/useFinanceQueue'
+import type { FinanceSheetQueueItem, FinanceSheetStatus, StageApprovedTotals } from '@/types/api'
 import { useReviewsStore } from '@/stores/reviews'
 import type {
 	Decision,
@@ -358,37 +359,37 @@ import type {
 
 const reviewsStore = useReviewsStore()
 
+const financeSheets = computed(() => reviewsStore.financeSheets)
 const financeQueue = computed(() => reviewsStore.financeQueue)
 const loading = computed(() => reviewsStore.loading)
 const error = computed(() => reviewsStore.error)
 
-/** Grouping completeness over the proven-complete finance-eligible set (FR-009-007/FR-009-008). */
-const completeness = computed(() => checkFinanceQueueCompleteness(financeQueue.value))
+/** Grouping completeness over the proven-complete Finance sheet set (Defect B). */
+const completeness = computed(() => {
+	const page = financeSheets.value
+	if (!Number.isFinite(page.total) || page.total < 0) {
+		return { complete: false, reason: 'no-total' }
+	}
+	return page.items.length >= page.total ? { complete: true, reason: 'complete' }
+		: { complete: false, reason: 'truncated' }
+})
 
-/** De-duplicated, grouped sheet rows — nothing is rendered unless completeness is proven. */
-const sheetItems = computed<FinanceSheetQueueItem[]>(() =>
-	buildFinanceSheetQueue(dedupeFinanceTransactions(financeQueue.value.items))
-)
-
-/** Distinct sheets containing at least one transaction awaiting Finance review. */
+/** Distinct sheets containing at least one current Finance-actionable transaction. */
 const awaitingSheetCount = computed(() =>
-	sheetItems.value.filter((sheet) =>
-		sheet.transactions.some((tx) => tx.status === 'AWAITING_FINANCE_REVIEW')
-	).length
+	financeSheets.value.items.filter((sheet) => sheet.financePendingCount > 0).length
 )
 
-/** Current active transactions awaiting Finance review. */
+/** Current Finance-actionable transaction revisions. */
 const awaitingTransactionCount = computed(() =>
-	sheetItems.value.reduce((sum, sheet) =>
-		sum + sheet.transactions.filter((tx) => tx.status === 'AWAITING_FINANCE_REVIEW').length, 0)
+	financeSheets.value.items.reduce((sum, sheet) => sum + sheet.financePendingCount, 0)
 )
 
 const sheetSearchQuery = ref('')
 
 const QUEUE_TABS: ReadonlyArray<{ value: 'all' | 'pending' | 'completed'; labelKey: string }> = [
-	{ value: 'all', labelKey: 'reviews.seniorSheet.tabAll' },
-	{ value: 'pending', labelKey: 'reviews.seniorSheet.tabAwaiting' },
-	{ value: 'completed', labelKey: 'reviews.seniorSheet.tabCompleted' },
+	{ value: 'all', labelKey: 'reviews.sheetQueue.tabAll' },
+	{ value: 'pending', labelKey: 'reviews.sheetQueue.tabAwaiting' },
+	{ value: 'completed', labelKey: 'reviews.sheetQueue.tabReviewCompleted' },
 ]
 
 const sheetStatusTab = ref<'all' | 'pending' | 'completed'>('all')
@@ -415,47 +416,33 @@ function setQueueTab(value: 'all' | 'pending' | 'completed'): void {
 
 const visibleSheets = computed(() => {
 	const query = sheetSearchQuery.value.trim().toLocaleLowerCase()
-	let searched = sheetItems.value
+	let searched = financeSheets.value.items
 	if (query !== '') {
 		searched = searched.filter((sheet) =>
-			sheet.sheetId.toLocaleLowerCase().includes(query)
-			|| sheet.sheetTitle.toLocaleLowerCase().includes(query)
-			|| sheet.sheetOwnerDisplayName.toLocaleLowerCase().includes(query)
-			|| sheet.costCenters.some((center) =>
-				center.code.toLocaleLowerCase().includes(query)
-				|| center.name.toLocaleLowerCase().includes(query)
-			)
+			sheet.id.toLocaleLowerCase().includes(query)
+			|| sheet.title.toLocaleLowerCase().includes(query)
+			|| sheet.ownerDisplayName.toLocaleLowerCase().includes(query)
 		)
 	}
-	const statusOf = (sheet: FinanceSheetQueueItem): 'PENDING_REVIEW' | 'REVIEW_COMPLETED' =>
-		sheet.transactions.some((tx) => tx.status === 'AWAITING_FINANCE_REVIEW')
-			? 'PENDING_REVIEW'
-			: 'REVIEW_COMPLETED'
-	let filtered = sheetItems.value
 	if (sheetStatusTab.value === 'completed') {
-		filtered = searched.filter((s) => statusOf(s) === 'REVIEW_COMPLETED')
+		searched = searched.filter((sheet) => sheet.financeStatus === 'REVIEW_COMPLETED')
 	} else if (sheetStatusTab.value === 'pending') {
-		filtered = searched.filter((s) => statusOf(s) !== 'REVIEW_COMPLETED')
-	} else {
-		filtered = searched
+		searched = searched.filter((sheet) => sheet.financeStatus === 'AWAITING_DECISION')
 	}
 	const key = sheetSortKey.value
-	if (key === null) return filtered
-	return sortFinanceSheetsByColumn(filtered, { key, direction: sheetSortDirection.value }, sheetSortAccess)
+	if (key === null) return searched
+	return sortFinanceSheetsByColumn(searched, { key, direction: sheetSortDirection.value }, sheetSortAccess)
 })
 
 function sheetAmountScalar(sheet: FinanceSheetQueueItem): { currency: string; amountMinor: number } | null {
-	const min = sheet.totals.reduce<{ currency: string; amountMinor: number } | null>((acc, total) => {
-		if (acc === null || total.currency < acc.currency) return { currency: total.currency, amountMinor: total.amountMinor }
-		return acc
-	}, null)
-	return min
+	if (sheet.submittedTotal === null) return null
+	return { currency: sheet.submittedTotal.currency, amountMinor: sheet.submittedTotal.amountMinor }
 }
 
 function sortFinanceSheetsByColumn(
 	items: readonly FinanceSheetQueueItem[],
 	sort: { key: string; direction: 'asc' | 'desc' },
-	access: (sheet: FinanceSheetQueueItem) => { title: string | null; purchaser: string | null; amount: { currency: string; amountMinor: number } | null; status: 'PENDING_REVIEW' | 'REVIEW_COMPLETED'; submitted: string | null }
+	access: (sheet: FinanceSheetQueueItem) => { title: string | null; purchaser: string | null; amount: { currency: string; amountMinor: number } | null; status: FinanceSheetStatus; submitted: string | null }
 ): FinanceSheetQueueItem[] {
 	const copy = [...items]
 	const direction = sort.direction === 'asc' ? 1 : -1
@@ -465,8 +452,8 @@ function sortFinanceSheetsByColumn(
 		let primary = 0
 		switch (sort.key) {
 			case 'reference': {
-				const aValue = aa.title?.trim() !== '' ? aa.title!.trim() : a.sheetId
-				const bValue = ba.title?.trim() !== '' ? ba.title!.trim() : b.sheetId
+				const aValue = aa.title?.trim() !== '' ? aa.title!.trim() 			: a.id
+				const bValue = ba.title?.trim() !== '' ? ba.title!.trim() 			: b.id
 				if (aValue === '' && bValue !== '') { primary = 1; break }
 				if (aValue !== '' && bValue === '') { primary = -1; break }
 				primary = aValue.localeCompare(bValue)
@@ -481,7 +468,7 @@ function sortFinanceSheetsByColumn(
 				break
 			}
 			case 'transactions': {
-				primary = a.transactionCount - b.transactionCount
+				primary = a.progress.total - b.progress.total
 				break
 			}
 			case 'amount': {
@@ -516,14 +503,18 @@ function sortFinanceSheetsByColumn(
 
 function sheetSortAccess(sheet: FinanceSheetQueueItem) {
 	return {
-		title: sheet.sheetTitle ?? null,
-		purchaser: sheet.sheetOwnerDisplayName ?? null,
+		title: sheet.title ?? null,
+		purchaser: sheet.ownerDisplayName ?? null,
 		amount: sheetAmountScalar(sheet),
-		status: sheet.transactions.some((tx) => tx.status === 'AWAITING_FINANCE_REVIEW')
-			? 'PENDING_REVIEW'
-			: 'REVIEW_COMPLETED',
-		submitted: sheet.sheetSubmittedAt ?? null,
-	} as { title: string | null; purchaser: string | null; amount: { currency: string; amountMinor: number } | null; status: 'PENDING_REVIEW' | 'REVIEW_COMPLETED'; submitted: string | null }
+		status: sheet.financeStatus,
+		submitted: sheet.submittedAt ?? null,
+	} as { title: string | null; purchaser: string | null; amount: { currency: string; amountMinor: number } | null; status: FinanceSheetStatus; submitted: string | null }
+}
+
+function purchaserInitials(sheet: FinanceSheetQueueItem): string {
+	const name = sheet.ownerDisplayName ?? ''
+	if (name === '') return ''
+	return name.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toLocaleUpperCase()
 }
 
 function onSheetSearchInput(event: Event): void {
@@ -556,52 +547,38 @@ const queueCaption = t('pettycash', 'reviews.financeQueue')
 function sheetCell(sheet: FinanceSheetQueueItem, column: SheetColumn): VNode | string | number {
 	switch (column.key) {
 	case 'reference':
-		return h(
-			'span',
-			{ class: 'sheet-row__identity' },
-			[
-				h('span', { class: 'sheet-row__icon', 'aria-hidden': 'true' }, [
-					h(NcIconSvgWrapper, { path: mdiFileDocumentOutline, size: 20 }),
-				]),
-				h('span', { class: 'sheet-row__text' }, [
-					h(
-						NcButton,
-						{
-							class: 'sheet-row__title-button',
-							variant: 'tertiary',
-							'data-testid': 'sheet-title',
-							title: sheet.sheetTitle ?? sheet.sheetId,
-							'aria-label': sheet.sheetTitle ?? sheet.sheetId,
-							onClick: () => openSheet(sheet),
-						},
-						() => sheet.sheetTitle || sheet.sheetId
-					),
-					h(CompactIdentifier, {
-						value: sheet.sheetId,
-						'data-testid': 'sheet-reference',
-						class: 'sheet-row__reference',
-					}),
-				]),
-			]
-		)
+		return h(CompactSheetIdentity, {
+			title: sheet.title || sheet.id,
+			reference: sheet.id,
+			onTitleClick: () => openSheet(sheet),
+		})
 	case 'pendingCount':
 		return h('span', { class: 'sheet-row__count', 'data-testid': 'sheet-pending-count' }, [
-			formatNumber(sheet.transactionCount),
+			formatNumber(sheet.progress.total),
 		])
 	case 'amount':
 		return h('span', { class: 'sheet-row__amount', 'data-testid': 'sheet-amount' }, [
-			...sheet.totals.map((total) =>
+			...(sheet.submittedTotal ? [sheet.submittedTotal] : []).map((total) =>
 				h('span', { key: `${total.currency}-${total.minorUnit}`, class: 'sheet-row__money' }, formatMoney(total))
 			),
 		])
-	case 'purchaser':
-		return h('span', { class: 'sheet-row__purchaser', 'data-testid': 'sheet-purchaser' }, [
-			sheet.sheetOwnerDisplayName || t('pettycash', 'reviews.sheetQueue.purchaserUnavailable'),
-		])
+	case 'purchaser': {
+		const name = sheet.ownerDisplayName ?? ''
+		const initials = purchaserInitials(sheet)
+		return h('span', { class: 'sheet-row__owner', 'data-testid': 'sheet-purchaser' },
+			name !== ''
+				? [
+					initials
+						? h('span', { class: 'sheet-row__owner-avatar', 'aria-hidden': 'true' }, initials)
+						: null,
+					h('span', { class: 'sheet-row__owner-name', 'data-testid': 'sheet-purchaser-name' }, name),
+				].filter(Boolean)
+				: t('pettycash', 'reviews.sheetQueue.purchaserUnavailable'))
+	}
 	case 'submitted':
 		return h('span', { class: 'sheet-row__submitted', 'data-testid': 'sheet-submitted' }, [
-			sheet.sheetSubmittedAt !== null && sheet.sheetSubmittedAt !== ''
-				? formatSheetDateTime(sheet.sheetSubmittedAt)
+			sheet.submittedAt !== null && sheet.submittedAt !== ''
+				? formatSheetDateTime(sheet.submittedAt)
 				: t('pettycash', 'reviews.sheetQueue.submittedUnavailable'),
 		])
 	case 'status':
@@ -609,12 +586,16 @@ function sheetCell(sheet: FinanceSheetQueueItem, column: SheetColumn): VNode | s
 			h('span', { 'data-testid': 'sheet-status-badge' }, [
 				h(StatusBadge, {
 					status: 'COST_CENTER',
-					variant: sheet.transactions.some((tx) => tx.status === 'AWAITING_FINANCE_REVIEW')
+					variant: sheet.financeStatus === 'AWAITING_DECISION'
 						? 'warning'
-						: 'success',
-					label: sheet.transactions.some((tx) => tx.status === 'AWAITING_FINANCE_REVIEW')
+						: sheet.financeStatus === 'REVIEW_COMPLETED'
+							? 'success'
+							: 'secondary',
+					label: sheet.financeStatus === 'AWAITING_DECISION'
 						? t('pettycash', 'reviews.sheetQueue.awaiting')
-						: t('pettycash', 'reviews.seniorSheet.reviewCompleted'),
+						: sheet.financeStatus === 'REVIEW_COMPLETED'
+							? t('pettycash', 'reviews.seniorSheet.reviewCompleted')
+							: t('pettycash', 'status.awaitingCorrection'),
 				}),
 			]),
 			spanReturnedIndicator(sheet),
@@ -625,13 +606,7 @@ function sheetCell(sheet: FinanceSheetQueueItem, column: SheetColumn): VNode | s
 }
 
 function spanReturnedIndicator(sheet: FinanceSheetQueueItem): VNode | null {
-	let count = 0
-	for (const tx of sheet.transactions) {
-		if (tx.status !== 'AWAITING_FINANCE_REVIEW') continue
-		const detail = transactionDetail(tx.id)
-		if (!detail) continue
-		if (detail.decisions?.some((d) => d.stage === 'FINANCE' && d.decision === 'RETURN')) count += 1
-	}
+	const count = sheet.financeReturnedCount ?? 0
 	if (count === 0) return null
 	return h('span', { class: 'sheet-row__returned' }, count === 1
 		? t('pettycash', 'reviews.sheetQueue.returnedTransactionOne')
@@ -641,15 +616,15 @@ function spanReturnedIndicator(sheet: FinanceSheetQueueItem): VNode | null {
 /** Derived only from the proven-complete set; never fabricated. */
 
 function sheetRowTestId(sheet: FinanceSheetQueueItem): string {
-	return `sheet-row-${sheet.sheetId || 'unresolved'}`
+	return `sheet-row-${sheet.id || 'unresolved'}`
 }
 
 function sheetCardRowTestId(sheet: FinanceSheetQueueItem): string {
-	return `sheet-card-row-${sheet.sheetId || 'unresolved'}`
+	return `sheet-card-row-${sheet.id || 'unresolved'}`
 }
 
 function sheetRowKey(sheet: FinanceSheetQueueItem, index: number): string {
-	return sheet.sheetId || `sheet-row-${index}`
+	return sheet.id || `sheet-row-${index}`
 }
 
 /** No route navigation: the single overlay opens over the still-mounted queue. */
@@ -659,7 +634,7 @@ function openSheet(sheet: FinanceSheetQueueItem): void {
 
 /** Close restores focus to the originating sheet row. */
 async function closeSheetModal(): Promise<void> {
-	const origin = openSheetItem.value?.sheetId ?? null
+	const origin = openSheetItem.value?.id ?? null
 	openSheetItem.value = null
 	if (origin === null) return
 	await nextTick()
@@ -710,9 +685,21 @@ const patchedTransactions = ref<Record<string, TransactionDetail>>({})
 /** Transactions Finance decided in this session; their cards keep no decide bar. */
 const decidedTransactionIds = ref<Set<string>>(new Set())
 
-/** The sheet's finance-eligible transactions with the authoritative decision patches applied. */
-const entries = computed<TransactionSummary[]>(() =>
-	(openSheetItem.value?.transactions ?? []).map((tx) => patchedTransactions.value[tx.id] ?? tx))
+/** The sheet's authorized Finance-visible transactions with the authoritative decision patches applied.
+ *
+ * Entries come from the server-side sheet-detail read (`financeSheetReviews`), which retains decided
+ * and returned transactions, not from the currently-actionable Finance queue (`financeQueue`).
+ * A transaction that left the Finance-actionable stage after Approve, Reject, or Return therefore
+ * stays visible on its retained sheet (bug `finance-queue-status-and-sheet-retention`).
+ */
+const entries = computed<TransactionSummary[]>(() => {
+	const item = openSheetItem.value
+	if (!item) return []
+	const sheetReview = reviewsStore.financeSheetReviews[item.id]
+	if (!sheetReview) return []
+	return sheetReview.transactions
+		.map((tx) => patchedTransactions.value[tx.id] ?? tx)
+})
 
 /** Per-transaction detail reads (evidence, decisions, capabilities), from the bounded prefetch. */
 function transactionDetail(transactionId: string): TransactionDetail | null {
@@ -777,32 +764,60 @@ function financeCardDecided(entry: TransactionSummary): boolean {
  * `buildFinanceSheetQueue` owns that judgment. A decoded zero total is a real answer, rendered as
  * a known zero.
  */
-const approvalsStages = computed<ApprovalsStageList>(() =>
-	openSheetItem.value !== null
-		? authoritativeStageApprovals(openSheetItem.value.stageApprovedTotals) ?? unprovenApprovalsStages()
-		: unprovenApprovalsStages()
-)
+
+/** Whether two decoded whole-sheet aggregates are identical, field by field. */
+function sameStageApprovedTotals(a: StageApprovedTotals, b: StageApprovedTotals): boolean {
+	const same = (m: StageApprovedTotals['costCenterApproved'], n: StageApprovedTotals['costCenterApproved']) =>
+		m.currency === n.currency && m.minorUnit === n.minorUnit && m.amountMinor === n.amountMinor
+	return same(a.costCenterApproved, b.costCenterApproved)
+		&& same(a.seniorApproved, b.seniorApproved)
+		&& same(a.financeApproved, b.financeApproved)
+}
+
+const approvalsStages = computed<ApprovalsStageList>(() => {
+	if (openSheetItem.value === null) return unprovenApprovalsStages()
+	const sheetTotals = openSheetItem.value.stageApprovedTotals
+	if (sheetTotals !== null && sheetTotals !== undefined) {
+		return authoritativeStageApprovals(sheetTotals) ?? unprovenApprovalsStages()
+	}
+	// Fall back to the consensus of the sheet's transactions' stageApprovedTotals (UXC-7F-05).
+	// The server stamps every transaction of one Cost Sheet with the identical whole-sheet value,
+	// so conflicting stamps mean the aggregate is unavailable — never an arbitrary choice.
+	const totals = entries.value
+		.map((tx) => tx.stageApprovedTotals)
+		.filter((t): t is StageApprovedTotals => t !== null && t !== undefined)
+	if (totals.length === 0) return unprovenApprovalsStages()
+	const consensus = totals[0]!
+	if (totals.some((t) => !sameStageApprovedTotals(consensus, t))) {
+		console.warn(
+			`[pettycash] finance sheet ${openSheetItem.value.id} transactions carry conflicting stageApprovedTotals; the aggregate is treated as unavailable.`
+		)
+		return unprovenApprovalsStages()
+	}
+	return authoritativeStageApprovals(consensus) ?? unprovenApprovalsStages()
+})
 
 /** The Finance stage adapter for the shared shell: authoritative identity, totals and progress. */
 const financeAdapter = computed<SheetDetailsModalAdapter>(() => {
 	const item = openSheetItem.value
-	const total = entries.value.length
+	const total = item?.financePendingCount ?? 0
 	const decided = entries.value.filter((tx) => tx.latestDecision?.stage === 'FINANCE').length
+	const readOnly = item !== null && item.financeStatus !== 'AWAITING_DECISION'
 	return {
 		stage: 'finance',
 		identity: {
-			reference: item?.sheetId ?? null,
-			eyebrow: t('pettycash', 'reviews.financeSheet.modal.eyebrow'),
-			title: item?.sheetTitle || null,
-			owner: item?.sheetOwnerDisplayName || null,
-			submitted: item?.sheetSubmittedAt ?? null,
+		reference: item?.id ?? null,
+		eyebrow: t('pettycash', 'reviews.financeSheet.modal.eyebrow'),
+		title: item?.title || null,
+		owner: item?.ownerDisplayName || null,
+		submitted: item?.submittedAt ?? null,
 			status: null,
-			currency: null,
-			totals: item?.totals ?? [],
+			currency: item?.currency ?? null,
+			totals: item?.submittedTotal ? [item.submittedTotal] : [],
 			progress: total > 0 ? { decided, total } : null,
 		},
-		metrics: { transactionCount: item?.transactionCount ?? null },
-		readOnly: false,
+		metrics: { transactionCount: total },
+		readOnly,
 		submitting: submittingTransactionId.value !== null,
 	}
 })
@@ -860,7 +875,7 @@ const confirmSnapshot = computed<DecisionConfirmationTransaction | null>(() => {
 	return {
 		id: detail.id,
 		title: detail.activeRevision?.description?.trim() || t('pettycash', 'reviews.quickReview.card.noDescription'),
-		sheetReference: openSheetItem.value?.sheetId || detail.sheetId,
+		sheetReference: openSheetItem.value?.id || detail.sheetId,
 		amount: detail.activeRevision?.amount ?? null,
 		expenseDate: detail.activeRevision?.expenseDate ?? null,
 	}
@@ -872,15 +887,27 @@ const confirmExpectedVersion = computed<number | undefined>(() =>
 const confirmAllowedActions = computed(() =>
 	transactionDetail(confirmTransactionId.value)?.allowedActions)
 
+const sheetReviewLoading = computed(() => {
+	const item = openSheetItem.value
+	return item !== null && reviewsStore.financeSheetReadStates[item.id] === 'loading'
+})
+
+const sheetReviewUnavailable = computed(() => {
+	const item = openSheetItem.value
+	return item !== null && reviewsStore.financeSheetReadStates[item.id] === 'unavailable'
+})
+
 const reviewLoading = computed(() =>
-	entries.value.length > 0
-	&& entries.value.every((tx) => !transactionDetail(tx.id))
-	&& expandedReadState.value === 'loading')
+	sheetReviewLoading.value
+	|| (entries.value.length > 0
+		&& entries.value.every((tx) => !transactionDetail(tx.id))
+		&& expandedReadState.value === 'loading'))
 
 const reviewUnavailable = computed(() =>
-	entries.value.length > 0
-	&& entries.value.every((tx) => !transactionDetail(tx.id))
-	&& expandedReadState.value === 'unavailable')
+	sheetReviewUnavailable.value
+	|| (entries.value.length > 0
+		&& entries.value.every((tx) => !transactionDetail(tx.id))
+		&& expandedReadState.value === 'unavailable'))
 
 /** Bounded prefetch of the sheet's per-transaction details (evidence + decisions + capabilities). */
 async function prefetchTransactionDetails(transactionIds?: readonly string[]): Promise<void> {
@@ -899,11 +926,15 @@ async function prefetchTransactionDetails(transactionIds?: readonly string[]): P
 
 async function loadReview(): Promise<void> {
 	const item = openSheetItem.value
-	if (!item || item.sheetId === '') return
+	if (!item || item.id === '') return
 	try {
-		await prefetchTransactionDetails()
+		const review = await reviewsStore.fetchFinanceSheetReview(item.id)
+		if (review) {
+			await prefetchTransactionDetails(review.transactions.map((tx) => tx.id))
+		}
 	} catch {
-		// The store classifies failures into managerTransactionReads; the transactions tab renders them.
+		// The store classifies failures into financeSheetReadStates / managerTransactionReads;
+		// the transactions tab renders them.
 	}
 }
 
@@ -985,19 +1016,28 @@ async function onDecided(result: DecisionResult): Promise<void> {
 	decidedTransactionIds.value = new Set([...decidedTransactionIds.value, transactionId])
 	reviewsStore.clearManagerTransactionDetail(transactionId)
 
-	void (async () => {
-		try {
-			await reviewsStore.fetchFinanceQueue()
-			const origin = openSheetItem.value?.sheetId
-			if (origin !== undefined && origin !== null && origin !== '') {
-				const nextSheet = sheetItems.value.find((sheet) => sheet.sheetId === origin)
-				openSheetItem.value = nextSheet ?? null
+		void (async () => {
+			try {
+				await Promise.all([reviewsStore.fetchFinanceQueue(), reviewsStore.fetchFinanceSheets()])
+				const origin = openSheetItem.value?.id
+				if (origin !== undefined && origin !== null && origin !== '') {
+					const nextSheet = financeSheets.value.items.find((sheet) => sheet.id === origin)
+					if (nextSheet) {
+						// The sheet is retained authoritatively after the decision; repoint to it
+						// instead of closing the modal merely because the actionable set emptied.
+						openSheetItem.value = nextSheet
+					}
+					// Keep the cached sheet detail authoritative for the post-decision state so a
+					// close/reopen renders the retained (decided or returned) transaction content.
+					void reviewsStore.fetchFinanceSheetReview(origin, true)
+					// Otherwise the sheet remains within Finance scope; keep the modal open on the
+					// current sheet rather than fabricating a closure.
+				}
+			} catch {
+				// The store exposes the failure; the queue keeps its previous set.
 			}
-		} catch {
-			// The queue's own error state carries the failure; the store keeps its previous set.
-		}
-		void reviewsStore.fetchManagerTransactionDetail(transactionId, true)
-	})()
+			void reviewsStore.fetchManagerTransactionDetail(transactionId, true)
+		})()
 
 	try {
 		const { showSuccess } = await import('@nextcloud/dialogs')
@@ -1010,7 +1050,7 @@ async function onDecided(result: DecisionResult): Promise<void> {
 // Opening a sheet resets the overlay stack, the expansion, and runs the bounded prefetch
 // (preserved Finance behavior from the shared-shell migration).
 watch(
-	() => [openSheetItem.value !== null, openSheetItem.value?.sheetId ?? ''] as const,
+	() => [openSheetItem.value !== null, openSheetItem.value?.id ?? ''] as const,
 	([open]) => {
 		if (open) {
 			activeOverlay.value = 'none'
@@ -1027,9 +1067,13 @@ watch(
 
 async function refresh(): Promise<void> {
 	try {
-		await reviewsStore.fetchFinanceQueue()
+		await Promise.all([reviewsStore.fetchFinanceQueue(), reviewsStore.fetchFinanceSheets()])
 		openSheetItem.value = null
-		void prefetchTransactionDetails(sheetItems.value.flatMap((sheet) => sheet.transactions.map((t) => t.id)))
+		void prefetchTransactionDetails(
+			financeSheets.value.items.flatMap((sheet) =>
+				financeQueue.value.items.filter((tx) => tx.sheetId === sheet.id).map((t) => t.id)
+			)
+		)
 	} catch {
 		// The store exposes the failure; the template renders it.
 	}
@@ -1132,42 +1176,14 @@ onMounted(() => {
 }
 
 .sheet-panel {
-	padding: 16px;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large, 8px);
-	background-color: var(--color-main-background);
-}
-
-.sheet-search {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	flex-wrap: wrap;
-	margin-block-end: 12px;
-}
-
-.sheet-search__label {
-	font-size: var(--font-size-floor);
-	font-weight: 600;
-	color: var(--color-text-maxcontrast);
-}
-
-.sheet-search__input {
-	flex: 1;
-	min-width: 0;
-	padding: 6px 10px;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large, 8px);
-	background-color: var(--color-main-background);
-	color: var(--color-main-text);
-	font-size: var(--font-size-floor);
+	min-inline-size: 0;
 }
 
 .sheet-queue-no-results {
 	margin: 0;
 	padding: 24px 0;
 	text-align: center;
-	color: var(--color-text-maxcontrast);
+	color: var(--color-text-maxtrast);
 }
 
 .senior-queue-toolbar {
@@ -1331,57 +1347,17 @@ onMounted(() => {
 		width: 100%;
 	}
 
-	.sheet-search {
-		flex-direction: column;
-		align-items: stretch;
+	.senior-queue-search {
+		min-width: 100%;
 	}
 
-	.sheet-search__input {
+	.senior-queue-search__input {
 		min-block-size: 44px;
 	}
 }
 
 /* The row cells are built by `sheetCell()` and rendered inside `ResponsiveTable` (child scope), so
    scoped selectors need `:deep()`. */
-:deep(.sheet-row__identity) {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	min-width: 0;
-}
-
-:deep(.sheet-row__icon) {
-	display: inline-flex;
-	color: var(--color-text-maxcontrast);
-	flex: none;
-}
-
-:deep(.sheet-row__text) {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-:deep(.sheet-row__title-button) {
-	max-width: 100%;
-	min-width: 0;
-	font-size: var(--font-size-floor);
-	font-weight: 600;
-	color: var(--color-text-maxcontrast);
-}
-
-:deep(.sheet-row__reference) {
-	direction: ltr;
-	unicode-bidi: isolate;
-	text-align: start;
-	font-family: monospace;
-	font-size: var(--font-size-floor);
-	font-weight: 500;
-	overflow-wrap: anywhere;
-	color: var(--color-text-maxcontrast);
-}
-
 :deep(.sheet-row__count),
 :deep(.sheet-row__activity),
 :deep(.sheet-row__status) {
@@ -1397,6 +1373,33 @@ onMounted(() => {
 	margin-block-start: 2px;
 	display: block;
 	text-align: end;
+}
+
+:deep(.sheet-row__owner) {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--font-size-floor);
+}
+
+:deep(.sheet-row__owner-avatar) {
+	flex: none;
+	inline-size: 26px;
+	block-size: 26px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	background-color: color-mix(in srgb, var(--color-primary-element) 15%, transparent);
+	color: var(--color-primary-element);
+	font-weight: 700;
+}
+
+:deep(.sheet-row__owner-name) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 :deep(.sheet-row__amount) {
@@ -1419,5 +1422,89 @@ onMounted(() => {
 :deep(.sheet-row__activity) {
 	font-size: var(--font-size-floor);
 	color: var(--color-text-maxcontrast);
+}
+
+.summary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: baseline;
+	padding: 0;
+}
+
+.stat {
+	display: flex;
+	flex-direction: row;
+	gap: 6px;
+	align-items: center;
+	min-inline-size: 0;
+	padding: 3px 8px;
+	border: 1px solid var(--color-border);
+	border-radius: 8px;
+	background-color: var(--color-main-background);
+}
+
+.stat__top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	width: 100%;
+}
+
+.stat__label {
+	color: var(--color-text-maxcontrast);
+	font-size: var(--font-size-floor);
+	font-weight: 600;
+	line-height: 1.35;
+}
+
+.stat__icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: 20px;
+	block-size: 20px;
+	border-radius: 6px;
+}
+
+.stat__icon--primary {
+	background-color: color-mix(in srgb, var(--color-primary-element) 12%, transparent);
+	color: var(--color-primary-element);
+}
+
+.stat__icon--review {
+	background-color: color-mix(in srgb, var(--pettycash-review) 14%, transparent);
+	color: var(--pettycash-review);
+}
+
+.stat__value {
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.15;
+	white-space: nowrap;
+	overflow-wrap: normal;
+}
+
+.stat__hint {
+	color: var(--color-text-maxcontrast);
+	font-size: var(--font-size-floor);
+	line-height: 1.4;
+}
+
+.stat__hint--accent {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.stat__hint--accent::before {
+	content: '';
+	flex: none;
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background-color: var(--color-success);
 }
 </style>

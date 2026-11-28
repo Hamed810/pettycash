@@ -9,6 +9,8 @@ import type {
 	ManagerSheetReview,
 	SeniorManagerSheetReview,
 	SeniorSheetListRow,
+	FinanceSheetQueueItem,
+	FinanceSheetReview,
 } from '@/types/api'
 
 export interface QueueParams {
@@ -126,6 +128,74 @@ export async function fetchAllFinanceQueues(pageSize = FINANCE_SHEET_PAGE_SIZE):
     page += 1
   }
   return { items, page: 1, pageSize, total }
+}
+
+export interface FinanceSheetsParams {
+	page?: number
+	pageSize?: number
+}
+
+export type FinanceSheetListPage = Page<FinanceSheetQueueItem>
+
+/**
+ * One page of `GET /queues/finance/sheets` — the additive Finance-scoped sheet list that retains
+ * decided and returned Cost Sheets (bug `finance-queue-status-and-sheet-retention`, Defect B).
+ *
+ * Authorization is the acting user's active `FINANCE` role; the finance stage is a shared queue
+ * with no cost-center scoping. A sheet is listed when at least one current-revision transaction
+ * has legitimately reached Finance review — currently finance-eligible, decided at Finance, or
+ * returned from Finance. Each row carries the server-computed three-status Finance review status
+ * (`financeStatus`) and current-revision finance-pending counts; the list is transaction-derived
+ * but never reconstructed from the currently-actionable Finance set alone, so a sheet whose final
+ * Finance decision already advanced its transactions out of the Finance stage stays listed.
+ * Read-only: never exposes a decision capability or an unrestricted historical read. `total`
+ * counts the sheets in scope, not the page, and no retained sheet is silently truncated by
+ * pagination.
+ */
+export async function fetchFinanceSheets(params: FinanceSheetsParams = {}): Promise<FinanceSheetListPage> {
+	return ocs<FinanceSheetListPage>('/queues/finance/sheets', {
+		params: {
+			page: params.page ?? 1,
+			pageSize: params.pageSize ?? 25
+		}
+	})
+}
+
+/**
+ * One Finance-visible sheet as the acting Finance manager may read it, including its retained
+ * Finance-relevant transactions (decided and returned ones kept readable after a Finance decision).
+ *
+ * This is the authoritative server-side sheet-detail read for the Finance modal's Transactions
+ * tab: it replaces deriving the tab's entries from the currently-actionable Finance queue, which
+ * drops a transaction once it leaves the Finance-actionable stage (bug
+ * `finance-queue-status-and-sheet-retention`). The id is a public uuid; encoding it keeps a
+ * malformed value from changing the path shape before the server's scope check can answer one
+ * `404` for unknown and out-of-scope sheets. Authorization is the acting user's active `FINANCE`
+ * role; a sheet without any Finance history answers `404`.
+ */
+export async function fetchFinanceSheet(sheetId: string): Promise<FinanceSheetReview> {
+	return ocs<FinanceSheetReview>(`/queues/finance/sheets/${encodeURIComponent(sheetId)}`)
+}
+
+/**
+ * Fetch every page of `GET /queues/finance/sheets` so no retained sheet on a later page is
+ * silently truncated. The backend orders deterministically so pages are disjoint; the loop stops
+ * once the accumulated rows cover the server's `total`, or when the server returns a short page.
+ */
+export async function fetchAllFinanceSheets(pageSize = 100): Promise<FinanceSheetListPage> {
+	const items: FinanceSheetQueueItem[] = []
+	let page = 1
+	let total = 0
+	for (;;) {
+		const res = await fetchFinanceSheets({ page, pageSize })
+		items.push(...res.items)
+		total = res.total
+		if (items.length >= total) break
+		if (res.items.length < pageSize) break
+		if (page >= 100) break
+		page += 1
+	}
+	return { items, page: 1, pageSize, total }
 }
 
 /**

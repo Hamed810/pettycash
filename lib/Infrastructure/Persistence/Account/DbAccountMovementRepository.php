@@ -165,6 +165,110 @@ final class DbAccountMovementRepository implements AccountMovementRepository
         return (int) $qb->executeQuery()->fetchOne();
     }
 
+    /**
+     * Apply the movement filter predicates (`from`, `to`, `type`, `search`) to a query that is
+     * already scoped to one account.
+     *
+     * `from`/`to` are inclusive by whole calendar day. `search` matches the movement description or
+     * an authorized Cost Sheet title; the sheet join is a left join so an unresolved or unauthorized
+     * sheet never removes an otherwise valid movement from the results.
+     *
+     * @param array{from?: DateTimeImmutable, to?: DateTimeImmutable, type?: MovementType, search?: string|null} $filters
+     */
+    private function applyMovementFilters(IQueryBuilder $qb, array $filters): void
+    {
+        $expr = $qb->expr();
+
+        if (isset($filters['from']) && $filters['from'] instanceof DateTimeImmutable) {
+            $qb->andWhere($expr->gte(
+                'm.occurred_at',
+                $qb->createNamedParameter($filters['from']->format('Y-m-d H:i:s'))
+            ));
+        }
+
+        if (isset($filters['to']) && $filters['to'] instanceof DateTimeImmutable) {
+            $qb->andWhere($expr->lte(
+                'm.occurred_at',
+                $qb->createNamedParameter($filters['to']->format('Y-m-d H:i:s'))
+            ));
+        }
+
+        if (isset($filters['type']) && $filters['type'] instanceof MovementType) {
+            $qb->andWhere($expr->eq(
+                'm.movement_type',
+                $qb->createNamedParameter($filters['type']->value)
+            ));
+        }
+
+        if (isset($filters['search']) && $filters['search'] !== null && trim((string) $filters['search']) !== '') {
+            $search = '%' . $this->escapeLike(strtolower((string) $filters['search'])) . '%';
+            $param = $qb->createNamedParameter($search);
+            $this->applySheetJoins($qb);
+            $qb->andWhere(
+                'LOWER(m.description) LIKE ' . $param .
+                ' OR LOWER(s.title) LIKE ' . $param
+            );
+        }
+    }
+
+    /**
+     * Left-join the revision → transaction → sheet chain so a search on sheet title can resolve it.
+     *
+     * Left joins preserve movements whose chain is broken or whose sheet is not authorized: those
+     * rows keep `s.title` null and therefore never match a title search, but they are never dropped
+     * from the result set.
+     */
+    private function applySheetJoins(IQueryBuilder $qb): void
+    {
+        $qb->leftJoin('r', 'pettycash_transactions', 't', $qb->expr()->eq('r.transaction_id', 't.id'));
+        $qb->leftJoin('t', 'pettycash_sheets', 's', $qb->expr()->eq('t.sheet_id', 's.id'));
+    }
+
+    /**
+     * Escape LIKE wildcards so a user-supplied search literal matches literally.
+     */
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['%', '_', '\\'], ['\\%', '\\_', '\\\\'], $value);
+    }
+
+    /** @return list<AccountMovement> */
+    public function findByAccountIdPagedFiltered(
+        int $accountId,
+        int $offset,
+        int $limit,
+        array $filters
+    ): array {
+        $qb = $this->connection->getQueryBuilder();
+        $this->applyProjection($qb);
+        $this->applyJoins($qb);
+        $qb->where($qb->expr()->eq('m.account_id', $qb->createNamedParameter($accountId, IQueryBuilder::PARAM_INT)));
+        $this->applyMovementFilters($qb, $filters);
+        $qb->orderBy('m.occurred_at', 'DESC')
+            ->addOrderBy('m.id', 'DESC')
+            ->setFirstResult($offset)
+            ->setMaxResults($limit);
+        $rows = $qb->executeQuery()->fetchAllAssociative();
+        return array_map([$this, 'mapRow'], $rows);
+    }
+
+    /**
+     * The filtered movement population, counted independently of any page.
+     *
+     * Uses the same filter predicates as `findByAccountIdPagedFiltered` so `total` and the page
+     * always describe the same population.
+     */
+    public function countByAccountIdFiltered(int $accountId, array $filters): int
+    {
+        $qb = $this->connection->getQueryBuilder();
+        $qb->select($qb->func()->count('m.id'));
+        $this->applyJoins($qb);
+        $qb->where($qb->expr()->eq('m.account_id', $qb->createNamedParameter($accountId, IQueryBuilder::PARAM_INT)));
+        $this->applyMovementFilters($qb, $filters);
+
+        return (int) $qb->executeQuery()->fetchOne();
+    }
+
     public function save(AccountMovement $movement): void
     {
         $qb = $this->connection->getQueryBuilder();

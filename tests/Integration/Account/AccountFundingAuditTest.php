@@ -93,6 +93,9 @@ final class AccountFundingAuditTest extends TestCase
             new IdempotencyService(new InMemoryCommandResultRepository()),
             new InMemoryCurrentUser(self::FINANCE),
             new AccountPayloadFormatter(),
+            new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
+                public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
+            },
             new AuditWriterService(
                 $transactionAudit,
                 new InMemoryCurrentUser(self::FINANCE),

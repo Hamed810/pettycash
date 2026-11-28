@@ -219,3 +219,74 @@ describe('FR-005-066: fixed YYYY/MM/DD date presentation', () => {
 		expect(formatSheetDate('2026-03-21', { locale: 'fa-IR', calendar: 'persian' })).toBe('۱۴۰۵/۰۱/۰۱')
 	})
 })
+
+/**
+ * T019 — exact minor-unit formatting for statement amounts.
+ *
+ * Pins integer decomposition of `amountMinor` using `minorUnit`, with no
+ * floating-point division, so currency-specific precision is exact at any scale.
+ */
+describe('T019: exact minor-unit money formatting', () => {
+	it('formats minorUnit 0 as whole currency units', () => {
+		setLanguage('en')
+		expect(formatMoney({ amountMinor: 1_000, currency: 'IRR', minorUnit: 0 })).toBe('1,000 IRR')
+	})
+
+	it('formats minorUnit 2 with two fraction digits', () => {
+		setLanguage('en')
+		expect(formatMoney({ amountMinor: 123_456, currency: 'USD', minorUnit: 2 })).toBe('1,234.56 USD')
+	})
+
+	it('formats minorUnit 3 with three fraction digits', () => {
+		setLanguage('en')
+		expect(formatMoney({ amountMinor: 123_456_789, currency: 'IQD', minorUnit: 3 })).toBe('123,456.789 IQD')
+	})
+
+	it('formats minorUnit 4 with four fraction digits', () => {
+		setLanguage('en')
+		expect(formatMoney({ amountMinor: 123_456_7890, currency: 'KWD', minorUnit: 4 })).toBe('123,456.7890 KWD')
+	})
+
+	it('formats very large safe integers without precision loss', () => {
+		setLanguage('en')
+		const result = formatMoney({ amountMinor: 900_719_925_474_099, currency: 'IRR', minorUnit: 2 })
+		expect(result).toBe('9,007,199,254,740.99 IRR')
+	})
+
+	it('formats negative amounts with a minus sign', () => {
+		setLanguage('en')
+		expect(formatMoney({ amountMinor: -5_000, currency: 'IRR', minorUnit: 0 })).toMatch(/^-5,000 IRR$/)
+		expect(formatMoney({ amountMinor: -123_456, currency: 'USD', minorUnit: 2 })).toMatch(/^-1,234.56 USD$/)
+	})
+
+	it('formats zero as zero', () => {
+		setLanguage('en')
+		expect(formatMoney({ amountMinor: 0, currency: 'IRR', minorUnit: 0 })).toBe('0 IRR')
+		expect(formatMoney({ amountMinor: 0, currency: 'USD', minorUnit: 2 })).toBe('0.00 USD')
+	})
+
+	it('prints Persian digits and grouping in a Persian session', () => {
+		setLanguage('fa')
+		expect(formatMoney({ amountMinor: 123_456, currency: 'IRR', minorUnit: 0 })).toMatch(/[۰-۹]/)
+		expect(formatMoney({ amountMinor: 123_456, currency: 'IRR', minorUnit: 0 })).toContain('۱۲۳٬۴۵۶ IRR')
+	})
+
+	it('prints English digits and grouping in an English session', () => {
+		setLanguage('en')
+		expect(formatMoney({ amountMinor: 123_456, currency: 'IRR', minorUnit: 0 })).toMatch(/[\d,]/)
+		expect(formatMoney({ amountMinor: 123_456, currency: 'IRR', minorUnit: 0 })).toContain('123,456 IRR')
+	})
+
+	it('uses no floating-point division for minor-unit decomposition', () => {
+		setLanguage('en')
+		// A value where `amountMinor / 100n` in floating point would round the
+		// last fraction digit; integer decomposition must keep it exact.
+		const result = formatMoney({ amountMinor: 864_691_128_455_135, currency: 'IRR', minorUnit: 2 })
+		expect(result).toBe('8,646,911,284,551.35 IRR')
+	})
+
+	it('returns empty string for null or undefined money', () => {
+		expect(formatMoney(null)).toBe('')
+		expect(formatMoney(undefined)).toBe('')
+	})
+})

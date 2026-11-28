@@ -1,21 +1,30 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { Account, AccountActiveUpdate, AccountCharge, AccountCreate, Movement } from '../types/api'
+import type { Account, AccountActiveUpdate, AccountCharge, AccountCreate, Movement, MovementFilters } from '../types/api'
 import { listAccounts, listMovements, createAccount, chargeAccount, updateAccount } from '../services/accountsApi'
+import {
+	isReturningToStatement,
+	rememberStatementContext,
+	takeStatementContext
+} from '@/utils/accountStatementSession'
 
 export const useAccountStore = defineStore('accounts', () => {
-	const accounts = ref<Account[]>([])
-	const movements = ref<Movement[]>([])
-	/** The account whose ledger is on screen, or `null` before one is chosen. */
-	const selectedAccountId = ref<string | null>(null)
-	const movementPage = ref(1)
-	const movementPageSize = ref(25)
-	const movementTotal = ref(0)
-	const loading = ref(false)
-	const movementsLoading = ref(false)
-	const loaded = ref(false)
-	const error = ref<string | null>(null)
-	const movementsError = ref<string | null>(null)
+const accounts = ref<Account[]>([])
+const movements = ref<Movement[]>([])
+/** The account whose ledger is on screen, or `null` before one is chosen. */
+const selectedAccountId = ref<string | null>(null)
+const movementPage = ref(1)
+const movementPageSize = ref(25)
+const movementTotal = ref(0)
+const movementFilters = ref<MovementFilters>({})
+const loading = ref(false)
+const movementsLoading = ref(false)
+const loaded = ref(false)
+const error = ref<string | null>(null)
+const movementsError = ref<string | null>(null)
+
+/** Monotonic request token so a late account-list response cannot displace a newer selection state. */
+let accountRequestSeq = 0
 
 	/** A purchaser with no account is a normal state, not a failure, so the form renders an empty state. */
 	const hasAccounts = computed(() => accounts.value.length > 0)
@@ -51,18 +60,21 @@ export const useAccountStore = defineStore('accounts', () => {
 		error.value = null
 	}
 
-	async function loadAccounts(force = false) {
+	async function loadAccounts(force = false, includeInactive = false) {
 		if (loaded.value && !force) return
 		loading.value = true
 		resetError()
+		const seq = ++accountRequestSeq
 		try {
-			const page = await listAccounts()
+			const page = await listAccounts({ page: 1, pageSize: 100, includeInactive })
+			if (seq !== accountRequestSeq) return
 			accounts.value = page.items
 			loaded.value = true
 		} catch (e: unknown) {
+			if (seq !== accountRequestSeq) return
 			error.value = e instanceof Error ? e.message : String(e)
 		} finally {
-			loading.value = false
+			if (seq === accountRequestSeq) loading.value = false
 		}
 	}
 
@@ -87,7 +99,8 @@ export const useAccountStore = defineStore('accounts', () => {
 		try {
 			const result = await listMovements(account.id, {
 				page,
-				pageSize: movementPageSize.value
+				pageSize: movementPageSize.value,
+				...movementFilters.value
 			})
 			movements.value = result.items
 			movementPage.value = result.page
@@ -102,8 +115,70 @@ export const useAccountStore = defineStore('accounts', () => {
 		}
 	}
 
+	/**
+	 * Apply movement filters and reset to page 1. Filters travel with every subsequent
+	 * `loadMovements` until cleared.
+	 */
+	function setFilters(filters: MovementFilters) {
+		movementFilters.value = { ...filters }
+		movementPage.value = 1
+		movements.value = []
+		movementTotal.value = 0
+	}
+
+	/**
+	 * Clear all movement filters and reset to page 1.
+	 */
+	function clearFilters() {
+		movementFilters.value = {}
+		movementPage.value = 1
+		movements.value = []
+		movementTotal.value = 0
+	}
+
 	function selectAccount(id: string) {
+		if (selectedAccountId.value === id) return
 		selectedAccountId.value = id
+		// Switching accounts clears the previous account's movements and resets pagination so the
+		// statement never shows rows from a superseded account (FR-010-010).
+		movements.value = []
+		movementsError.value = null
+		movementPage.value = 1
+		movementTotal.value = 0
+	}
+
+	/**
+	 * Capture the statement context the reader is leaving with, so a return from a sheet restores
+	 * the same account, filters, and page. Called by the view before navigating to `sheet-detail`.
+	 */
+	function captureStatementContext(): void {
+		rememberStatementContext({
+			accountId: selectedAccountId.value,
+			filters: movementFilters.value,
+			page: movementPage.value,
+			scrollOffset: 0, // the view captures scroll separately
+		})
+	}
+
+	/**
+	 * Restore the statement context captured when the reader left for a sheet, then refetch
+	 * authoritative balances and movements. Returns the scroll offset to restore, or `0`.
+	 */
+	function restoreStatementContext(): { accountId: string | null; scrollOffset: number } {
+		if (!isReturningToStatement()) {
+			return { accountId: null, scrollOffset: 0 }
+		}
+		const restored = takeStatementContext()
+		if (restored.accountId !== null) {
+			selectedAccountId.value = restored.accountId
+		}
+		if (restored.filters && Object.keys(restored.filters).length > 0) {
+			movementFilters.value = { ...restored.filters }
+		}
+		movementPage.value = restored.page
+		movements.value = []
+		movementTotal.value = 0
+		return { accountId: restored.accountId, scrollOffset: restored.scrollOffset }
 	}
 
 	/**
@@ -170,6 +245,7 @@ export const useAccountStore = defineStore('accounts', () => {
 		movementPage,
 		movementPageSize,
 		movementTotal,
+		movementFilters,
 		loading,
 		movementsLoading,
 		loaded,
@@ -182,9 +258,13 @@ export const useAccountStore = defineStore('accounts', () => {
 		resetError,
 		loadAccounts,
 		loadMovements,
+		setFilters,
+		clearFilters,
 		selectAccount,
 		openAccount,
 		fundAccount,
-		setAccountActive
+		setAccountActive,
+		captureStatementContext,
+		restoreStatementContext
 	}
 })

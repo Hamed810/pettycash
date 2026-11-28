@@ -300,6 +300,226 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
     }
 
     /**
+     * One compact row per Cost Sheet that has legitimately reached Finance review.
+     *
+     * A sheet qualifies for retention when at least one of its transactions has ever reached Finance
+     * review — either it is currently finance-eligible (stage Finance, status senior-approved or
+     * senior-rejected on the active revision), or it carries a Finance-stage decision on any
+     * revision. A Finance decision on a superseded revision never satisfies the current revision's
+     * requirement, but it does keep the sheet discoverable while the correction cycle is open.
+     *
+     * Counts are current-revision only: `awaitingFinance` reflects the active revision's
+     * finance-pending transactions, `decidedByFinance` / `returnedForCorrection` reflect
+     * Finance-stage decisions recorded on the active revision. Historical participation drives
+     * retention and the unresolved-correction classification only; it never expands current
+     * authorization.
+     *
+     * Finance is a shared queue with no cost-center scoping, so every qualifying sheet in the
+     * instance is returned; the acting user's Finance role is enforced by the caller.
+     *
+     * @return array<int, array{
+     *   sheet_id: int,
+     *   awaitingFinance: int,
+     *   decidedByFinance: int,
+     *   returnedForCorrection: int,
+     *   hasHistoricalFinanceDecision: bool,
+     *   hasHistoricalFinanceReturn: bool,
+     *   activityCreated: ?\DateTimeImmutable,
+     *   activityUpdated: ?\DateTimeImmutable,
+     *   activityDecided: ?\DateTimeImmutable,
+     *   sheetCreated: ?\DateTimeImmutable,
+     *   sheetFirstSubmitted: ?\DateTimeImmutable,
+     *   sheetCompleted: ?\DateTimeImmutable,
+     * }> keyed by the sheet's database id
+     */
+    public function financeSheetListRows(): array
+    {
+        $financeStage = WorkflowStage::Finance->value;
+        $seniorApproved = TransactionStatus::SeniorApproved->value;
+        $seniorRejected = TransactionStatus::SeniorRejected->value;
+        $returnValue = Decision::Return->value;
+
+        // Query A: current-revision aggregates for sheets that are currently active at Finance
+        // (currently finance-eligible, or decided/returned at Finance on the active revision).
+        $qb = $this->connection->getQueryBuilder();
+        $stageParam = $qb->createNamedParameter($financeStage);
+        $approvedParam = $qb->createNamedParameter($seniorApproved);
+        $rejectedParam = $qb->createNamedParameter($seniorRejected);
+        $returnParam = $qb->createNamedParameter($returnValue);
+
+        $financeEligible = 'CASE WHEN t.current_stage = ' . $stageParam
+            . ' AND t.current_status IN (' . $approvedParam . ', ' . $rejectedParam . ') THEN 1 ELSE 0 END';
+
+        $qb->select('t.sheet_id')
+            ->selectAlias($qb->createFunction('SUM(' . $financeEligible . ')'), 'awaiting_finance')
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL THEN 1 ELSE 0 END)'), 'decided_by_finance')
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.decision = ' . $returnParam . ' THEN 1 ELSE 0 END)'), 'returned_for_correction')
+            ->selectAlias($qb->createFunction('MAX(t.created_at)'), 'activity_created')
+            ->selectAlias($qb->createFunction('MAX(t.updated_at)'), 'activity_updated')
+            ->selectAlias($qb->createFunction('MAX(ds.decided_at)'), 'activity_decided')
+            ->selectAlias($qb->createFunction('MAX(s.created_at)'), 'sheet_created')
+            ->selectAlias($qb->createFunction('MAX(s.first_submitted_at)'), 'sheet_first_submitted')
+            ->selectAlias($qb->createFunction('MAX(s.completed_at)'), 'sheet_completed')
+            ->from('pettycash_transactions', 't')
+            ->join('t', 'pettycash_transaction_revisions', 'r', $qb->expr()->eq('r.id', 't.active_revision_id'))
+            ->join('t', 'pettycash_sheets', 's', $qb->expr()->eq('s.id', 't.sheet_id'))
+            ->leftJoin('t', 'pettycash_workflow_decisions', 'ds', $qb->expr()->andX(
+                $qb->expr()->eq('ds.revision_id', 'r.id'),
+                $qb->expr()->eq('ds.stage', $stageParam)
+            ))
+            ->groupBy('t.sheet_id')
+            // A sheet qualifies when at least one current-revision transaction reached Finance:
+            // currently finance-eligible, or decided/returned at Finance on its active revision.
+            ->having(
+                $qb->expr()->gt(
+                    $qb->createFunction('SUM(' . $financeEligible . ' + CASE WHEN ds.id IS NOT NULL THEN 1 ELSE 0 END)'),
+                    $qb->createNamedParameter(0)
+                )
+            );
+
+        $current = [];
+        foreach ($qb->executeQuery()->fetchAllAssociative() as $row) {
+            $sheetDbId = (int) $row['sheet_id'];
+            $current[$sheetDbId] = [
+                'sheet_id' => $sheetDbId,
+                'awaitingFinance' => (int) ($row['awaiting_finance'] ?? 0),
+                'decidedByFinance' => (int) ($row['decided_by_finance'] ?? 0),
+                'returnedForCorrection' => (int) ($row['returned_for_correction'] ?? 0),
+                'hasHistoricalFinanceDecision' => false,
+                'hasHistoricalFinanceReturn' => false,
+                'hasUnresolvedFinanceReturn' => false,
+                'activityCreated' => $this->toDateTime($row['activity_created'] ?? null),
+                'activityUpdated' => $this->toDateTime($row['activity_updated'] ?? null),
+                'activityDecided' => $this->toDateTime($row['activity_decided'] ?? null),
+                'sheetCreated' => $this->toDateTime($row['sheet_created'] ?? null),
+                'sheetFirstSubmitted' => $this->toDateTime($row['sheet_first_submitted'] ?? null),
+                'sheetCompleted' => $this->toDateTime($row['sheet_completed'] ?? null),
+            ];
+        }
+
+        // Query B: historical Finance participation — a Finance-stage decision recorded on any
+        // revision of any transaction on the sheet. This keeps a sheet discoverable after its
+        // active revision changes (a new revision created following a Finance return) even though
+        // the old decision no longer belongs to the active revision. Current-revision awareness
+        // for status and actionability is applied by the caller.
+        $historical = [];
+        $hqb = $this->connection->getQueryBuilder();
+        $hStageParam = $hqb->createNamedParameter($financeStage);
+        $hReturnParam = $hqb->createNamedParameter($returnValue);
+
+        $hqb->select('t.sheet_id')
+            ->selectAlias($hqb->createFunction('MAX(CASE WHEN d.id IS NOT NULL THEN 1 ELSE 0 END)'), 'has_fin_decision')
+            ->selectAlias($hqb->createFunction('MAX(CASE WHEN d.id IS NOT NULL AND d.decision = ' . $hReturnParam . ' THEN 1 ELSE 0 END)'), 'has_historical_finance_return')
+            ->from('pettycash_transactions', 't')
+            ->leftJoin('t', 'pettycash_workflow_decisions', 'd', $hqb->expr()->andX(
+                $hqb->expr()->eq('d.transaction_id', 't.id'),
+                $hqb->expr()->eq('d.stage', $hStageParam)
+            ))
+            ->groupBy('t.sheet_id')
+            ->having(
+                $hqb->expr()->gt(
+                    $hqb->createFunction('MAX(CASE WHEN d.id IS NOT NULL THEN 1 ELSE 0 END)'),
+                    $hqb->createNamedParameter(0)
+                )
+            );
+
+        foreach ($hqb->executeQuery()->fetchAllAssociative() as $row) {
+            $sheetDbId = (int) $row['sheet_id'];
+            if (isset($current[$sheetDbId])) {
+                $current[$sheetDbId]['hasHistoricalFinanceDecision'] = ((int) ($row['has_fin_decision'] ?? 0)) > 0;
+                $current[$sheetDbId]['hasHistoricalFinanceReturn'] = ((int) ($row['has_historical_finance_return'] ?? 0)) > 0;
+            } else {
+                $historical[$sheetDbId] = [
+                    'sheet_id' => $sheetDbId,
+                    'awaitingFinance' => 0,
+                    'decidedByFinance' => 0,
+                    'returnedForCorrection' => 0,
+                    'hasHistoricalFinanceDecision' => ((int) ($row['has_fin_decision'] ?? 0)) > 0,
+                    'hasHistoricalFinanceReturn' => ((int) ($row['has_historical_finance_return'] ?? 0)) > 0,
+                    'hasUnresolvedFinanceReturn' => false,
+                    'activityCreated' => null,
+                    'activityUpdated' => null,
+                    'activityDecided' => null,
+                    'sheetCreated' => null,
+                    'sheetFirstSubmitted' => null,
+                    'sheetCompleted' => null,
+                ];
+            }
+        }
+
+        // Query C: unresolved finance correction cycles — a transaction with a historical Finance
+        // return whose active revision has not (yet) been decided at Finance. Evaluated per
+        // transaction so a final decision on one sibling never hides another's open cycle.
+        $uqb = $this->connection->getQueryBuilder();
+        $uqbStage = $uqb->createNamedParameter($financeStage);
+        $uqbApproved = $uqb->createNamedParameter($seniorApproved);
+        $uqbRejected = $uqb->createNamedParameter($seniorRejected);
+        $uqbReturn = $uqb->createNamedParameter($returnValue);
+
+        $uqb->select('t.sheet_id')
+            ->selectAlias($uqb->createFunction('MAX(CASE WHEN dr.id IS NOT NULL AND da.id IS NULL AND NOT (t.current_stage = ' . $uqbStage . ' AND t.current_status IN (' . $uqbApproved . ', ' . $uqbRejected . ')) THEN 1 ELSE 0 END)'), 'has_unresolved_finance_return')
+            ->from('pettycash_transactions', 't')
+            ->leftJoin('t', 'pettycash_workflow_decisions', 'dr', $uqb->expr()->andX(
+                $uqb->expr()->eq('dr.transaction_id', 't.id'),
+                $uqb->expr()->eq('dr.stage', $uqbStage),
+                $uqb->expr()->eq('dr.decision', $uqbReturn),
+            ))
+            ->leftJoin('t', 'pettycash_workflow_decisions', 'da', $uqb->expr()->andX(
+                $uqb->expr()->eq('da.transaction_id', 't.id'),
+                $uqb->expr()->eq('da.stage', $uqbStage),
+                $uqb->expr()->eq('da.revision_id', 't.active_revision_id'),
+            ))
+            ->groupBy('t.sheet_id');
+
+        foreach ($uqb->executeQuery()->fetchAllAssociative() as $row) {
+            $sheetDbId = (int) $row['sheet_id'];
+            $unresolved = ((int) ($row['has_unresolved_finance_return'] ?? 0)) > 0;
+            if (isset($current[$sheetDbId])) {
+                $current[$sheetDbId]['hasUnresolvedFinanceReturn'] = $unresolved;
+            } elseif (isset($historical[$sheetDbId])) {
+                $historical[$sheetDbId]['hasUnresolvedFinanceReturn'] = $unresolved;
+            }
+        }
+
+        return $current + $historical;
+    }
+
+    /**
+     * All Finance-relevant transactions of one sheet: transactions at the Finance stage on the
+     * active revision (currently finance-eligible, or decided/returned at Finance on the active
+     * revision), plus any transaction of the sheet that carries a Finance-stage decision on any
+     * revision (retention across correction cycles). No cost-center scoping; the Finance role gate
+     * is enforced by the caller.
+     *
+     * @param int $sheetDbId
+     * @return list<ExpenseTransaction>
+     */
+    public function financeSheetTransactions(int $sheetDbId): array
+    {
+        $financeStage = WorkflowStage::Finance->value;
+        $qb = $this->connection->getQueryBuilder();
+        $qb->select('t.*')
+            ->groupBy('t.id')
+            ->from('pettycash_transactions', 't')
+            ->where($qb->expr()->eq('t.sheet_id', $qb->createNamedParameter($sheetDbId)))
+            // A transaction qualifies when it is at the Finance stage right now, or when it has
+            // ever carried a Finance-stage decision (on any revision) so a decided, rejected, or
+            // returned transaction stays readable from its retained sheet.
+            ->leftJoin('t', 'pettycash_workflow_decisions', 'd', $qb->expr()->andX(
+                $qb->expr()->eq('d.transaction_id', 't.id'),
+                $qb->expr()->eq('d.stage', $qb->createNamedParameter($financeStage))
+            ))
+            ->andWhere($qb->expr()->orX(
+                $qb->expr()->eq('t.current_stage', $qb->createNamedParameter($financeStage)),
+                $qb->expr()->isNotNull('d.id')
+            ))
+            ->orderBy('t.created_at', 'ASC')
+            ->addOrderBy('t.id', 'ASC');
+        $rows = $qb->executeQuery()->fetchAllAssociative();
+        return array_map([$this, 'mapRow'], $rows);
+    }
+
+    /**
      * A stored datetime column as a `DateTimeImmutable`, exactly as `mapRow()` reads them.
      */
     private function toDateTime(mixed $value): ?DateTimeImmutable

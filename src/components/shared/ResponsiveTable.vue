@@ -72,6 +72,12 @@ const props = defineProps<{
 	/** Prefix for the per-field hooks, so two tables on one page do not collide. */
 	testIdPrefix?: string
 	/**
+	 * Opt-in desktop table appearance that matches the approved Purchaser Sheets visual
+	 * language: bordered cohesive surface, gray header, row separators, and the Sheets
+	 * cell spacing / hover treatment. Disabled by default so existing callers are unaffected.
+	 */
+	surface?: boolean
+	/**
 	 * Hook for one row. On the `<tr>` it is this value verbatim; on the card `<li>` it is
 	 * `` `${rowTestId}-card` ``.
 	 *
@@ -171,7 +177,7 @@ function sortGlyph(column: { key: string }): string {
 </script>
 
 <template>
-	<div class="responsive-table" :data-test="testId">
+	<div class="responsive-table" :data-test="testId" :class="{ 'responsive-table--surface': surface }">
 		<div class="responsive-table__desktop">
 			<table :aria-busy="loading || undefined" :aria-label="caption">
 				<caption class="responsive-table__caption">{{ caption }}</caption>
@@ -401,5 +407,47 @@ function sortGlyph(column: { key: string }): string {
 .responsive-table__label {
 	font-size: var(--font-size-floor);
 	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+}
+
+/*
+ * Opt-in desktop table appearance matching the approved Purchaser Sheets visual language.
+ * The root div is the cohesive table surface; the thead/td/tr rules are the table internals.
+ * Enabled only via the `surface` prop on the three management sheet queues.
+ */
+.responsive-table--surface {
+	overflow: hidden;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large);
+	background-color: var(--color-main-background);
+	box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 2px 6px rgb(0 0 0 / 5%);
+}
+
+.responsive-table--surface .responsive-table__desktop table {
+	inline-size: 100%;
+	border-collapse: collapse;
+	font-size: var(--font-size-floor);
+	table-layout: fixed;
+}
+
+.responsive-table--surface .responsive-table__desktop thead {
+	background-color: var(--color-background-dark);
+}
+
+.responsive-table--surface .responsive-table__desktop th {
+	padding: 0.7rem 0.625rem;
+	text-align: start;
+	font-weight: 600;
+	color: var(--color-main-text);
+}
+
+.responsive-table--surface .responsive-table__desktop td {
+	padding: 0.5rem 0.625rem;
+	text-align: start;
+	vertical-align: middle;
+	border-block-start: 1px solid var(--color-border);
+}
+
+.responsive-table--surface .responsive-table__desktop tbody tr:hover {
+	background-color: var(--color-background-hover);
 }
 </style>

@@ -257,10 +257,24 @@ paths:
     get:
       tags: [Accounts]
       summary: List accounts permitted for the caller
+      description: >
+        Returns the caller's petty-cash accounts. By default only active accounts are returned
+        (001 FR-020 sheet-creation account choice unaffected). Set `includeInactive=true` to also
+        include deactivated accounts with `active: false` and their authoritative current balance
+        (001 FR-014, Feature 010 FR-010-013). Existing account ownership restrictions remain
+        enforced; an account the caller does not own is answered like a nonexistent one.
       parameters:
         - name: userId
           in: query
           schema: { type: string }
+        - name: includeInactive
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: >-
+            Include deactivated accounts in the response. Default false preserves existing
+            active-only behavior. Feature 010 may request inactive accounts; sheet-creation
+            consumers remain unaffected.
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -349,14 +363,64 @@ paths:
   /accounts/{accountId}/movements:
     get:
       tags: [Accounts]
-      summary: List permitted account movements
+      summary: List permitted account movements with optional filtering
+      description: >
+        Returns the caller's movements for one account, newest first, paginated. Optional query
+        parameters `from`, `to`, `type`, and `search` are applied server-side before pagination
+        (001 FR-015, Feature 010 FR-010-036 … FR-010-046). Ordering is deterministic:
+        `occurredAt DESC, id DESC` (Feature 010 FR-010-019). `total` is the complete filtered
+        count, not the page length. Filtering and counting use equivalent filter predicates, so
+        no whole-history load is required to filter or count. Account ownership is enforced
+        server-side before any data is disclosed (001 FR-003, FR-009). The `Movement` schema
+        carries a nullable `sheet` projection (ref + title) for expense consumptions; the title,
+        identifier, and destination of any Cost Sheet the caller is not authorized to view are
+        never disclosed (001 FR-003, FR-009; Feature 010 FR-010-034).
       parameters:
         - $ref: '#/components/parameters/AccountId'
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: >-
+            From date, optional, inclusive by whole calendar day of the movement's operation
+            date. Day boundaries follow the existing purchaser sheet-list date filtering
+            convention (Feature 010 FR-010-040).
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: >-
+            To date, optional, inclusive by whole calendar day of the movement's operation date
+            (Feature 010 FR-010-040).
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, charge, consumption]
+            default: all
+          description: >-
+            Movement type filter: all operations, account recharge (CHARGE), or expense
+            consumption (CONSUMPTION) (Feature 010 FR-010-036).
+        - name: search
+          in: query
+          required: false
+          schema: { type: string }
+          description: >-
+            Case-insensitive literal match on the resolved Cost Sheet title (expense) or the
+            movement description (recharge), ignoring leading and trailing whitespace. Empty
+            search imposes no restriction (Feature 010 FR-010-041).
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
           $ref: '#/components/responses/MovementPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/FilterRejected'
 
   /sheets:
     get:
@@ -803,6 +867,71 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SeniorManagerSheetReview' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /queues/finance/sheets:
+    get:
+      tags: [Workflow]
+      summary: List Cost Sheets the acting Finance manager may read, including decided and returned ones
+      description: >
+        Additive Finance-scoped sheet list that retains Cost Sheets after Finance decisions and
+        after return for correction (bug `finance-queue-status-and-sheet-retention`, Defect B).
+        Authorization is the acting user's active `FINANCE` role; the finance stage is a shared
+        queue with no cost-center scoping. A sheet is listed when at least one current-revision
+        transaction has legitimately reached Finance review — currently finance-eligible
+        (senior-approved or senior-rejected at the Finance stage), decided at Finance, or returned
+        from Finance. Each row carries the sheet's identity, the authoritative three-status Finance
+        review status (`AWAITING_DECISION`, `AWAITING_CORRECTION`, `REVIEW_COMPLETED`),
+        finance-scoped progress counts, and latest activity. `reviewStatus` is backend-computed on
+        current-revision semantics and is never derived client-side; a Finance decision on a
+        superseded revision does not satisfy the current revision's requirement. The list is
+        transaction-derived but never reconstructed from the currently-actionable Finance set alone:
+        a sheet whose final Finance decision already advanced its transactions out of the Finance
+        stage stays listed. Read-only and never exposes a decision capability or an unrestricted
+        historical read. `total` counts the sheets in scope, not the page, and no retained sheet is
+        silently truncated by pagination.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          $ref: '#/components/responses/FinanceSheetQueue'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # bug `finance-queue-status-and-sheet-retention` (Defect B / the sheet-content regression):
+  # one Finance-visible sheet as the acting Finance manager may read it, including its
+  # decided and returned transactions. Authorization is the acting user's active `FINANCE`
+  # role; the finance stage is a shared queue with no cost-center scoping. An unknown sheet
+  # and a sheet the caller may not read both answer `404`, so the endpoint cannot confirm a
+  # sheet exists outside the caller's scope. Read-only: never exposes a decision capability
+  # or an unrestricted historical read.
+  /queues/finance/sheets/{sheetId}:
+    get:
+      tags: [Workflow]
+      summary: Return one Finance-visible Cost Sheet and its authorized transactions
+      description: >
+        Additive Finance-scoped sheet detail that retains a sheet's authorized transaction
+        content after Finance decisions and after return for correction
+        (bug `finance-queue-status-and-sheet-retention`). Authorization is the acting user's
+        active `FINANCE` role; the finance stage is a shared queue with no cost-center
+        scoping. The transaction list carries every transaction of the sheet that has
+        legitimately reached Finance review — currently finance-eligible (senior-approved or
+        senior-rejected at the Finance stage), decided at Finance, or returned from Finance —
+        with current-revision actionability (`allowedActions`) and decision history derived
+        server-side. A Finance decision on a superseded revision never satisfies the current
+        revision's requirement. `sheet.stageApprovedTotals` is the whole-Cost-Sheet approved
+        totals per workflow stage, aggregate disclosure only. `total`-style pagination does
+        not apply: this is a single-sheet read. Read-only.
+      parameters:
+        - $ref: '#/components/parameters/SheetId'
+      responses:
+        '200':
+          description: Finance-scoped sheet review projection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinanceSheetReview' }
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1457,15 +1586,25 @@ components:
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/TransactionSummary' } }
     SeniorSheetQueue:
-      description: Paged senior-scoped Cost Sheet summaries, including completed sheets
-      content:
-        application/json:
-          schema:
-            allOf:
-              - $ref: '#/components/schemas/PageMeta'
-              - type: object
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/SeniorSheetQueueItem' } }
+       description: Paged senior-scoped Cost Sheet summaries, including completed sheets
+       content:
+         application/json:
+           schema:
+             allOf:
+               - $ref: '#/components/schemas/PageMeta'
+               - type: object
+                 properties:
+                   items: { type: array, items: { $ref: '#/components/schemas/SeniorSheetQueueItem' } }
+    FinanceSheetQueue:
+       description: Paged Finance-scoped Cost Sheet summaries, including decided and returned sheets
+       content:
+         application/json:
+           schema:
+             allOf:
+               - $ref: '#/components/schemas/PageMeta'
+               - type: object
+                 properties:
+                   items: { type: array, items: { $ref: '#/components/schemas/FinanceSheetQueueItem' } }
     AuditPage:
       description: Paged audit events
       content:
@@ -1748,6 +1887,18 @@ components:
         description: { type: string }
         sourceRevisionId: { type: string, format: uuid, nullable: true }
         occurredAt: { type: string, format: date-time }
+        sheet:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/FinanceSheetRef'
+          description: >-
+            The originating Cost Sheet reference and title for an expense consumption; null for
+            a recharge and for unresolvable or unauthorized chains (001 FR-003, FR-009; Feature
+            010 FR-010-026 … FR-010-034). Both unresolved and unauthorized chains resolve to
+            `null`; the distinction between them is not exposed to the purchaser. Authorization
+            denial is an authorization outcome, not automatically a data-integrity fault; only
+            genuine unresolved-chain data faults are reported as data faults. Reuses FinanceSheetRef
+            (id, reference, title).
     AccountMutationResult:
       type: object
       required: [account, movement]
@@ -2196,6 +2347,35 @@ components:
           properties:
             allowedActions: { $ref: '#/components/schemas/CapabilitySet' }
             decisions: { type: array, items: { $ref: '#/components/schemas/Decision' } }
+            # Owner-approved additive projection (2026-11-27, Option B — server-computed; 001 FR-094;
+            # implementation 001 T442–T444). Additive: not added to any required list, no existing
+            # property changes, and `decisions[]`/audit/revision fields are unchanged. Reuses the
+            # authorized `Decision` representation verbatim — no second decision vocabulary and no
+            # reviewer-identity disclosure beyond what `decisions[]` already grants the same
+            # authorized callers.
+            effectiveDecisions:
+              type: array
+              items: { $ref: '#/components/schemas/Decision' }
+              description: >-
+                Server-computed effective-decision projection for the purchaser decision summary
+                (001 FR-094). At most one decision per review stage and at most three entries,
+                deterministically ordered COST_CENTER then SENIOR then FINANCE; every entry is an
+                effective APPROVE or REJECT decision recorded on the transaction's **active
+                revision**. Superseded-revision decisions are excluded by that active-revision
+                scoping; RETURN decisions are excluded; and a revision whose review concluded in a
+                RETURN presents no decision from that revision as currently effective — the RETURN
+                itself is never emitted and an approval that preceded it on the same revision is not
+                resurrected (that approval still counts towards the sheet's `stageApprovedTotals`,
+                which follow the deliberately different stage-figures semantics; the two aggregates
+                coexist by design). Stages without an effective decision are simply absent, and an
+                empty array is a real answer, not an absence of computation: a draft, an
+                awaiting-review transaction, and a returned transaction all present `[]`.
+                Presence semantics: the delivering backend emits the field on every transaction
+                detail read, including the embedded `DecisionResult.transaction`; a client written
+                against a pre-delivery build MUST treat a missing field as "not yet delivered" and
+                MUST NOT synthesize or client-derive the projection from `decisions[]` or `status`.
+                Additive compatibility: no existing field, schema requirement, or history payload
+                changes, and clients unaware of the field are unaffected.
             evidence: { type: array, items: { $ref: '#/components/schemas/Evidence' } }
     ManagerSheetSummary:
       type: object
@@ -2417,6 +2597,118 @@ components:
                 sheet: its created/first-submitted/completed instants and the transaction or
                 decision instants of this manager's scoped projection. `null` only when the
                 backend holds none of those; it is never fabricated from client input.
+    # bug `finance-queue-status-and-sheet-retention`: one row of the additive
+    # `GET /queues/finance/sheets` list. Reuses `FinanceSheetSummary` so a list row and the
+    # per-sheet read cannot disagree, and adds the members only a list row carries.
+    FinanceSheetQueueItem:
+      allOf:
+        - $ref: '#/components/schemas/FinanceSheetSummary'
+        - type: object
+          required: [progress, latestActivityAt]
+          properties:
+            progress: { $ref: '#/components/schemas/FinanceSheetProgress' }
+            latestActivityAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: >
+                The newest authoritative timestamp the acting Finance manager may read for this
+                sheet: its created/first-submitted/completed instants and the transaction or
+                decision instants of this manager's Finance-scoped projection. `null` only when
+                the backend holds none of those; it is never fabricated from client input.
+    # The acting Finance manager's sheet header for `GET /queues/finance/sheets`. Reuses the
+    # owning Cost Sheet's identity and submission money; adds the authoritative three-status
+    # Finance review status and current-revision finance-pending count.
+    FinanceSheetSummary:
+      type: object
+      required: [id, title, ownerId, ownerDisplayName, currency, status, submittedAt, version, financeStatus, financePendingCount]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        ownerId: { type: string }
+        ownerDisplayName: { type: string }
+        currency: { type: string }
+        status: { $ref: '#/components/schemas/SheetStatus' }
+        submittedTotalMinor:
+          type: integer
+          format: int64
+          nullable: true
+        submittedTotal:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        submittedAt:
+          type: string
+          format: date-time
+          nullable: true
+        version: { type: integer }
+        # Authoritative three-status Finance review status, backend-computed on current-revision
+        # semantics (bug `finance-queue-status-and-sheet-retention`). `AWAITING_DECISION` when at
+        # least one current active transaction legitimately requires a Finance decision;
+        # `AWAITING_CORRECTION` when no current Finance-pending transaction remains but at least one
+        # relevant transaction is returned for correction in a non-final cycle; `REVIEW_COMPLETED`
+        # only when all relevant Finance-visible lifecycles are terminal. Never the domain
+        # `SheetStatus` and never derived client-side.
+        financeStatus:
+          type: string
+          enum: [AWAITING_DECISION, AWAITING_CORRECTION, REVIEW_COMPLETED]
+        # Current-revision transactions awaiting a Finance decision (senior-approved or
+        # senior-rejected at the Finance stage).
+        financePendingCount:
+          type: integer
+          minimum: 0
+        # Current-revision transactions returned from Finance for correction and not yet
+        # re-decided.
+        financeReturnedCount:
+          type: integer
+          minimum: 0
+    FinanceSheetProgress:
+      type: object
+      required: [awaitingFinance, decidedByFinance, returnedForCorrection, total]
+      properties:
+        awaitingFinance:
+          type: integer
+          minimum: 0
+          description: Current-revision transactions awaiting a Finance decision.
+        decidedByFinance:
+          type: integer
+          minimum: 0
+          description: Current-revision transactions decided at Finance (approved, rejected, or returned).
+        returnedForCorrection:
+          type: integer
+          minimum: 0
+          description: Current-revision transactions returned from Finance for correction.
+        total:
+          type: integer
+          minimum: 0
+          description: Sum of the three Finance-scoped counts; not the sheet's transaction count.
+    FinanceSheetReview:
+      type: object
+      required: [sheet, progress, transactions]
+      properties:
+        # One Finance-visible Cost Sheet as the acting Finance manager may read it. Carries the
+        # whole-sheet `stageApprovedTotals` aggregate (required on this per-sheet read, optional
+        # on the queue list rows) — aggregate monetary disclosure only, widening no transaction,
+        # evidence, or individual-decision visibility.
+        sheet:
+          allOf:
+            - $ref: '#/components/schemas/FinanceSheetSummary'
+            - type: object
+              required: [stageApprovedTotals]
+              properties:
+                stageApprovedTotals: { $ref: '#/components/schemas/StageApprovedTotals' }
+        progress: { $ref: '#/components/schemas/FinanceSheetProgress' }
+        transactions:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionSummary' }
+          description: >
+            Every transaction of the sheet that has legitimately reached Finance review —
+            currently finance-eligible (senior-approved or senior-rejected at the Finance stage),
+            decided at Finance, or returned from Finance — each carrying its current-revision
+            status and latest decision. A Finance decision on a superseded revision never
+            satisfies the current revision's requirement. `allowedActions`, `decisions`, and
+            `evidence` are not emitted here; they are read through the per-transaction detail
+            surface keyed by `id`.
     Revision:
       type: object
       required: [id, number, expenseDate, amount, createdBy, createdAt]

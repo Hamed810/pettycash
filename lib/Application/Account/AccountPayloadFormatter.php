@@ -7,8 +7,10 @@ namespace OCA\PettyCash\Application\Account;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
+use OCA\PettyCash\Application\DataIntegrity\UnreadableRecordData;
 use OCA\PettyCash\Domain\Account\AccountMovement;
 use OCA\PettyCash\Domain\Account\PettyCashAccount;
+use OCA\PettyCash\Domain\Shared\Enum\MovementType;
 
 /**
  * The account shapes `contracts/ocs-api.yaml` declares, in one place.
@@ -74,15 +76,54 @@ final readonly class AccountPayloadFormatter
      * movement read on its own cannot say how many fraction digits its own figure is in.
      *
      * `occurredAt` is not nullable in the contract. A movement the aggregate has just built has no
-     * timestamp until the repository writes one, so the aggregate's own value is preferred and
-     * `now` is the fallback.
+     * timestamp until the repository writes one, so the aggregate's own value is preferred.
      *
+     * When `$statementRead` is true (statement read path), a missing stored timestamp is a data
+     * fault: `UnreadableRecordData` is thrown and the controller maps it to the 422 data-fault
+     * envelope. Mutation responses retain the `now` fallback, since a freshly written movement's
+     * timestamp is set by the aggregate at construction time.
+     *
+     * `$sheetContexts` maps a consumption's `sourceRevisionId` to its authorized `sheetId`,
+     * `sheetReference`, and `sheetTitle`. Unresolved or unauthorized chains resolve to `null`;
+     * the distinction is not exposed in the payload. Recharges always carry `sheet: null`.
+     *
+     * @param array<string, array{sheetId: string, sheetReference: string, sheetTitle: string}>|null $sheetContexts
      * @return array<string, mixed>
      */
-    public function movement(AccountMovement $movement, PettyCashAccount $account): array
-    {
+    public function movement(
+        AccountMovement $movement,
+        PettyCashAccount $account,
+        bool $statementRead = true,
+        ?array $sheetContexts = null
+    ): array {
         $currency = (string) $account->currencyCode();
         $minorUnit = $account->currency->minorUnit;
+
+        $occurredAt = $movement->occurredAt;
+        if ($occurredAt === null) {
+            if ($statementRead) {
+                throw new UnreadableRecordData(sprintf(
+                    'Movement %s has no persisted occurredAt timestamp',
+                    $movement->id
+                ));
+            }
+            $occurredAt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        }
+
+        $sheet = null;
+        if (
+            $movement->type === MovementType::Consumption
+            && $movement->sourceRevisionId !== null
+            && $sheetContexts !== null
+            && isset($sheetContexts[$movement->sourceRevisionId])
+        ) {
+            $ctx = $sheetContexts[$movement->sourceRevisionId];
+            $sheet = [
+                'id' => $ctx['sheetId'],
+                'reference' => $ctx['sheetReference'],
+                'title' => $ctx['sheetTitle'],
+            ];
+        }
 
         return [
             'id' => $movement->id,
@@ -99,8 +140,8 @@ final readonly class AccountPayloadFormatter
             ],
             'description' => $movement->description,
             'sourceRevisionId' => $movement->sourceRevisionId,
-            'occurredAt' => ($movement->occurredAt ?? new DateTimeImmutable('now', new DateTimeZone('UTC')))
-                ->format(DateTimeInterface::ATOM),
+            'occurredAt' => $occurredAt->format(DateTimeInterface::ATOM),
+            'sheet' => $sheet,
         ];
     }
 
@@ -113,7 +154,7 @@ final readonly class AccountPayloadFormatter
     {
         return [
             'account' => $this->account($account),
-            'movement' => $this->movement($movement, $account),
+            'movement' => $this->movement($movement, $account, false),
         ];
     }
 }

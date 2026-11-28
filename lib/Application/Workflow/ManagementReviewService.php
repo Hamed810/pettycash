@@ -905,6 +905,45 @@ final readonly class ManagementReviewService
     }
 
     /**
+     * The Finance decision recorded against this transaction's **current** revision.
+     *
+     * The same revision-scoped rule as {@see currentSeniorDecision()}, for the Finance stage.
+     */
+    private function currentFinanceDecision(ExpenseTransaction $transaction): ?WorkflowDecision
+    {
+        if ($transaction->dbId === null) {
+            return null;
+        }
+
+        $currentRevisionId = $transaction->revision()->id();
+        $current = null;
+
+        foreach ($this->decisionRepository->findByTransactionId($transaction->dbId) as $decision) {
+            if ($decision->stage !== WorkflowStage::Finance) {
+                continue;
+            }
+            if ($decision->revisionId !== $currentRevisionId) {
+                continue;
+            }
+            $current = $decision;
+        }
+
+        return $current;
+    }
+
+    /**
+     * The later of two instants, or `null` when both are `null`.
+     */
+    private function maxInstant(?\DateTimeInterface $current, ?\DateTimeInterface $candidate): ?\DateTimeInterface
+    {
+        if ($candidate !== null && ($current === null || $candidate > $current)) {
+            return $candidate;
+        }
+
+        return $current;
+    }
+
+    /**
      * The active cost centres this user manages for one review role, by surrogate key and by code.
      *
      * Assignments are read through the same repository/date rule as `getCostCenterQueue()`, but the
@@ -1125,6 +1164,236 @@ final readonly class ManagementReviewService
         $total = count($allTransactions);
 
         return ['items' => $transactions, 'total' => $total];
+    }
+
+    /**
+     * The Finance-scoped Cost Sheet list that retains decided and returned sheets
+     * (bug `finance-queue-status-and-sheet-retention`, Defect B).
+     *
+     * Lists every sheet that has legitimately reached Finance review. Retention is driven by
+     * historical Finance participation — a sheet stays discoverable once any of its transactions
+     * has reached Finance, even after its active revision changes (a new revision created
+     * following a Finance return). Status and actionability are driven by the active revision's
+     * current-revision state. Finance is a shared queue with no cost-center scoping, so the
+     * actor's `FINANCE` role is the only gate. Each row carries the backend-computed three-status
+     * Finance review status (`AWAITING_DECISION`, `AWAITING_CORRECTION`, `REVIEW_COMPLETED`),
+     * finance-scoped progress counts, and latest activity.
+     *
+     * @param int $page
+     * @param int $pageSize
+     * @return array{
+     *   items: list<array{
+     *     sheet: \OCA\PettyCash\Domain\Expense\ExpenseSheet,
+     *     progress: array{awaitingFinance: int, decidedByFinance: int, returnedForCorrection: int, total: int},
+     *     financeStatus: 'AWAITING_DECISION'|'AWAITING_CORRECTION'|'REVIEW_COMPLETED',
+     *     latestActivityAt: ?string
+     *   }>,
+     *   total: int
+     * }
+     */
+    public function getFinanceSheets(int $page = 1, int $pageSize = 25): array
+    {
+        $actorUid = $this->currentUser->uid();
+        $roles = $this->getUserRoles($actorUid);
+
+        // Finance is a shared queue: the actor's FINANCE role is the only gate; there is no
+        // cost-center scoping at the Finance stage.
+        if (!in_array(Role::Finance, $roles, true)) {
+            return ['items' => [], 'total' => 0];
+        }
+
+        // One compact scalar row per qualifying sheet, aggregated entirely in the database.
+        $rows = $this->transactionRepository->financeSheetListRows();
+
+        $aggregates = [];
+        foreach ($rows as $sheetDbId => $row) {
+            $awaitingFinance = (int) ($row['awaitingFinance'] ?? 0);
+            $decidedByFinance = (int) ($row['decidedByFinance'] ?? 0);
+            $returnedForCorrection = (int) ($row['returnedForCorrection'] ?? 0);
+            $hasHistoricalFinanceDecision = (bool) ($row['hasHistoricalFinanceDecision'] ?? false);
+            $hasHistoricalFinanceReturn = (bool) ($row['hasHistoricalFinanceReturn'] ?? false);
+
+            // Retention is driven by historical Finance participation: a sheet that has ever
+            // reached Finance stays discoverable even when its active revision is no longer
+            // finance-eligible or decided at Finance (a new revision created after a return).
+            if ($awaitingFinance === 0 && !$hasHistoricalFinanceDecision) {
+                continue;
+            }
+
+            // Status precedence: AWAITING_DECISION > AWAITING_CORRECTION > REVIEW_COMPLETED.
+            // A sheet with any current Finance-pending transaction is awaiting a decision even when
+            // it also holds finally decided or returned transactions. A historical Finance return
+            // whose correction cycle is still open (active revision not finance-eligible and not
+            // itself decided at Finance) keeps the sheet awaiting correction — even when a sibling
+            // transaction already carries a final Finance decision, that decision must not hide the
+            // open cycle on another transaction.
+            $hasUnresolvedFinanceReturn = (bool) ($row['hasUnresolvedFinanceReturn'] ?? false);
+
+            if ($awaitingFinance > 0) {
+                $financeStatus = 'AWAITING_DECISION';
+            } elseif ($returnedForCorrection > 0 || $hasUnresolvedFinanceReturn) {
+                $financeStatus = 'AWAITING_CORRECTION';
+            } else {
+                $financeStatus = 'REVIEW_COMPLETED';
+            }
+
+            $aggregates[] = [
+                'sheetDbId' => $sheetDbId,
+                'awaitingFinance' => $awaitingFinance,
+                'decidedByFinance' => $decidedByFinance,
+                'returnedForCorrection' => $returnedForCorrection,
+                'financeStatus' => $financeStatus,
+                'latestActivityAt' => $this->foldLatestActivity($row),
+            ];
+        }
+
+        // Latest activity descending, with the sheet surrogate key as the deterministic
+        // tiebreaker — the same ordering contract as the transaction queues, so page N and
+        // page N+1 are disjoint and a retained sheet on a later page is never silently dropped.
+        usort($aggregates, function (array $a, array $b): int {
+            $comparison = ($b['latestActivityAt'] ?? '') <=> ($a['latestActivityAt'] ?? '');
+            if ($comparison !== 0) {
+                return $comparison;
+            }
+            return $b['sheetDbId'] <=> $a['sheetDbId'];
+        });
+
+        $total = count($aggregates);
+        $offset = max(0, ($page - 1) * $pageSize);
+
+        // Full sheet objects are hydrated only for the requested page — never for every candidate.
+        $items = [];
+        foreach (array_slice($aggregates, $offset, $pageSize) as $aggregate) {
+            $sheet = $this->sheetRepository->findById($aggregate['sheetDbId']);
+            if ($sheet === null) {
+                continue;
+            }
+
+            $items[] = [
+                'sheet' => $sheet,
+                'progress' => [
+                    'awaitingFinance' => $aggregate['awaitingFinance'],
+                    'decidedByFinance' => $aggregate['decidedByFinance'],
+                    'returnedForCorrection' => $aggregate['returnedForCorrection'],
+                    'total' => $aggregate['awaitingFinance'] + $aggregate['decidedByFinance'] + $aggregate['returnedForCorrection'],
+                ],
+                'financeStatus' => $aggregate['financeStatus'],
+                'latestActivityAt' => $aggregate['latestActivityAt'],
+            ];
+        }
+
+        return ['items' => $items, 'total' => $total];
+    }
+
+    /**
+     * One Finance-visible Cost Sheet as the acting Finance manager may read it, including its
+     * authorized Finance-relevant transactions (decided and returned ones retained).
+     *
+     * Finance is a shared queue: the actor's `FINANCE` role is the only gate; there is no
+     * cost-center scoping at the Finance stage. A sheet without any Finance history answers
+     * `null` (the controller maps this to `404`), so Finance cannot discover a sheet through
+     * this read. Current-revision actionability and status are applied by the caller; this read
+     * returns the authorized transaction *content* a retained Finance sheet may show.
+     */
+    public function getFinanceSheet(string $sheetPublicId): ?array
+    {
+        $actorUid = $this->currentUser->uid();
+        $roles = $this->getUserRoles($actorUid);
+
+        // Finance is a shared queue: the actor's FINANCE role is the only gate; there is no
+        // cost-center scoping at the Finance stage.
+        if (!in_array(Role::Finance, $roles, true)) {
+            return null;
+        }
+
+        $sheet = $this->sheetRepository->findByPublicId($sheetPublicId);
+        if ($sheet === null || $sheet->dbId === null) {
+            return null;
+        }
+
+        // Only a sheet that has legitimately reached Finance review is in scope.
+        $financeRows = $this->transactionRepository->financeSheetListRows();
+        if (!isset($financeRows[$sheet->dbId])) {
+            return null;
+        }
+
+        $sheetTransactions = $this->transactionRepository->financeSheetTransactions($sheet->dbId);
+
+        $financeStage = WorkflowStage::Finance;
+        $awaitingStatuses = [
+            TransactionStatus::SeniorApproved,
+            TransactionStatus::SeniorRejected,
+        ];
+        $returnValue = Decision::Return;
+
+        $awaitingFinance = 0;
+        $decidedByFinance = 0;
+        $returnedForCorrection = 0;
+        $activityCreated = null;
+        $activityUpdated = null;
+        $activityDecided = null;
+
+        foreach ($sheetTransactions as $transaction) {
+            $financeDecision = $this->currentFinanceDecision($transaction);
+
+            $currentlyEligible =
+                $transaction->stage === $financeStage
+                && in_array($transaction->status, $awaitingStatuses, true)
+                && $financeDecision === null;
+
+            if ($currentlyEligible) {
+                $awaitingFinance++;
+                $activityCreated = $this->maxInstant($activityCreated, $transaction->createdAt);
+                $activityUpdated = $this->maxInstant($activityUpdated, $transaction->updatedAt);
+            }
+
+            if ($financeDecision !== null) {
+                $decidedByFinance++;
+                $activityCreated = $this->maxInstant($activityCreated, $transaction->createdAt);
+                $activityUpdated = $this->maxInstant($activityUpdated, $transaction->updatedAt);
+                $activityDecided = $this->maxInstant($activityDecided, $financeDecision->decidedAt);
+                if ($financeDecision->decision === $returnValue) {
+                    $returnedForCorrection++;
+                }
+            }
+        }
+
+        if ($awaitingFinance > 0) {
+            $financeStatus = 'AWAITING_DECISION';
+        } elseif ($returnedForCorrection > 0) {
+            $financeStatus = 'AWAITING_CORRECTION';
+        } else {
+            $financeStatus = 'REVIEW_COMPLETED';
+        }
+
+        $progress = [
+            'awaitingFinance' => $awaitingFinance,
+            'decidedByFinance' => $decidedByFinance,
+            'returnedForCorrection' => $returnedForCorrection,
+            'total' => $awaitingFinance + $decidedByFinance + $returnedForCorrection,
+        ];
+
+        $latestActivityAt = null;
+        foreach ([
+            $activityCreated,
+            $activityUpdated,
+            $activityDecided,
+            $sheet->createdAt,
+            $sheet->firstSubmittedAt,
+            $sheet->completedAt,
+        ] as $maybe) {
+            if ($maybe !== null && ($latestActivityAt === null || $maybe > $latestActivityAt)) {
+                $latestActivityAt = $maybe;
+            }
+        }
+
+        return [
+            'sheet' => $sheet,
+            'progress' => $progress,
+            'financeStatus' => $financeStatus,
+            'latestActivityAt' => $latestActivityAt?->format(\DateTimeInterface::ATOM),
+            'transactions' => $sheetTransactions,
+        ];
     }
 
     /**
