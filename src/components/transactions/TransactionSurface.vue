@@ -3,12 +3,10 @@ import { computed, nextTick, onMounted, ref, watch, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '@nextcloud/l10n'
 import { NcButton, NcChip, NcIconSvgWrapper } from '@nextcloud/vue'
-import { mdiClose, mdiDelete, mdiLock, mdiPencil, mdiUndoVariant } from '@mdi/js'
+import { mdiCheck, mdiClose, mdiDelete, mdiLock, mdiPencil, mdiUndoVariant } from '@mdi/js'
 import TransactionFormView from '@/views/transactions/TransactionFormView.vue'
 import EvidenceList from '@/components/evidence/EvidenceList.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
-import PriorDecisionHistory from '@/components/review/PriorDecisionHistory.vue'
-import StatusBadge from '@/components/shared/StatusBadge.vue'
 import { useTransactionStore } from '@/stores/transactions'
 import { useTransactionDeletion } from '@/composables/useTransactionDeletion'
 import { direction } from '@/utils/direction'
@@ -187,43 +185,37 @@ const workingCorrectionLabel = computed(() => {
  */
 const effectiveDecisions = computed<Decision[] | undefined>(() => transaction.value?.effectiveDecisions)
 
-/** One group per review stage, in the projection's own guaranteed order. */
-interface EffectiveStageGroup {
-	key: 'cost-center' | 'senior' | 'finance'
-	stage: 'COST_CENTER' | 'SENIOR' | 'FINANCE'
+/**
+ * One recorded effective decision, ready for the timeline row. Sourced exclusively
+ * from `transaction.effectiveDecisions`; `undefined` means the projection was not
+ * delivered and renders as explicitly unavailable.
+ */
+interface EffectiveTimelineDecision extends Decision {
 	stageLabelKey: string
-	decisions: Decision[]
+	outcomeLabelKey: string
 }
 
 /**
- * The three review stages in the server's deterministic order (COST_CENTER → SENIOR → FINANCE).
- * Each stage shows its single effective decision — with the recorded reviewer, timestamp and
- * explanation — through the managerial history component's compact variant, or the explicit
- * no-decision state when the server supplied none for it.
+ * The purchaser's effective-decision timeline, sourced EXCLUSIVELY from the
+ * server-computed `effectiveDecisions` projection. Stages without a recorded
+ * decision are omitted entirely; RETURN decisions are excluded. Server order
+ * (COST_CENTER → SENIOR → FINANCE) is preserved.
  */
-const effectiveStageGroups = computed<EffectiveStageGroup[]>(() => {
+const effectiveTimelineDecisions = computed<EffectiveTimelineDecision[]>(() => {
 	const decisions = effectiveDecisions.value
 	if (decisions === undefined) return []
-	return [
-		{
-			key: 'cost-center',
-			stage: 'COST_CENTER',
-			stageLabelKey: 'reviews.decisionStage.costCenter',
-			decisions: decisions.filter((decision) => decision.stage === 'COST_CENTER'),
-		},
-		{
-			key: 'senior',
-			stage: 'SENIOR',
-			stageLabelKey: 'reviews.decisionStage.senior',
-			decisions: decisions.filter((decision) => decision.stage === 'SENIOR'),
-		},
-		{
-			key: 'finance',
-			stage: 'FINANCE',
-			stageLabelKey: 'reviews.decisionStage.finance',
-			decisions: decisions.filter((decision) => decision.stage === 'FINANCE'),
-		},
-	]
+	const stageLabelKeys: Record<Decision['stage'], string> = {
+		COST_CENTER: 'reviews.decisionStage.costCenter',
+		SENIOR: 'reviews.decisionStage.senior',
+		FINANCE: 'reviews.decisionStage.finance',
+	}
+	return decisions
+		.filter((decision) => decision.decision !== 'RETURN')
+		.map((decision) => ({
+			...decision,
+			stageLabelKey: stageLabelKeys[decision.stage],
+			outcomeLabelKey: decision.decision === 'APPROVE' ? 'reviews.decision.approve' : 'reviews.decision.reject',
+		}))
 })
 
 async function loadData(): Promise<void> {
@@ -495,15 +487,14 @@ function closePreview(): void {
 					</div>
 
 					<section class="transaction-surface__card" data-test="transaction-surface-active-revision">
-						<div class="transaction-surface__status-row">
-							<StatusBadge :status="transaction.status" data-test="transaction-surface-status" />
-							<NcChip no-close data-test="transaction-surface-stage">
-								{{ t('pettycash', stageKey(transaction.stage)) }}
-							</NcChip>
-							<span class="transaction-surface__version" data-test="transaction-surface-version">
-								{{ t('pettycash', 'transactions.version') }} {{ transaction.version }}
-							</span>
-						</div>
+					<div class="transaction-surface__status-row">
+						<NcChip no-close data-test="transaction-surface-stage">
+							{{ t('pettycash', stageKey(transaction.stage)) }}
+						</NcChip>
+						<span class="transaction-surface__version" data-test="transaction-surface-version">
+							{{ t('pettycash', 'transactions.version') }} {{ transaction.version }}
+						</span>
+					</div>
 						<dl class="transaction-surface__fields">
 							<div>
 								<dt>{{ t('pettycash', 'transactions.expenseDate') }}</dt>
@@ -552,15 +543,15 @@ function closePreview(): void {
 					<section class="transaction-surface__card" data-test="transaction-surface-decisions">
 						<h3 class="transaction-surface__section-title">{{ t('pettycash', 'transactions.decisions') }}</h3>
 						<!--
-							FR-005-074: the purchaser's per-stage effective-decision summary, sourced
+							FR-005-074: the purchaser's effective-decision timeline, sourced
 							EXCLUSIVELY from the server-computed `effectiveDecisions` projection — never
 							derived from `decisions[]`, the status, or any frontend effectiveness rule.
 							A missing projection (pre-delivery server) renders as explicitly unavailable;
-							an empty one renders the approved empty-summary behavior: the three review
-							stages in the server's own order, each showing its effective decision or the
-							explicit no-decision state. The presentation reuses the managerial
-							decision-history component's compact variant; its manager-facing consumers
-							render exactly as before.
+							an empty collection renders one neutral section-level empty state; stages
+							without a recorded decision are omitted entirely; RETURN decisions are
+							excluded. The timeline is scoped to the purchaser surface and does not
+							touch the shared `PriorDecisionHistory` component, so managerial history
+							renders exactly as before.
 						-->
 						<p
 							v-if="effectiveDecisions === undefined"
@@ -569,21 +560,76 @@ function closePreview(): void {
 						>
 							{{ t('pettycash', 'reviews.sheetQueue.unavailableField') }}
 						</p>
-						<div v-else class="transaction-surface__decision-groups">
-							<div
-								v-for="group in effectiveStageGroups"
-								:key="group.stage"
-								class="transaction-surface__decision-group"
-								:data-test="`transaction-surface-effective-${group.key}`"
-							>
-								<PriorDecisionHistory
-									variant="compact"
-									:decisions="group.decisions"
-									:heading="t('pettycash', group.stageLabelKey)"
-									:empty-text="t('pettycash', 'reviews.decisionStage.noDecision')"
-								/>
-							</div>
+						<div
+							v-else-if="effectiveTimelineDecisions.length === 0"
+							class="transaction-surface__decision-empty"
+							data-test="transaction-surface-decisions-empty"
+						>
+							{{ t('pettycash', 'transactions.noDecisions') }}
 						</div>
+						<ul
+							v-else
+							class="transaction-surface__decision-timeline"
+							data-test="transaction-surface-decision-timeline"
+						>
+							<li
+								v-for="decision in effectiveTimelineDecisions"
+								:key="decision.id"
+								class="decision-timeline__entry"
+								:data-testid="`decision-entry-${decision.id}`"
+							>
+								<div
+									class="decision-timeline__marker"
+									:class="`decision-timeline__marker--${decision.decision.toLowerCase()}`"
+								>
+									<NcIconSvgWrapper
+										:path="decision.decision === 'APPROVE' ? mdiCheck : mdiClose"
+										:size="16"
+										aria-hidden="true"
+									/>
+								</div>
+								<div class="decision-timeline__content">
+									<h4
+										class="decision-timeline__stage"
+										:data-testid="`decision-stage-${decision.stage.toLowerCase()}`"
+									>
+										{{ t('pettycash', decision.stageLabelKey) }}
+									</h4>
+									<div
+										class="decision-timeline__outcome"
+										:class="`decision-timeline__outcome--${decision.decision.toLowerCase()}`"
+										:aria-label="t('pettycash', decision.outcomeLabelKey)"
+										data-testid="decision-outcome"
+									>
+										<NcIconSvgWrapper
+											:path="decision.decision === 'APPROVE' ? mdiCheck : mdiClose"
+											:size="14"
+											aria-hidden="true"
+										/>
+										<span>{{ t('pettycash', decision.outcomeLabelKey) }}</span>
+									</div>
+									<div class="decision-timeline__meta">
+										<strong class="decision-timeline__actor">
+											{{ decision.actor.displayName }}
+										</strong>
+										<span class="decision-timeline__role">
+											({{ t('pettycash', `roles.${decision.actor.role.toLowerCase()}`) }})
+										</span>
+										<time class="decision-timeline__time">
+											{{ formatSheetDateTime(decision.decidedAt) }}
+										</time>
+									</div>
+									<div
+										v-if="decision.explanation"
+										class="decision-timeline__explanation"
+										:class="`decision-timeline__explanation--${decision.decision.toLowerCase()}`"
+										:data-testid="`decision-explanation-${decision.id}`"
+									>
+										{{ decision.explanation }}
+									</div>
+								</div>
+							</li>
+						</ul>
 					</section>
 
 					<section class="transaction-surface__card" data-test="transaction-surface-evidence">
@@ -761,10 +807,182 @@ function closePreview(): void {
 	background-color: var(--color-background-dark);
 }
 
-.transaction-surface__decision-groups {
+.transaction-surface__decision-timeline {
 	display: flex;
 	flex-direction: column;
+	gap: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.decision-timeline__entry {
+	display: flex;
+	align-items: flex-start;
 	gap: 0.75rem;
+	padding-block: 0.75rem;
+	border-block-end: 1px solid var(--color-border);
+}
+
+.decision-timeline__entry:last-child {
+	border-block-end: none;
+	padding-block-end: 0;
+}
+
+.decision-timeline__marker {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: 2rem;
+	block-size: 2rem;
+	border-radius: 50%;
+	flex-shrink: 0;
+	border: 1px solid;
+}
+
+.decision-timeline__marker--approve {
+	background-color: color-mix(in srgb, var(--color-success) 12%, transparent);
+	border-color: color-mix(in srgb, var(--color-success) 24%, transparent);
+	color: var(--color-success-text, var(--color-success));
+}
+
+.decision-timeline__marker--reject {
+	background-color: color-mix(in srgb, var(--color-error) 12%, transparent);
+	border-color: color-mix(in srgb, var(--color-error) 24%, transparent);
+	color: var(--color-error-text, var(--color-error));
+}
+
+.decision-timeline__content {
+	min-inline-size: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.decision-timeline__stage {
+	margin: 0;
+	font-size: var(--font-size-emphasis);
+	font-weight: 700;
+	color: var(--color-main-text);
+	overflow-wrap: anywhere;
+}
+
+.decision-timeline__outcome {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	font-size: var(--font-size-floor);
+	font-weight: 600;
+	padding: 0.15rem 0.6rem;
+	border-radius: var(--border-radius);
+	border: 1px solid;
+	overflow-wrap: anywhere;
+}
+
+.decision-timeline__outcome--approve {
+	background-color: color-mix(in srgb, var(--color-success) 12%, transparent);
+	border-color: color-mix(in srgb, var(--color-success) 24%, transparent);
+	color: var(--color-success-text, var(--color-success));
+}
+
+.decision-timeline__outcome--reject {
+	background-color: color-mix(in srgb, var(--color-error) 12%, transparent);
+	border-color: color-mix(in srgb, var(--color-error) 24%, transparent);
+	color: var(--color-error-text, var(--color-error));
+}
+
+.decision-timeline__meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.35rem;
+	font-size: var(--font-size-floor);
+	color: var(--color-text-maxcontrast);
+}
+
+.decision-timeline__actor {
+	font-weight: 600;
+	color: var(--color-main-text);
+	overflow-wrap: anywhere;
+}
+
+.decision-timeline__role {
+	margin-inline-start: 0.25rem;
+	font-weight: 400;
+}
+
+.decision-timeline__time {
+	margin-inline-start: auto;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.decision-timeline__explanation {
+	margin-block-start: 0.5rem;
+	padding: 0.5rem 0.75rem;
+	border-radius: var(--border-radius);
+	border-inline-start: 3px solid;
+	font-size: var(--font-size-floor);
+	color: var(--color-text-maxcontrast);
+	overflow-wrap: anywhere;
+}
+
+.decision-timeline__explanation--reject {
+	background-color: color-mix(in srgb, var(--color-error) 8%, transparent);
+	border-inline-start-color: color-mix(in srgb, var(--color-error) 40%, transparent);
+}
+
+.decision-timeline__explanation--approve {
+	background-color: color-mix(in srgb, var(--color-success) 8%, transparent);
+	border-inline-start-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+}
+
+.decision-timeline__empty {
+	padding: 1rem;
+	color: var(--color-text-maxcontrast);
+	font-size: var(--font-size-floor);
+	text-align: center;
+	background-color: var(--color-background-hover);
+	border-radius: var(--border-radius);
+}
+
+@media (width <= 640px) {
+	.transaction-surface__decision-timeline {
+		gap: 0;
+	}
+
+	.decision-timeline__entry {
+		gap: 0.6rem;
+		padding-block: 0.6rem;
+	}
+
+	.decision-timeline__marker {
+		inline-size: 1.75rem;
+		block-size: 1.75rem;
+	}
+
+	.decision-timeline__stage {
+		font-size: var(--font-size-floor);
+	}
+
+	.decision-timeline__outcome {
+		font-size: var(--font-size-floor);
+		padding: 0.1rem 0.5rem;
+	}
+
+	.decision-timeline__meta {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.15rem;
+	}
+
+	.decision-timeline__role {
+		margin-inline-start: 0;
+	}
+
+	.decision-timeline__time {
+		margin-inline-start: 0;
+	}
 }
 
 @media (width <= 640px) {

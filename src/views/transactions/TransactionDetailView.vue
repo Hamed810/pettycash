@@ -4,7 +4,7 @@ import { onMounted, computed, watch, ref, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTransactionStore } from '@/stores/transactions'
 import { useSheetStore } from '@/stores/sheets'
-import type { Evidence, TransactionStatus } from '@/types/api'
+import type { Evidence } from '@/types/api'
 import { NcButton, NcChip, NcIconSvgWrapper, NcBreadcrumbs, NcSelect, NcDialog } from '@nextcloud/vue'
 import { mdiPencil, mdiUndoVariant, mdiPlus, mdiLock } from '@mdi/js'
 import EvidenceUploader from '@/components/evidence/EvidenceUploader.vue'
@@ -23,20 +23,6 @@ const transactionStore = useTransactionStore()
 const sheetStore = useSheetStore()
 
 const transactionId = computed(() => route.params.id as string)
-
-const statusLabels: Record<TransactionStatus, string> = {
-	DRAFT: 'status.draft',
-	AWAITING_COST_CENTER_REVIEW: 'status.awaitingCostCenter',
-	COST_CENTER_APPROVED: 'status.costCenterApproved',
-	COST_CENTER_REJECTED: 'status.costCenterRejected',
-	AWAITING_SENIOR_REVIEW: 'status.awaitingSenior',
-	SENIOR_APPROVED: 'status.seniorApproved',
-	SENIOR_REJECTED: 'status.seniorRejected',
-	AWAITING_FINANCE_REVIEW: 'status.awaitingFinance',
-	AWAITING_PURCHASER_CORRECTION: 'status.awaitingCorrection',
-	COMPLETED_APPROVED: 'status.completedApproved',
-	COMPLETED_REJECTED: 'status.completedRejected'
-}
 
 const status = computed(() => transactionStore.currentTransaction?.status)
 const isDraft = computed(() => status.value === 'DRAFT')
@@ -268,15 +254,9 @@ watch(transactionId, () => { loadData() })
 		</div>
 
 		<div class="header-row">
-			<NcChip no-close
-
-
-				data-test="transaction-status-badge"
-			>
-				{{ t('pettycash', statusLabels[transactionStore.currentTransaction?.status ?? 'DRAFT']) }}
-			</NcChip>
-			<NcChip no-close
+			<NcChip
 				v-if="showReadOnly"
+				no-close
 				variant="secondary"
 
 
@@ -336,14 +316,6 @@ watch(transactionId, () => { loadData() })
 					<div>
 						<NcChip no-close>
 							{{ t('pettycash', stageKey(transactionStore.currentTransaction.stage)) }}
-						</NcChip>
-					</div>
-				</div>
-				<div class="detail-item">
-					<strong>{{ t('pettycash', 'transactions.status') }}</strong>
-					<div>
-						<NcChip no-close>
-							{{ t('pettycash', statusLabels[transactionStore.currentTransaction.status]) }}
 						</NcChip>
 					</div>
 				</div>

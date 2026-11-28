@@ -219,6 +219,18 @@ describe('TransactionSurface (T066–T069)', () => {
 		expect(wrapper.find('[data-test="transaction-surface-readonly"]').exists()).toBe(true)
 	})
 
+	it('renders no redundant outcome/status badge in the header (FR-005-077)', async () => {
+		const { wrapper } = await mountSurface({
+			detail: detail({ status: 'COMPLETED_REJECTED', stage: 'FINANCE', version: 5 })
+		})
+
+		expect(wrapper.find('[data-test="transaction-surface-status"]').exists()).toBe(false)
+		expect(wrapper.find('[data-test="transaction-surface-stage"]').exists()).toBe(true)
+		expect(wrapper.find('[data-test="transaction-surface-version"]').exists()).toBe(true)
+		expect(wrapper.find('[data-test="transaction-surface-stage"]').text()).toContain('reviews.stage.finance')
+		expect(wrapper.find('[data-test="transaction-surface-version"]').text()).toContain('5')
+	})
+
 	it('offers correction for a returned transaction without a draft or an open sheet', async () => {
 		const { wrapper } = await mountSurface({
 			detail: detail({

@@ -2912,6 +2912,30 @@ describe('Purchaser Flow - Vue Component Tests', () => {
 			expect(returned.find('[data-test="read-only-indicator"]').exists()).toBe(false)
 		})
 
+		it('renders no standalone Status field in the full-page detail header (FR-005-078)', async () => {
+			const wrapper = await mountDetail(
+				transactionFixture({ status: 'COMPLETED_REJECTED', stage: 'FINANCE', version: 5 }),
+				[revisionFixture({ id: 'rev-1', number: 5 })]
+			)
+
+			const header = wrapper.find('[data-test="transaction-detail-view"]')
+
+			// No standalone Status field label in the full-page detail header.
+			// The Sheet-originated modal (TransactionSurface.vue) never rendered one.
+			expect(header.text()).not.toContain('transactions.status')
+
+			// Read-only indicator preserved for submitted transactions.
+			expect(header.find('[data-test="read-only-indicator"]').exists()).toBe(true)
+
+			// Stage indicator preserved.
+			const stageChip = header.find('[data-test="nc-chip"]')
+			expect(stageChip.exists()).toBe(true)
+			expect(stageChip.text()).toContain('reviews.stage.finance')
+
+			// Version indicator preserved.
+			expect(header.text()).toMatch(/#\d+/)
+		})
+
 		/**
 		 * T359. **This is the assertion whose absence let the defect ship.**
 		 *
