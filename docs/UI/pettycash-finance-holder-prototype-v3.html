@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدیریت حساب تنخواه‌داران | نمونه تعاملی</title>
+<style>
+:root{
+  --blue:#00679b;--blue-dark:#00557f;--blue-soft:#eaf4f9;
+  --bg:#f8fafb;--surface:#fff;--border:#e1e6ea;--border-strong:#d3dbe0;
+  --text:#222a30;--muted:#66717c;--green:#24734b;--green-bg:#edf5ee;
+  --red:#a23e3e;--red-bg:#fbefef;--amber:#8a5a10;--amber-bg:#fff6e5;
+  --shadow:0 18px 60px rgba(20,39,52,.22);--radius:10px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+button,input,select{font:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #0082c9;outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+bdi,.num{font-variant-numeric:tabular-nums}
+.topbar{height:52px;background:var(--blue);color:#fff;display:flex;align-items:center;gap:18px;padding:0 20px}
+.brandmark{font-weight:800;font-size:22px;letter-spacing:-2px}
+.brandname{font-weight:700}
+.global-search{margin-inline:auto;width:min(40%,520px);padding:8px 14px;border-radius:7px;background:var(--blue-dark);color:#e5f0f5;font-size:13px}
+.top-actions{display:flex;align-items:center;gap:10px}
+.lang-btn{border:1px solid #ffffff70;background:#ffffff15;color:#fff;border-radius:6px;padding:6px 10px}
+.avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#e9f1e8;color:#426746;font-weight:700}
+.shell{display:grid;grid-template-columns:225px minmax(0,1fr);min-height:calc(100vh - 52px)}
+.sidebar{background:#fff;border-inline-start:1px solid var(--border);padding:22px 12px}
+.side-title{font-weight:750;font-size:19px;padding:8px 12px 22px}
+.navitem{display:flex;align-items:center;gap:12px;padding:12px;border-radius:8px;margin-bottom:4px;color:#48535b}
+.navitem .ico{width:22px;text-align:center;font-size:17px}
+.navitem.active{background:#e4f0f6;color:var(--blue);font-weight:700}
+main{min-width:0;width:100%;max-width:1500px;margin:0 auto;padding:26px 30px 44px}
+.breadcrumb{font-size:12px;color:var(--muted);margin-bottom:15px}
+.pagehead{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;margin-bottom:22px}
+h1{font-size:25px;line-height:1.35;margin:0 0 5px;font-weight:750}
+.subtitle{color:var(--muted);font-size:13px}
+.btn{border:1px solid var(--border-strong);background:#fff;color:#244657;border-radius:7px;padding:8px 13px;font-weight:600}
+.btn:hover{background:#f0f7fa}
+.btn-primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn-primary:hover{background:var(--blue-dark)}
+.btn-quiet{border-color:transparent;background:transparent;color:var(--blue)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.panel-head{padding:17px 19px 13px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.panel-title{font-size:16px;font-weight:700}
+.panel-subtitle{color:var(--muted);font-size:12px;margin-top:4px}
+.search-wrap{padding:0 19px 15px}
+.search-box{position:relative;max-width:520px}
+.search-box input{width:100%;height:39px;border:1px solid var(--border-strong);border-radius:7px;background:#fff;padding:8px 38px 8px 12px;color:var(--text)}
+.search-icon{position:absolute;right:12px;top:9px;color:#7b8790;font-size:17px}
+.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:start;font-size:13px}
+th,td{padding:12px 15px;border-bottom:1px solid #edf0f2;text-align:start}
+th{background:#f4f6f8;color:#53616b;font-size:12px;font-weight:700;border-block:1px solid #e6eaed}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#f7fbfd}
+.holder-row{cursor:pointer}
+.holder-row:focus{outline:2px solid var(--blue);outline-offset:-2px}
+.name-cell{display:flex;align-items:center;gap:11px;min-width:230px}
+.person-avatar{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#edf3f6;color:#35647d;font-weight:750}
+.person-name{font-weight:700}
+.person-id{font-size:11px;color:var(--muted);margin-top:3px}
+.status{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.status.active{color:var(--green);background:var(--green-bg)}
+.status.inactive{color:#69737b;background:#f0f2f3}
+.status.mixed{color:var(--amber);background:var(--amber-bg)}
+.balance{font-weight:750;font-size:13px}
+.balance.negative{color:var(--red)}
+.no-rial{color:var(--muted);font-size:12px}
+.pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+.pager{display:flex;align-items:center;gap:8px}
+.pager button{min-width:32px;height:30px;border:1px solid var(--border-strong);border-radius:6px;background:#fff;color:#334}
+.demo-note{margin:12px 2px;color:#71808a;font-size:11px}
+.empty{padding:35px;text-align:center;color:var(--muted)}
+/* modal */
+.overlay{position:fixed;inset:0;background:rgba(18,34,45,.48);z-index:20;display:flex;align-items:center;justify-content:center;padding:24px}
+.modal{width:min(1280px,100%);height:min(900px,94vh);background:#fff;border-radius:13px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.modal-head{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:15px;padding:17px 22px;border-bottom:1px solid var(--border);background:#fff}
+.modal-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.modal-heading .person-avatar{width:42px;height:42px}
+.modal-heading h2{font-size:18px;margin:0 0 3px}
+.modal-heading .sub{font-size:12px;color:var(--muted)}
+.icon-btn{width:35px;height:35px;border:1px solid var(--border);border-radius:7px;background:#fff;color:#45525a;font-size:20px;line-height:1}
+.modal-body{overflow:auto;padding:18px 22px 25px;overscroll-behavior:contain}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px}
+.section-head h3{font-size:15px;margin:0;font-weight:750}
+.section-head .hint{font-size:11px;color:var(--muted)}
+.accounts-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.account-card{position:relative;min-width:0;text-align:start;border:1px solid var(--border);background:#fff;border-radius:10px;padding:14px 15px;color:var(--text)}
+.account-card[aria-pressed="true"]{border:2px solid #0074ad;background:#eff8fc;padding:13px 14px}
+.card-top{display:flex;align-items:center;gap:8px;margin-bottom:13px}
+.currency-code{font-weight:800;font-size:15px;direction:ltr}
+.currency-name{font-size:11px;color:var(--muted)}
+.selected-mark{margin-inline-start:auto;width:18px;height:18px;border-radius:50%;border:1px solid #b8c5cd;display:grid;place-items:center;font-size:11px}
+.account-card[aria-pressed="true"] .selected-mark{background:var(--blue);border-color:var(--blue);color:#fff}
+.card-label{font-size:11px;color:var(--muted)}
+.card-balance{font-size:21px;font-weight:800;line-height:1.5;overflow-wrap:anywhere;margin:2px 0 7px}
+.card-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px}
+.card-actions{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid #e6edf0}
+.card-actions .btn{font-size:11px;padding:6px 10px}
+.card-actions .status{font-size:10px}
+.ledger-panel{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.ledger-head{padding:16px 17px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ledger-head h3{font-size:15px;margin:0}
+.ledger-head .account-caption{font-size:11px;color:var(--muted);margin-top:4px}
+.filters{display:grid;grid-template-columns:145px 145px 150px minmax(180px,1fr) auto;gap:9px;align-items:end;padding:0 17px 14px}
+.field{display:grid;gap:5px;min-width:0}
+.field label{font-size:11px;color:#59656d}
+.field input,.field select{height:35px;width:100%;min-width:0;border:1px solid #d8dfe4;border-radius:6px;background:#fff;padding:5px 9px;color:#293640;font-size:12px}
+.field input[type="date"]{direction:ltr}
+.filters .btn{height:35px;font-size:12px;padding:5px 11px}
+.ledger-table{font-size:12px}
+.ledger-table th,.ledger-table td{padding:11px 12px}
+.ledger-table .amount-cell{text-align:end;font-variant-numeric:tabular-nums}
+.credit{color:var(--green);font-weight:700}
+.debit{color:var(--red);font-weight:700}
+.dash{color:#a4aab0}
+.sheet-link{border:0;background:transparent;color:var(--blue);font-weight:700;padding:0;text-align:start;text-decoration:underline;text-underline-offset:3px}
+.sheet-ref{display:block;color:var(--muted);font-size:10px;margin-top:3px;direction:ltr;text-align:right}
+.movement-tag{display:inline-block;padding:4px 7px;border-radius:5px;background:#f1f4f6;color:#52616b;font-size:10px}
+.ledger-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-top:1px solid var(--border);font-size:11px;color:var(--muted)}
+/* detail modal */
+.detail-overlay{position:absolute;inset:0;background:rgba(18,34,45,.34);z-index:5;display:flex;align-items:center;justify-content:center;padding:20px}
+.detail-modal{width:min(940px,100%);max-height:90%;background:#fff;border-radius:11px;box-shadow:0 14px 45px rgba(10,30,40,.25);display:flex;flex-direction:column;overflow:hidden}
+.detail-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 18px;border-bottom:1px solid var(--border)}
+.detail-head h3{font-size:16px;margin:0 0 4px}
+.detail-head .sub{font-size:11px;color:var(--muted)}
+.detail-body{padding:16px 18px;overflow:auto}
+.sheet-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:16px}
+.summary-box{border:1px solid var(--border);border-radius:8px;padding:10px 12px;background:#fbfcfd}
+.summary-box .label{font-size:10px;color:var(--muted)}
+.summary-box .value{font-size:15px;font-weight:800;margin-top:4px}
+.detail-table{font-size:11px}
+.detail-table th,.detail-table td{padding:10px 11px}
+.decision{display:inline-block;padding:4px 7px;border-radius:5px;font-size:10px;font-weight:700}
+.decision.approved{background:var(--green-bg);color:var(--green)}
+.decision.rejected{background:var(--red-bg);color:var(--red)}
+.detail-foot{padding:11px 18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--muted);font-size:11px}
+.dialog-overlay{position:fixed;inset:0;z-index:40;background:rgba(18,34,45,.48);display:flex;align-items:center;justify-content:center;padding:20px}
+.dialog{width:min(440px,100%);background:#fff;border-radius:11px;box-shadow:var(--shadow);overflow:hidden}
+.dialog-head{padding:15px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.dialog-head h3{font-size:16px;margin:0}
+.dialog-body{padding:17px 18px}
+.dialog-body .field{margin-bottom:13px}
+.dialog-body input{height:39px}
+.dialog-foot{padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-start;gap:8px}
+.toast{position:fixed;bottom:20px;inset-inline-end:20px;z-index:60;background:#263e4c;color:#fff;padding:11px 16px;border-radius:8px;box-shadow:0 8px 28px #14273330;font-size:12px}
+.hidden{display:none!important}
+@media(max-width:1000px){
+ .shell{grid-template-columns:185px minmax(0,1fr)}main{padding:22px 18px}
+ .filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .filters .search-field{grid-column:1/-1}
+ .accounts-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:680px){
+ .shell{display:block}.sidebar,.global-search,.avatar{display:none}
+ .topbar{padding:0 13px}.top-actions{margin-inline-start:auto}
+ main{padding:17px 10px 30px}
+ h1{font-size:21px}.pagehead{align-items:flex-start}
+ .overlay{padding:0}.modal{height:100dvh;max-height:100dvh;border-radius:0;width:100%}
+ .modal-head{padding:13px 14px}.modal-body{padding:14px 12px 20px}
+ .accounts-grid{display:flex;overflow:auto;padding:2px 1px 7px;gap:8px}
+ .account-card{min-width:220px}
+ .filters{grid-template-columns:repeat(2,minmax(0,1fr));padding-inline:11px}
+ .filters .search-field{grid-column:1/-1}
+ .ledger-head{padding-inline:12px}
+ .ledger-table{min-width:760px}
+ .ledger-footer{flex-wrap:wrap}
+ .detail-overlay{padding:7px}.detail-modal{max-height:94%}
+ .sheet-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .detail-table{min-width:700px}
+ .detail-body{padding:12px}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brandmark">☁</div><div class="brandname">Nextcloud</div>
+  <div class="global-search">⌕ &nbsp; جست‌وجوی برنامه‌ها، فایل‌ها و پیام‌ها</div>
+  <div class="top-actions"><button class="lang-btn" type="button" onclick="showToast('این نمونه فقط به زبان فارسی آماده شده است.')">فارسی</button><div class="avatar">م</div></div>
+</header>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="side-title">پتی‌کش</div>
+    <div class="navitem"><span class="ico">▦</span>داشبورد</div>
+    <div class="navitem"><span class="ico">▤</span>شیت‌ها</div>
+    <div class="navitem"><span class="ico">☑</span>صف مرکز هزینه</div>
+    <div class="navitem"><span class="ico">☑</span>صف مدیریت ارشد</div>
+    <div class="navitem"><span class="ico">↶</span>بازگشت‌ها</div>
+    <div class="navitem active"><span class="ico">▣</span>مدیریت حساب‌ها</div>
+    <div class="navitem"><span class="ico">▥</span>گزارش‌ها</div>
+    <div class="navitem"><span class="ico">⚙</span>تنظیمات</div>
+  </aside>
+  <main>
+    <div class="breadcrumb">داشبورد &nbsp; / &nbsp; مدیریت مالی &nbsp; / &nbsp; حساب تنخواه‌داران</div>
+    <div class="pagehead">
+      <div><h1>مدیریت حساب تنخواه‌داران</h1><div class="subtitle">جست‌وجو، مشاهده مانده ریالی و بررسی حساب‌های مالی تنخواه‌داران</div></div>
+      <button class="btn" type="button" onclick="renderHolders()">↻ &nbsp; به‌روزرسانی</button>
+    </div>
+    <section class="panel">
+      <div class="panel-head">
+        <div><div class="panel-title">فهرست تنخواه‌داران</div><div class="panel-subtitle">برای مشاهده حساب‌ها و گردش مالی، روی نام یا ردیف تنخواه‌دار کلیک کنید.</div></div>
+        <span class="movement-tag" id="holderCount">۵ تنخواه‌دار</span>
+      </div>
+      <div class="search-wrap">
+        <div class="search-box"><span class="search-icon">⌕</span><input id="holderSearch" type="search" placeholder="جست‌وجوی نام یا شناسه کاربری…" oninput="holderPage=1;renderHolders()"></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>تنخواه‌دار</th><th>تعداد حساب‌ها</th><th>مانده ریالی</th><th>وضعیت حساب‌ها</th><th></th></tr></thead>
+          <tbody id="holderRows"></tbody>
+        </table>
+      </div>
+      <div class="pagination"><span id="holderRange">نمایش ۱ تا ۵ از ۵ تنخواه‌دار</span><div class="pager"><button class="btn" id="holderPrev" onclick="changeHolderPage(-1)">قبلی</button><span id="holderPageLabel">۱ / ۱</span><button class="btn" id="holderNext" onclick="changeHolderPage(1)">بعدی</button></div></div>
+    </section>
+    <div class="demo-note">نمونه تعاملی مستقل · اطلاعات مالی و اشخاص فرضی هستند · عملیات شارژ فقط در همین نمونه و در حافظه مرورگر شبیه‌سازی می‌شود.</div>
+  </main>
+</div>
+
+<div class="overlay hidden" id="holderOverlay" onclick="overlayClose(event)">
+  <section class="modal" role="dialog" aria-modal="true" aria-labelledby="holderModalTitle">
+    <header class="modal-head">
+      <div class="modal-heading"><div class="person-avatar" id="modalAvatar">ع</div><div><h2 id="holderModalTitle">نام تنخواه‌دار</h2><div class="sub" id="holderModalSub">شناسه کاربری</div></div></div>
+      <button class="icon-btn" type="button" aria-label="بستن پنجره" onclick="closeHolderModal()">×</button>
+    </header>
+    <div class="modal-body">
+      <div class="section-head"><h3>حساب‌های ارزی</h3><span class="hint">مانده هر ارز مستقل نمایش داده می‌شود.</span></div>
+      <div class="accounts-grid" id="accountCards"></div>
+      <section class="ledger-panel" id="ledgerPanel">
+        <div class="ledger-head"><div><h3>گردش مالی حساب</h3><div class="account-caption" id="ledgerAccountCaption">حساب انتخاب‌شده</div></div><span class="movement-tag" id="movementCount">۰ گردش</span></div>
+        <div class="filters">
+          <div class="field"><label for="dateFrom">از تاریخ ثبت</label><input id="dateFrom" type="date" onchange="applyLedgerFilters()"></div>
+          <div class="field"><label for="dateTo">تا تاریخ ثبت</label><input id="dateTo" type="date" onchange="applyLedgerFilters()"></div>
+          <div class="field"><label for="movementType">نوع گردش</label><select id="movementType" onchange="applyLedgerFilters()"><option value="all">همه گردش‌ها</option><option value="charge">شارژ حساب</option><option value="expense">هزینه شیت</option></select></div>
+          <div class="field search-field"><label for="ledgerSearch">جست‌وجوی شرح یا شماره شیت</label><input id="ledgerSearch" type="search" placeholder="عبارت موردنظر را وارد کنید…" oninput="applyLedgerFilters()"></div>
+          <button class="btn" type="button" onclick="clearLedgerFilters()">پاک‌کردن فیلترها</button>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead><tr><th>تاریخ ثبت مالی</th><th>شرح</th><th>تأییدشده</th><th class="amount-cell">شارژ</th><th class="amount-cell">هزینه</th><th class="amount-cell">مانده</th></tr></thead>
+            <tbody id="ledgerRows"></tbody>
+          </table>
+        </div>
+        <div class="ledger-footer"><span id="ledgerRange">نمایش گردش‌ها</span><div class="pager"><button class="btn" id="ledgerPrev" onclick="changeLedgerPage(-1)">قبلی</button><span id="ledgerPageLabel">۱ / ۱</span><button class="btn" id="ledgerNext" onclick="changeLedgerPage(1)">بعدی</button></div></div>
+      </section>
+      <div class="demo-note">قاعده نمایشی این نمونه: هر شیت فقط پس از تعیین تکلیف نهایی تمام تراکنش‌ها وارد گردش حساب می‌شود و مجموع مبالغ تأییدشده در یک ثبت مالی تجمیعی درج می‌شود. جزئیات شیت، تراکنش‌های تأییدشده و ردشده را با هم نشان می‌دهد.</div>
+    </div>
+    <div class="detail-overlay hidden" id="sheetOverlay" onclick="closeSheetOnBackdrop(event)">
+      <section class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="sheetDetailTitle">
+        <header class="detail-head"><div><h3 id="sheetDetailTitle">جزئیات شیت</h3><div class="sub" id="sheetDetailSub">شناسه شیت</div></div><button class="icon-btn" type="button" aria-label="بستن جزئیات شیت" onclick="closeSheetDetail()">×</button></header>
+        <div class="detail-body">
+          <div class="sheet-summary" id="sheetSummary"></div>
+          <div class="section-head"><h3>تمام تراکنش‌های شیت</h3><span class="hint">تراکنش‌های تأییدشده و ردشده</span></div>
+          <div class="table-wrap">
+            <table class="detail-table">
+              <thead><tr><th>شرح تراکنش</th><th class="num">مبلغ</th><th>تصمیم مرکز هزینه</th><th>تصمیم مدیریت ارشد</th><th>تصمیم مدیر مالی</th></tr></thead>
+              <tbody id="sheetTransactionRows"></tbody>
+            </table>
+          </div>
+        </div>
+        <footer class="detail-foot"><span>فقط مجموع تراکنش‌های تأییدشده ثبت می‌شود؛ در صورت رد همه تراکنش‌ها، هیچ ثبت مالی ایجاد نمی‌شود.</span><button class="btn" type="button" onclick="closeSheetDetail()">بستن جزئیات</button></footer>
+      </section>
+    </div>
+  </section>
+</div>
+
+<div class="dialog-overlay hidden" id="rechargeOverlay">
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="rechargeTitle">
+    <header class="dialog-head"><h3 id="rechargeTitle">شارژ حساب تنخواه‌دار</h3><button class="icon-btn" type="button" onclick="closeRecharge()">×</button></header>
+    <div class="dialog-body">
+      <div class="subtitle" id="rechargeAccountLabel" style="margin-bottom:14px"></div>
+      <div class="field"><label for="rechargeAmount">مبلغ شارژ</label><input id="rechargeAmount" type="number" min="1" step="1" placeholder="مبلغ را وارد کنید"></div>
+      <div class="field"><label for="rechargeDescription">شرح شارژ</label><input id="rechargeDescription" type="text" maxlength="120" placeholder="شرح یا علت شارژ"></div>
+      <div class="demo-note">این عملیات فقط در نمونه تعاملی ثبت می‌شود و هیچ درخواست واقعی به سرور ارسال نمی‌کند.</div>
+    </div>
+    <footer class="dialog-foot"><button class="btn btn-primary" type="button" onclick="confirmRecharge()">تأیید شارژ نمایشی</button><button class="btn" type="button" onclick="closeRecharge()">انصراف</button></footer>
+  </section>
+</div>
+<div class="toast hidden" id="toast" role="status"></div>
+
+<script>
+const faNum = new Intl.NumberFormat('fa-IR');
+const fmt = (n, code) => new Intl.NumberFormat('fa-IR', {
+  minimumFractionDigits: code === 'IRR' ? 0 : 2,
+  maximumFractionDigits: code === 'IRR' ? 0 : 2
+}).format(n);
+const fmtDate = iso => new Intl.DateTimeFormat('fa-IR-u-ca-persian', {year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso+'T12:00:00'));
+const currencyName = {IRR:'ریال ایران',USD:'دلار آمریکا',EUR:'یورو'};
+const currencyUnit = {IRR:'ریال',USD:'دلار',EUR:'یورو'};
+const sheetDetails = {
+ 'PC-1405-0184':{
+  title:'تأمین تجهیزات اداری واحد فناوری', date:'2026-11-24', currency:'IRR',
+  transactions:[
+   {name:'خرید تجهیزات شبکه',amount:8500000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'خرید لوازم جانبی',amount:6000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'تجهیزات ذخیره‌سازی',amount:4000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'خرید کالای خارج از ضوابط',amount:2000000,cc:'تأیید شد',senior:'رد شد',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0178':{
+  title:'هزینه‌های پشتیبانی شعبه مرکزی', date:'2026-11-18', currency:'IRR',
+  transactions:[
+   {name:'تعمیر تجهیزات اداری',amount:4250000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'تهیه ملزومات مصرفی',amount:3000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'هزینه فاقد مستند معتبر',amount:1300000,cc:'تأیید شد',senior:'تأیید شد',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0169':{
+  title:'هزینه نگهداری و خدمات', date:'2026-11-10', currency:'IRR',
+  transactions:[
+   {name:'سرویس تجهیزات',amount:7500000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'خرید قطعات مصرفی',amount:4500000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'هزینه ایاب‌وذهاب',amount:900000,cc:'تأیید شد',senior:'رد شد',finance:'رد شد',status:'rejected'},
+   {name:'هزینه بدون مجوز',amount:600000,cc:'رد شد',senior:'—',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0142':{
+  title:'تجهیزات تخصصی آزمایشگاه', date:'2026-11-23', currency:'USD',
+  transactions:[
+   {name:'ابزار اندازه‌گیری',amount:120,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'قطعات یدکی',amount:60,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'خرید غیرمرتبط',amount:40,cc:'تأیید شد',senior:'رد شد',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0135':{
+  title:'هزینه خدمات سفر کاری', date:'2026-11-22', currency:'EUR',
+  transactions:[
+   {name:'هزینه اقامت',amount:50,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'هزینه رفت‌وآمد',amount:30,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'هزینه شخصی',amount:20,cc:'تأیید شد',senior:'رد شد',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0155':{
+  title:'درخواست خرید اقلام غیرمجاز', date:'2026-11-08', currency:'IRR',
+  transactions:[
+   {name:'خرید کالای خارج از فهرست مجاز',amount:3200000,cc:'رد شد',senior:'—',finance:'رد شد',status:'rejected'},
+   {name:'هزینه فاقد توجیه مالی',amount:1800000,cc:'رد شد',senior:'—',finance:'رد شد',status:'rejected'},
+   {name:'درخواست خارج از محدوده تنخواه',amount:2500000,cc:'تأیید شد',senior:'رد شد',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0122':{
+  title:'خرید قطعات مصرفی ارزی', date:'2026-11-12', currency:'USD',
+  transactions:[
+   {name:'قطعه مصرفی اول',amount:120,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'قطعه مصرفی دوم',amount:80,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'}
+  ]
+ },
+ 'PC-1405-0120':{
+  title:'هزینه خدمات ترجمه', date:'2026-11-12', currency:'EUR',
+  transactions:[
+   {name:'ترجمه اسناد فنی',amount:80,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'}
+  ]
+ },
+ 'PC-1405-0190':{
+  title:'خرید ملزومات اداری', date:'2026-11-25', currency:'IRR',
+  transactions:[
+   {name:'ملزومات اداری بخش اول',amount:4000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'ملزومات اداری بخش دوم',amount:2400000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'}
+  ]
+ },
+ 'PC-1405-0161':{
+  title:'هزینه تعمیرات', date:'2026-11-14', currency:'IRR',
+  transactions:[
+   {name:'تعمیر تجهیزات اصلی',amount:5000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'قطعات تعمیراتی',amount:4000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'خدمات فنی',amount:3000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'هزینه خارج از سقف',amount:1500000,cc:'تأیید شد',senior:'رد شد',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0192':{
+  title:'هزینه تعمیر دستگاه', date:'2026-11-26', currency:'IRR',
+  transactions:[
+   {name:'تعمیر مجموعه اصلی',amount:8000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'تعویض قطعات',amount:4450000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'خدمات خارج از قرارداد',amount:900000,cc:'تأیید شد',senior:'رد شد',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0180':{
+  title:'هزینه خدمات', date:'2026-11-21', currency:'EUR',
+  transactions:[
+   {name:'خدمات پشتیبانی',amount:20,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'خدمات خارج از شرح کار',amount:10,cc:'تأیید شد',senior:'رد شد',finance:'رد شد',status:'rejected'}
+  ]
+ },
+ 'PC-1405-0108':{
+  title:'هزینه ثبت‌شده قبلی', date:'2026-10-28', currency:'IRR',
+  transactions:[
+   {name:'خرید تجهیزات مصرفی',amount:5000000,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'}
+  ]
+ },
+ 'PC-1405-0150':{
+  title:'خرید ابزار ارزی', date:'2026-11-13', currency:'USD',
+  transactions:[
+   {name:'ابزار اندازه‌گیری',amount:150,cc:'تأیید شد',senior:'تأیید شد',finance:'تأیید شد',status:'approved'},
+   {name:'قطعات جانبی',amount:100,cc:'تأیید شد',senior:'تأیید شد',finance:'رد شد',status:'rejected'}
+  ]
+ }
+};
+const makeRow=(date,type,description,amount,balanceAfter,extra={})=>({date,type,description,amount,balanceAfter,...extra});
+const holders=[
+ {id:'user01',name:'علی رضایی',accounts:[
+  {id:'ACC-IRR-001',code:'IRR',balance:154250000,active:true,completedSheets:['PC-1405-0184','PC-1405-0178','PC-1405-0169','PC-1405-0155'],movements:[
+   makeRow('2026-11-24','expense','تأمین تجهیزات اداری واحد فناوری',18500000,154250000,{sheet:'PC-1405-0184',approved:3,total:4}),
+   makeRow('2026-11-20','charge','شارژ دوره‌ای حساب',50000000,172750000),
+   makeRow('2026-11-18','expense','هزینه‌های پشتیبانی شعبه مرکزی',7250000,122750000,{sheet:'PC-1405-0178',approved:2,total:3}),
+   makeRow('2026-11-15','charge','شارژ تکمیلی حساب',20000000,130000000),
+   makeRow('2026-11-10','expense','هزینه نگهداری و خدمات',12000000,110000000,{sheet:'PC-1405-0169',approved:2,total:4})
+  ]},
+  {id:'ACC-USD-001',code:'USD',balance:320,active:true,completedSheets:['PC-1405-0142','PC-1405-0122'],movements:[
+   makeRow('2026-11-23','expense','تجهیزات تخصصی آزمایشگاه',180,320,{sheet:'PC-1405-0142',approved:2,total:3}),
+   makeRow('2026-11-17','charge','شارژ حساب ارزی',500,500),
+   makeRow('2026-11-12','expense','خرید قطعات مصرفی',200,0,{sheet:'PC-1405-0122',approved:2,total:2})
+  ]},
+  {id:'ACC-EUR-001',code:'EUR',balance:120,active:false,completedSheets:['PC-1405-0135','PC-1405-0120'],movements:[
+   makeRow('2026-11-22','expense','هزینه خدمات سفر کاری',80,120,{sheet:'PC-1405-0135',approved:2,total:3}),
+   makeRow('2026-11-16','charge','شارژ حساب ارزی',200,200),
+   makeRow('2026-11-12','expense','هزینه خدمات ترجمه',80,0,{sheet:'PC-1405-0120',approved:1,total:1})
+  ]}
+ ]},
+ {id:'user02',name:'محمد احمدی',accounts:[
+  {id:'ACC-IRR-002',code:'IRR',balance:48600000,active:true,completedSheets:['PC-1405-0190','PC-1405-0161'],movements:[
+   makeRow('2026-11-25','expense','خرید ملزومات اداری',6400000,48600000,{sheet:'PC-1405-0190',approved:2,total:2}),
+   makeRow('2026-11-19','charge','شارژ حساب',25000000,55000000),
+   makeRow('2026-11-14','expense','هزینه تعمیرات',12000000,30000000,{sheet:'PC-1405-0161',approved:3,total:4})
+  ]},
+  {id:'ACC-USD-002',code:'USD',balance:1350,active:true,completedSheets:['PC-1405-0150'],movements:[
+   makeRow('2026-11-21','charge','شارژ حساب ارزی',1000,1350),
+   makeRow('2026-11-13','expense','خرید ابزار',150,350,{sheet:'PC-1405-0150',approved:1,total:2})
+  ]}
+ ]},
+ {id:'user03',name:'رضا کریمی',accounts:[
+  {id:'ACC-IRR-003',code:'IRR',balance:-12450000,active:true,completedSheets:['PC-1405-0192'],movements:[
+   makeRow('2026-11-26','expense','هزینه تعمیر دستگاه',12450000,-12450000,{sheet:'PC-1405-0192',approved:2,total:3})
+  ]}
+ ]},
+ {id:'user04',name:'سارا محمدی',accounts:[
+  {id:'ACC-USD-004',code:'USD',balance:540,active:true,movements:[makeRow('2026-11-24','charge','شارژ حساب ارزی',540,540)]},
+  {id:'ACC-EUR-004',code:'EUR',balance:80,active:true,completedSheets:['PC-1405-0180'],movements:[makeRow('2026-11-21','expense','هزینه خدمات',20,80,{sheet:'PC-1405-0180',approved:1,total:2})]}
+ ]},
+ {id:'user05',name:'مهدی نادری',accounts:[
+  {id:'ACC-IRR-005',code:'IRR',balance:0,active:false,completedSheets:['PC-1405-0108'],movements:[makeRow('2026-10-28','expense','هزینه ثبت‌شده قبلی',5000000,0,{sheet:'PC-1405-0108',approved:1,total:1})]}
+ ]}
+];
+let holderPage=1,selectedHolder=null,selectedAccount=null,ledgerPage=1,ledgerPageSize=5,activeSheet=null,rechargeAccount=null,toastTimer=null;
+const $=id=>document.getElementById(id);
+const statusInfo=status=>status==='ACTIVE'?['فعال','active']:status==='INACTIVE'?['غیرفعال','inactive']:['ترکیبی','mixed'];
+const holderStatus=h=>{const active=h.accounts.filter(a=>a.active).length;return active===0?'INACTIVE':active===h.accounts.length?'ACTIVE':'MIXED'};
+function rialBalance(h){const a=h.accounts.find(a=>a.code==='IRR');return a?a.balance:null}
+function statusHtml(s){const [label,cls]=statusInfo(s);return `<span class="status ${cls}">${label}</span>`}
+function renderHolders(){
+ const term=$('holderSearch').value.trim().toLocaleLowerCase('fa-IR');
+ const rows=holders.filter(h=>(h.name+' '+h.id).toLocaleLowerCase('fa-IR').includes(term));
+ const pages=Math.max(1,Math.ceil(rows.length/5));holderPage=Math.min(holderPage,pages);
+ const visible=rows.slice((holderPage-1)*5,holderPage*5);
+ $('holderRows').innerHTML=visible.length?visible.map(h=>{
+  const bal=rialBalance(h),negative=bal!==null&&bal<0;
+  return `<tr class="holder-row" tabindex="0" role="button" aria-label="مشاهده حساب‌های ${h.name}" onclick="openHolder('${h.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openHolder('${h.id}')}">
+   <td><div class="name-cell"><div class="person-avatar">${h.name.slice(0,1)}</div><div><div class="person-name">${h.name}</div><div class="person-id"><bdi>${h.id}</bdi></div></div></div></td>
+   <td>${faNum.format(h.accounts.length)} حساب</td>
+   <td>${bal===null?'<span class="no-rial">حساب ریالی ندارد</span>':`<span class="balance ${negative?'negative':''}"><bdi>${fmt(bal,'IRR')}</bdi> ریال</span>`}</td>
+   <td>${statusHtml(holderStatus(h))}</td><td><button class="btn btn-quiet" type="button" tabindex="-1">مشاهده جزئیات ←</button></td></tr>`;
+ }).join(''):'<tr><td colspan="5" class="empty">تنخواه‌داری مطابق جست‌وجو پیدا نشد.</td></tr>';
+ $('holderCount').textContent=`${faNum.format(rows.length)} تنخواه‌دار`;
+ $('holderRange').textContent=rows.length?`نمایش ${faNum.format((holderPage-1)*5+1)} تا ${faNum.format(Math.min(holderPage*5,rows.length))} از ${faNum.format(rows.length)} تنخواه‌دار`:'نتیجه‌ای وجود ندارد';
+ $('holderPageLabel').textContent=`${faNum.format(holderPage)} / ${faNum.format(pages)}`;
+ $('holderPrev').disabled=holderPage<=1;$('holderNext').disabled=holderPage>=pages;
+}
+function changeHolderPage(n){holderPage+=n;renderHolders()}
+function openHolder(id){
+ selectedHolder=holders.find(h=>h.id===id);if(!selectedHolder)return;
+ $('modalAvatar').textContent=selectedHolder.name.slice(0,1);
+ $('holderModalTitle').textContent=selectedHolder.name;
+ $('holderModalSub').innerHTML=`شناسه کاربری: <bdi>${selectedHolder.id}</bdi> &nbsp; · &nbsp; ${faNum.format(selectedHolder.accounts.length)} حساب`;
+ $('holderOverlay').classList.remove('hidden');
+ const irr=selectedHolder.accounts.find(a=>a.code==='IRR');
+ selectedAccount=irr||selectedHolder.accounts.find(a=>a.active)||selectedHolder.accounts[0]||null;
+ renderAccounts();clearLedgerFilters();
+}
+function closeHolderModal(){
+ $('holderOverlay').classList.add('hidden');$('sheetOverlay').classList.add('hidden');$('rechargeOverlay').classList.add('hidden');
+ selectedHolder=null;selectedAccount=null;renderHolders();
+}
+function overlayClose(e){if(e.target===$('holderOverlay'))closeHolderModal()}
+function renderAccounts(){
+ $('accountCards').innerHTML=selectedHolder.accounts.map(a=>{
+  const selected=selectedAccount&&a.id===selectedAccount.id;
+  return `<button class="account-card" type="button" aria-pressed="${!!selected}" onclick="selectAccount('${a.id}')">
+   <span class="card-top"><bdi class="currency-code">${a.code}</bdi><span class="currency-name">${currencyName[a.code]}</span><span class="selected-mark">${selected?'✓':''}</span></span>
+   <span class="card-label">مانده فعلی</span><span class="card-balance"><bdi>${fmt(a.balance,a.code)}</bdi> <small style="font-size:11px;font-weight:600">${currencyUnit[a.code]}</small></span>
+   <span class="card-meta"><span><bdi>${a.id}</bdi></span><span>${faNum.format(a.movements.length)} گردش</span></span>
+   <span class="card-actions"><span class="status ${a.active?'active':'inactive'}">${a.active?'فعال':'غیرفعال'}</span><span class="btn" role="button" aria-disabled="${!a.active}" onclick="event.stopPropagation();${a.active?`openRecharge('${a.id}')`:`showToast('حساب غیرفعال است و امکان شارژ ندارد.')`}">شارژ حساب</span></span>
+  </button>`;
+ }).join('');
+ $('ledgerAccountCaption').innerHTML=`حساب <bdi>${selectedAccount.code}</bdi> · ${currencyName[selectedAccount.code]} · مانده فعلی: <bdi>${fmt(selectedAccount.balance,selectedAccount.code)}</bdi> ${currencyUnit[selectedAccount.code]}`;
+ renderLedger();
+}
+function selectAccount(id){selectedAccount=selectedHolder.accounts.find(a=>a.id===id);ledgerPage=1;renderAccounts();clearLedgerFilters()}
+function applyLedgerFilters(){ledgerPage=1;renderLedger()}
+function clearLedgerFilters(){['dateFrom','dateTo','ledgerSearch'].forEach(id=>$(id).value='');$('movementType').value='all';ledgerPage=1;renderLedger()}
+function getFilteredMovements(){
+ const from=$('dateFrom').value,to=$('dateTo').value,kind=$('movementType').value,term=$('ledgerSearch').value.trim().toLocaleLowerCase('fa-IR');
+ return [...selectedAccount.movements].sort((a,b)=>b.date.localeCompare(a.date)).filter(m=>
+  (!from||m.date>=from)&&(!to||m.date<=to)&&(kind==='all'||m.type===kind)&&
+  (!term||(m.description+' '+(m.sheet||'')).toLocaleLowerCase('fa-IR').includes(term))
+ );
+}
+function renderLedger(){
+ if(!selectedAccount)return;
+ const rows=getFilteredMovements(),pages=Math.max(1,Math.ceil(rows.length/ledgerPageSize));ledgerPage=Math.min(ledgerPage,pages);
+ const visible=rows.slice((ledgerPage-1)*ledgerPageSize,ledgerPage*ledgerPageSize);
+ $('movementCount').textContent=`${faNum.format(rows.length)} گردش`;
+ $('ledgerRows').innerHTML=visible.length?visible.map(m=>`<tr>
+  <td><bdi>${fmtDate(m.date)}</bdi></td>
+  <td>${m.type==='charge'?'<span class="movement-tag">شارژ حساب</span>':'<span class="movement-tag">هزینه شیت</span>'}<div style="margin-top:5px">${m.type==='charge'?m.description:`<button class="sheet-link" type="button" onclick="openSheetDetail('${m.sheet}')">${m.description}</button><span class="sheet-ref">${m.sheet}</span>`}</div></td>
+  <td>${m.type==='charge'?'—':`${faNum.format(m.approved)} از ${faNum.format(m.total)}`}</td>
+  <td class="amount-cell ${m.type==='charge'?'credit':'dash'}">${m.type==='charge'?`${fmt(m.amount,selectedAccount.code)} ${currencyUnit[selectedAccount.code]}`:'—'}</td>
+  <td class="amount-cell ${m.type==='expense'?'debit':'dash'}">${m.type==='expense'?`${fmt(m.amount,selectedAccount.code)} ${currencyUnit[selectedAccount.code]}`:'—'}</td>
+  <td class="amount-cell"><bdi>${fmt(m.balanceAfter,selectedAccount.code)}</bdi></td>
+ </tr>`).join(''):'<tr><td colspan="6" class="empty">گردشی مطابق فیلترهای انتخاب‌شده پیدا نشد.</td></tr>';
+ $('ledgerRange').textContent=rows.length?`نمایش ${faNum.format((ledgerPage-1)*ledgerPageSize+1)} تا ${faNum.format(Math.min(ledgerPage*ledgerPageSize,rows.length))} از ${faNum.format(rows.length)} گردش`:'هیچ گردش مالی یافت نشد';
+ $('ledgerPageLabel').textContent=`${faNum.format(ledgerPage)} / ${faNum.format(pages)}`;
+ $('ledgerPrev').disabled=ledgerPage<=1;$('ledgerNext').disabled=ledgerPage>=pages;
+}
+function changeLedgerPage(n){ledgerPage+=n;renderLedger()}
+function openSheetDetail(ref){
+ const d=sheetDetails[ref];if(!d){showToast('جزئیات این شیت در داده‌های نمونه تعریف نشده است.');return}
+ activeSheet={...d,ref};const approved=d.transactions.filter(t=>t.status==='approved'),rejected=d.transactions.filter(t=>t.status==='rejected');
+ const approvedTotal=approved.reduce((s,t)=>s+t.amount,0);
+ $('sheetDetailTitle').textContent=d.title;$('sheetDetailSub').innerHTML=`شماره شیت: <bdi>${ref}</bdi> &nbsp; · &nbsp; تاریخ ثبت مالی: <bdi>${fmtDate(d.date)}</bdi>`;
+ $('sheetSummary').innerHTML=[
+  ['تعداد کل تراکنش‌ها',faNum.format(d.transactions.length)],
+  ['تراکنش‌های تأییدشده',faNum.format(approved.length)],
+  ['تراکنش‌های ردشده',faNum.format(rejected.length)],
+  ['مبلغ ثبت‌شده در حساب',approvedTotal>0?`${fmt(approvedTotal,d.currency)} ${currencyUnit[d.currency]}`:'بدون ثبت مالی']
+ ].map(([l,v])=>`<div class="summary-box"><div class="label">${l}</div><div class="value">${v}</div></div>`).join('');
+ $('sheetTransactionRows').innerHTML=d.transactions.map(t=>`<tr>
+  <td>${t.name}</td><td class="num"><bdi>${fmt(t.amount,d.currency)}</bdi> ${currencyUnit[d.currency]}</td>
+  <td>${t.cc}</td><td>${t.senior}</td><td><span class="decision ${t.status}">${t.finance}</span></td>
+ </tr>`).join('');
+ $('sheetOverlay').classList.remove('hidden');
+}
+function closeSheetDetail(){$('sheetOverlay').classList.add('hidden');activeSheet=null}
+function closeSheetOnBackdrop(e){if(e.target===$('sheetOverlay'))closeSheetDetail()}
+function openRecharge(accountId){
+ const a=selectedHolder.accounts.find(x=>x.id===accountId);if(!a||!a.active){showToast('حساب فعال نیست.');return}
+ rechargeAccount=a;$('rechargeAmount').value='';$('rechargeDescription').value='';
+ $('rechargeAccountLabel').innerHTML=`${selectedHolder.name} · حساب <bdi>${a.code}</bdi> · مانده فعلی <bdi>${fmt(a.balance,a.code)}</bdi> ${currencyUnit[a.code]}`;
+ $('rechargeOverlay').classList.remove('hidden');setTimeout(()=>$('rechargeAmount').focus(),50);
+}
+function closeRecharge(){$('rechargeOverlay').classList.add('hidden');rechargeAccount=null}
+function confirmRecharge(){
+ const amount=Number($('rechargeAmount').value),description=$('rechargeDescription').value.trim();
+ if(!Number.isFinite(amount)||amount<=0){showToast('مبلغ شارژ باید بیشتر از صفر باشد.');return}
+ if(rechargeAccount.code==='IRR'&&!Number.isInteger(amount)){showToast('مبلغ ریالی باید عدد صحیح باشد.');return}
+ const now=new Date(),iso=now.toISOString().slice(0,10);
+ rechargeAccount.balance+=amount;
+ rechargeAccount.movements.unshift(makeRow(iso,'charge',description||'شارژ حساب',amount,rechargeAccount.balance));
+ if(rechargeAccount.code==='IRR')renderHolders();
+ closeRecharge();renderAccounts();showToast('شارژ نمایشی به گردش حساب اضافه شد.');
+}
+function showToast(message){
+ const el=$('toast');el.textContent=message;el.classList.remove('hidden');
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.add('hidden'),2600);
+}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+  if(!$('rechargeOverlay').classList.contains('hidden'))closeRecharge();
+  else if(!$('sheetOverlay').classList.contains('hidden'))closeSheetDetail();
+  else if(!$('holderOverlay').classList.contains('hidden'))closeHolderModal();
+ }
+});
+renderHolders();
+</script>
+</body>
+</html>

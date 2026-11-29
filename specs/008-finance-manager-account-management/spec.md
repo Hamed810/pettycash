@@ -182,11 +182,11 @@ A Finance Manager uses the module in English or Persian. All user-facing strings
 
 #### Individual Posting and Completed Cost Sheet Lifecycle
 
-- **FR-008-026**: A final Finance approval of an eligible transaction MAY create its financial consumption posting immediately, according to existing financial rules.
+- **FR-008-026**: A final Finance approval of an eligible transaction MAY create its financial consumption posting immediately, according to existing financial rules. **Feature 011 settlement-mode carve-out**: this per-transaction immediate-posting permission remains in force for LEGACY in-progress sheets that already have a recorded financial expense posting (Feature 011 D2). For new sheets and in-progress sheets without any previous financial expense posting, settlement follows Feature 011 aggregate settlement (Feature 011 FR-011-004), deferred until every transaction reaches a terminal outcome.
 - **FR-008-027**: Cost Sheet completion is a separate lifecycle state. A Cost Sheet becomes completed only after every transaction belonging to it has a terminal Finance Manager outcome.
-- **FR-008-028**: Transactions belonging to one Cost Sheet MAY be financially posted at different times, and unrelated financial movements MAY occur between postings belonging to the same Cost Sheet.
+- **FR-008-028**: Transactions belonging to one Cost Sheet MAY be financially posted at different times, and unrelated financial movements MAY occur between postings belonging to the same Cost Sheet. **Feature 011 settlement-mode carve-out**: this permission remains in force for LEGACY in-progress sheets that already have a recorded financial expense posting (Feature 011 D2). For new sheets and in-progress sheets without any previous financial expense posting, settlement follows Feature 011 aggregate settlement (Feature 011 FR-011-004), requiring all transactions to reach a terminal outcome before any sheet posting occurs.
 - **FR-008-029**: Every authoritative movement and its resulting historical balance MUST be preserved.
-- **FR-008-030**: This feature MUST NOT require or introduce deferred settlement, batch settlement, retroactive settlement, or artificial consolidation of movements.
+- **FR-008-030**: This feature MUST NOT require or introduce deferred settlement, batch settlement, retroactive settlement, or artificial consolidation of movements. **Feature 011 settlement-mode carve-out**: the prohibition on deferred/batch/retroactive settlement does not apply to the owner-authorized per-sheet aggregate settlement for sheets in aggregate settlement mode under Feature 011 (newly created sheets, and in-progress sheets without a previous financial expense posting per Feature 011 FR-011-007; Feature 011 FR-011-004). The prohibition on artificial consolidation of EXISTING/historical financial records remains in force unchanged: no historical financial movement is rewritten, consolidated, deleted, or retroactively replaced.
 - **FR-008-031**: Completed Cost Sheet history MUST be a read-only historical projection over the authoritative underlying data. It MUST NOT redefine the lifecycle, posting, or decision rules that produced that data, and it MUST NOT collapse multiple authoritative movements into one historical row if doing so would destroy historical balance accuracy.
 
 #### Completed Cost Sheet History
@@ -283,7 +283,7 @@ A Finance Manager uses the module in English or Persian. All user-facing strings
 ## Out of Scope
 
 - Changes to existing Finance decision semantics, account lifecycle, posting rules, revision handling, or audit rules.
-- Deferred settlement, batch settlement, retroactive settlement, or artificial consolidation of financial movements.
+- Deferred settlement, batch settlement, retroactive settlement, or artificial consolidation of financial movements, except the owner-authorized Feature 011 per-sheet aggregate settlement for sheets in aggregate settlement mode (newly created sheets, and in-progress sheets without a previous financial expense posting per Feature 011 FR-011-007). Retroactive settlement and artificial consolidation of existing/historical financial records remain prohibited.
 - Currency conversion or independent recharge-currency selection.
 - General Nextcloud user search or enumeration of non-holder users.
 - Purchaser-owned account redesign or changes to purchaser workflows.
