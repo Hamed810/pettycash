@@ -42,6 +42,16 @@ final readonly class AccountMovement
          * is the question FR-040's single movement exists to settle.
          */
         public ?string $sourceDecisionId = null,
+        /**
+         * Public UUID of the Cost Sheet this movement settles.
+         *
+         * Set only for aggregate sheet-level `CONSUMPTION` movements (Feature 011, D1-D2). Null for
+         * recharge movements and legacy per-transaction consumption movements, which resolve their
+         * sheet through the `source_revision_id` → revision → transaction → sheet chain instead.
+         * A unique database index on this column enforces "exactly one aggregate movement per
+         * sheet"; only aggregate movements populate it, so legacy NULL rows never collide.
+         */
+        public ?string $sheetPublicId = null,
     ) {
         if ($amount->minorUnits() <= 0) {
             throw new InvalidArgumentException('Movement amount must be positive');
@@ -96,7 +106,9 @@ final readonly class AccountMovement
             $occurredAt ?? new DateTimeImmutable('now', new DateTimeZone('UTC')),
             null,
             null,
-            $account->id
+            $account->id,
+            null,
+            null
         );
     }
 
@@ -107,7 +119,8 @@ final readonly class AccountMovement
         PettyCashAccount $account,
         string $sourceRevisionId,
         string $sourceDecisionId,
-        ?string $commandId = null
+        ?string $commandId = null,
+        ?string $sheetPublicId = null
     ): self {
         $commandId = $commandId ?? (string)Uuid::random();
         $balanceAfter = $account->balance()->subtract($amount);
@@ -124,7 +137,8 @@ final readonly class AccountMovement
             null,
             null,
             $account->id,
-            $sourceDecisionId
+            $sourceDecisionId,
+            $sheetPublicId
         );
     }
 

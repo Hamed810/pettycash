@@ -38,6 +38,16 @@ final class InMemoryAccountMovementRepository implements AccountMovementReposito
      */
     private array $accountIds = [];
 
+    /**
+     * Sheet surrogate key to the public UUIDs of revisions belonging to that sheet.
+     *
+     * Used by `findLegacyConsumptionMovementsForSheetId()` to resolve the
+     * `source_revision_id` → revision → transaction → sheet chain in memory.
+     *
+     * @var array<int, list<string>>
+     */
+    private array $sheetRevisionMap = [];
+
     public function findById(int $id): ?AccountMovement
     {
         return $this->movements[$id] ?? null;
@@ -219,6 +229,58 @@ final class InMemoryAccountMovementRepository implements AccountMovementReposito
         ));
     }
 
+    public function findAggregateMovementBySheetPublicId(string $sheetPublicId): ?AccountMovement
+    {
+        foreach ($this->movements as $movement) {
+            if ($movement->type === MovementType::Consumption
+                && $movement->sheetPublicId !== null
+                && $movement->sheetPublicId === $sheetPublicId) {
+                return $movement;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Legacy per-transaction consumption movements belonging to this sheet's transactions.
+     *
+     * Resolves through the revision map seeded by `mapSheetRevisions()`.
+     *
+     * @param int $sheetDbId surrogate `pettycash_sheets.id`
+     * @return list<AccountMovement>
+     */
+    public function findLegacyConsumptionMovementsForSheetId(int $sheetDbId): array
+    {
+        $revisionIds = $this->sheetRevisionMap[$sheetDbId] ?? [];
+        if ($revisionIds === []) {
+            return [];
+        }
+        return array_values(array_filter(
+            $this->movements,
+            static function (AccountMovement $m) use ($revisionIds): bool {
+                if ($m->type !== MovementType::Consumption) {
+                    return false;
+                }
+                if ($m->sheetPublicId !== null) {
+                    return false;
+                }
+                if ($m->sourceRevisionId === null) {
+                    return false;
+                }
+                return in_array($m->sourceRevisionId, $revisionIds, true);
+            }
+        ));
+    }
+
+    /**
+     * Seed revision public IDs for a sheet so legacy-movement lookups can resolve the
+     * revision → transaction → sheet chain in memory.
+     */
+    public function mapSheetRevisions(int $sheetDbId, array $revisionPublicIds): void
+    {
+        $this->sheetRevisionMap[$sheetDbId] = array_values(array_unique($revisionPublicIds));
+    }
+
     public function save(AccountMovement $movement): void
     {
         // The real adapter is idempotent per command id, because replaying a command must
@@ -265,6 +327,7 @@ final class InMemoryAccountMovementRepository implements AccountMovementReposito
     {
         $this->movements = [];
         $this->accountIds = [];
+        $this->sheetRevisionMap = [];
         $this->nextDbId = 1;
     }
 

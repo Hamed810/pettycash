@@ -65,7 +65,7 @@ final class PettyCashAccount
         return $movement;
     }
 
-    public function consume(Money $amount, string $commandId, string $sourceRevisionId, string $sourceDecisionId): AccountMovement
+    public function consume(Money $amount, string $commandId, string $sourceRevisionId, string $sourceDecisionId, ?string $sheetPublicId = null): AccountMovement
     {
         if (!$this->active) {
             throw new InvalidArgumentException('Cannot consume from inactive account');
@@ -80,7 +80,8 @@ final class PettyCashAccount
             $this,
             $sourceRevisionId,
             $sourceDecisionId,
-            $commandId
+            $commandId,
+            $sheetPublicId
         );
         $this->balanceMinor = $movement->balanceAfter()->minorUnits();
         return $movement;

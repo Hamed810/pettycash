@@ -82,5 +82,36 @@ interface AccountMovementRepository
      */
     public function countByAccountIdFiltered(int $accountId, array $filters): int;
 
+    /**
+     * The aggregate sheet-level movement for this sheet, if one has already been recorded.
+     *
+     * Only aggregate `CONSUMPTION` movements populate `sheet_public_id`; legacy per-transaction
+     * movements and recharge rows keep it null. A unique index on this column enforces "exactly
+     * one aggregate movement per sheet", so this lookup returns at most one row.
+     *
+     * Added for Feature 011 (T006, A01): settlement-mode discrimination needs to tell whether a
+     * sheet has already settled in aggregate mode before deciding whether to post another movement.
+     *
+     * @param string $sheetPublicId the Cost Sheet's public UUID
+     * @return AccountMovement|null
+     */
+    public function findAggregateMovementBySheetPublicId(string $sheetPublicId): ?AccountMovement;
+
+    /**
+     * Legacy per-transaction consumption movements belonging to this sheet's transactions.
+     *
+     * Resolves the `source_revision_id` → revision → transaction → sheet chain, so a movement
+     * counts as belonging to this sheet when its revision belongs to one of this sheet's
+     * transactions. Legacy movements carry `sheet_public_id = NULL`; this query is how the
+     * settlement engine recognises a sheet that settled under the per-transaction rule and must
+     * continue under it (Feature 011, D2).
+     *
+     * Added for Feature 011 (T006, A01).
+     *
+     * @param int $sheetDbId surrogate `pettycash_sheets.id`
+     * @return list<AccountMovement>
+     */
+    public function findLegacyConsumptionMovementsForSheetId(int $sheetDbId): array;
+
     public function save(AccountMovement $movement): void;
 }

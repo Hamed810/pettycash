@@ -23,6 +23,7 @@ use OCA\PettyCash\Domain\Account\Repository\AccountRepository;
 use OCA\PettyCash\Domain\Audit\AuditEvent;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository;
+use OCA\PettyCash\Domain\Expense\ExpenseSheet;
 use OCA\PettyCash\Domain\Expense\ExpenseTransaction;
 use OCA\PettyCash\Domain\Expense\Repository\ExpenseSheetRepository;
 use OCA\PettyCash\Domain\Expense\Repository\ExpenseTransactionRepository;
@@ -35,6 +36,7 @@ use OCA\PettyCash\Domain\Shared\Uuid;
 use OCA\PettyCash\Domain\Workflow\Decision;
 use OCA\PettyCash\Domain\Workflow\FinanceDecisionPolicy;
 use OCA\PettyCash\Domain\Workflow\Repository\WorkflowDecisionRepository;
+use OCA\PettyCash\Domain\Workflow\SheetStatus;
 use OCA\PettyCash\Domain\Workflow\TransactionStatus;
 use OCA\PettyCash\Domain\Workflow\WorkflowDecision;
 use OCA\PettyCash\Domain\Workflow\WorkflowStage;
@@ -316,16 +318,47 @@ final readonly class FinanceSettlementService
                 $this->decisionRepository->save($workflowDecision);
                 $recordedDecision = $workflowDecision;
 
-                // Handle financial effects for APPROVE decision
-                if ($decision === Decision::Approve) {
-                    $recordedMovement = $this->recordConsumption(
-                        $transaction,
-                        $account,
-                        $workflowDecision,
-                        $commandId
-                    );
-                    $recordedAccount = $account;
+                // Feature 011 (A01): Derive the sheet's settlement mode inside the lock boundary,
+                // using authoritative recorded state. The mere existence of any consumption movement
+                // is not unconditional legacy mode — an aggregate movement carrying this sheet's
+                // public id means aggregate settlement already occurred.
+                $settlementMode = null;
+                $sheet = null;
+                if ($transaction->sheetId !== null) {
+                    $sheet = $this->sheetRepository->findById($transaction->sheetId);
+                    if ($sheet !== null) {
+                        $settlementMode = $this->determineSettlementMode($sheet, $transaction);
+                    }
                 }
+
+                // Handle financial effects based on settlement mode.
+                if ($settlementMode === 'AGGREGATE') {
+                    // Aggregate mode: defer consumption until all transactions are terminal.
+                    // If this decision made the sheet terminal, post one aggregate movement.
+                    if ($sheet !== null && $this->areAllTransactionsTerminal($sheet)) {
+                        $recordedMovement = $this->recordAggregateConsumption(
+                            $transaction,
+                            $sheet,
+                            $account,
+                            $workflowDecision,
+                            $commandId
+                        );
+                        $recordedAccount = $account;
+                    }
+                    // Otherwise: no movement yet; consumption is deferred until terminal completion.
+                } elseif ($settlementMode === 'LEGACY') {
+                    // Legacy mode: per-transaction consumption on APPROVE (existing behavior).
+                    if ($decision === Decision::Approve) {
+                        $recordedMovement = $this->recordConsumption(
+                            $transaction,
+                            $account,
+                            $workflowDecision,
+                            $commandId
+                        );
+                        $recordedAccount = $account;
+                    }
+                }
+                // AGGREGATE_SETTLED and COMPLETED: no further settlement — historical records preserved.
 
                 // Create audit event
                 $auditData = [
@@ -579,6 +612,121 @@ final readonly class FinanceSettlementService
             $commandId,
             $revisionPublicId,
             (string)$workflowDecision->id
+        );
+
+        $this->movementRepository->save($movement);
+        $this->accountRepository->save($account);
+
+        return $movement;
+    }
+
+    /**
+     * Feature 011 (A01): Derive the sheet's settlement mode from authoritative recorded state.
+     *
+     * Distinguishes four states:
+     *   1. Already-recorded aggregate sheet-level movement → AGGREGATE_SETTLED (no further settlement)
+     *   2. Existing legacy transaction-level expense movements → LEGACY (continue per-transaction)
+     *   3. Previously completed historical sheet (already in terminal status) → COMPLETED (no settlement)
+     *   4. Unsettled aggregate-mode sheet → AGGREGATE (new aggregate settlement)
+     *
+     * The mere existence of any consumption movement is NOT unconditional legacy mode:
+     * an aggregate movement carrying this sheet's public id means aggregate settlement
+     * already occurred, not legacy per-transaction settlement.
+     *
+     * Sheet status (not transaction terminality) is used for case 3: a sheet whose status is
+     * already Completed or CompletedWithRejections has been settled; a sheet whose transactions
+     * are all terminal but whose status is still Finance is newly terminal and must be settled.
+     *
+     * Called inside the transaction + row-lock boundary (T005) so mode determination uses
+     * authoritative current state and is stable under concurrency, retries, and subsequent reads.
+     */
+    private function determineSettlementMode(ExpenseSheet $sheet, ExpenseTransaction $transaction): string
+    {
+        // Case 3: Already-recorded aggregate sheet-level movement
+        if ($sheet->publicId !== null) {
+            $aggregate = $this->movementRepository->findAggregateMovementBySheetPublicId($sheet->publicId);
+            if ($aggregate !== null) {
+                return 'AGGREGATE_SETTLED';
+            }
+        }
+
+        // Case 1: Existing legacy transaction-level expense movements for this sheet
+        $legacyMovements = $this->movementRepository->findLegacyConsumptionMovementsForSheetId(
+            (int)$sheet->dbId
+        );
+        if ($legacyMovements !== []) {
+            return 'LEGACY';
+        }
+
+        // Case 3 (refined): Previously completed historical sheet — already in terminal status.
+        if ($sheet->status === SheetStatus::Completed || $sheet->status === SheetStatus::CompletedWithRejections) {
+            return 'COMPLETED';
+        }
+
+        // Case 4: Unsettled aggregate-mode sheet
+        return 'AGGREGATE';
+    }
+
+    /**
+     * Whether every transaction of this sheet has reached a terminal financial outcome.
+     */
+    private function areAllTransactionsTerminal(ExpenseSheet $sheet): bool
+    {
+        if ($sheet->dbId === null) {
+            return false;
+        }
+        $transactions = $this->transactionRepository->findBySheetId((int)$sheet->dbId);
+        if ($transactions === []) {
+            return false;
+        }
+        foreach ($transactions as $tx) {
+            if (!in_array($tx->status, [TransactionStatus::CompletedApproved, TransactionStatus::CompletedRejected], true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Feature 011 (D1): Record one aggregate expense movement for a settled sheet.
+     *
+     * The amount is the sum of approved transaction revisions' amounts, in the sheet's currency.
+     * Rejected amounts contribute zero. A fully rejected sheet (approved total = 0) produces no
+     * movement and no balance effect.
+     */
+    private function recordAggregateConsumption(
+        ExpenseTransaction $transaction,
+        ExpenseSheet $sheet,
+        PettyCashAccount $account,
+        WorkflowDecision $workflowDecision,
+        string $commandId
+    ): ?AccountMovement {
+        $transactions = $this->transactionRepository->findBySheetId((int)$sheet->dbId);
+
+        $approvedTotalMinor = 0;
+        foreach ($transactions as $tx) {
+            if ($tx->finalOutcome === 'APPROVED') {
+                $approvedTotalMinor += $tx->revision()->amount()->minorUnits();
+            }
+        }
+
+        // Fully rejected sheet: no movement, no balance effect (Feature 011, D1)
+        if ($approvedTotalMinor === 0) {
+            return null;
+        }
+
+        $amount = Money::of($approvedTotalMinor, $sheet->currency);
+        $revisionPublicId = $transaction->revision()->publicId;
+        if ($revisionPublicId === null || trim($revisionPublicId) === '') {
+            throw new LogicException('Settlement trigger decision is missing its revision identifier');
+        }
+
+        $movement = $account->consume(
+            $amount,
+            $commandId,
+            $revisionPublicId,
+            (string)$workflowDecision->id,
+            $sheet->publicId
         );
 
         $this->movementRepository->save($movement);

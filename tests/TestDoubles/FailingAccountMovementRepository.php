@@ -61,6 +61,30 @@ final class FailingAccountMovementRepository implements AccountMovementRepositor
         return $this->inner->countByAccountId($accountId);
     }
 
+    public function findByAccountIdPagedFiltered(
+        int $accountId,
+        int $offset,
+        int $limit,
+        array $filters
+    ): array {
+        return $this->inner->findByAccountIdPagedFiltered($accountId, $offset, $limit, $filters);
+    }
+
+    public function countByAccountIdFiltered(int $accountId, array $filters): int
+    {
+        return $this->inner->countByAccountIdFiltered($accountId, $filters);
+    }
+
+    public function findAggregateMovementBySheetPublicId(string $sheetPublicId): ?AccountMovement
+    {
+        return $this->inner->findAggregateMovementBySheetPublicId($sheetPublicId);
+    }
+
+    public function findLegacyConsumptionMovementsForSheetId(int $sheetDbId): array
+    {
+        return $this->inner->findLegacyConsumptionMovementsForSheetId($sheetDbId);
+    }
+
     public function save(AccountMovement $movement): void
     {
         if ($this->failOnSave) {

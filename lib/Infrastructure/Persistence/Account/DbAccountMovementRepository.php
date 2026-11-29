@@ -50,7 +50,8 @@ final class DbAccountMovementRepository implements AccountMovementRepository
             ->selectAlias('c.code', 'currency_code')
             ->selectAlias('a.public_id', 'account_public_id')
             ->selectAlias('r.public_id', 'source_revision_public_id')
-            ->selectAlias('d.public_id', 'source_decision_public_id');
+            ->selectAlias('d.public_id', 'source_decision_public_id')
+            ->selectAlias('m.sheet_public_id', 'sheet_public_id');
     }
 
     /**
@@ -269,6 +270,32 @@ final class DbAccountMovementRepository implements AccountMovementRepository
         return (int) $qb->executeQuery()->fetchOne();
     }
 
+    public function findAggregateMovementBySheetPublicId(string $sheetPublicId): ?AccountMovement
+    {
+        $qb = $this->connection->getQueryBuilder();
+        $this->applyProjection($qb);
+        $this->applyJoins($qb);
+        $qb->where($qb->expr()->eq('m.sheet_public_id', $qb->createNamedParameter($sheetPublicId)))
+            ->andWhere($qb->expr()->eq('m.movement_type', $qb->createNamedParameter(MovementType::Consumption->value)))
+            ->setMaxResults(1);
+        $row = $qb->executeQuery()->fetchAssociative();
+        return $row ? $this->mapRow($row) : null;
+    }
+
+    public function findLegacyConsumptionMovementsForSheetId(int $sheetDbId): array
+    {
+        $qb = $this->connection->getQueryBuilder();
+        $this->applyProjection($qb);
+        $this->applyJoins($qb);
+        // Join revision → transaction to filter movements by this sheet's transactions.
+        $qb->leftJoin('r', 'pettycash_transactions', 't', $qb->expr()->eq('r.transaction_id', 't.id'));
+        $qb->where($qb->expr()->eq('m.sheet_public_id', $qb->createNamedParameter(null)))
+            ->andWhere($qb->expr()->eq('m.movement_type', $qb->createNamedParameter(MovementType::Consumption->value)))
+            ->andWhere($qb->expr()->eq('t.sheet_id', $qb->createNamedParameter($sheetDbId, IQueryBuilder::PARAM_INT)));
+        $rows = $qb->executeQuery()->fetchAllAssociative();
+        return array_map([$this, 'mapRow'], $rows);
+    }
+
     public function save(AccountMovement $movement): void
     {
         $qb = $this->connection->getQueryBuilder();
@@ -312,6 +339,9 @@ final class DbAccountMovementRepository implements AccountMovementRepository
                 'actor_name' => $qb->createNamedParameter($this->userDirectory->displayName($currentUser)),
                 'actor_role' => $qb->createNamedParameter('FINANCE'),
                 'occurred_at' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_DATETIME_IMMUTABLE),
+                'sheet_public_id' => $movement->sheetPublicId === null
+                    ? $qb->createNamedParameter(null)
+                    : $qb->createNamedParameter($movement->sheetPublicId),
             ])
             ->executeStatement();
 
@@ -441,7 +471,8 @@ final class DbAccountMovementRepository implements AccountMovementRepository
             (int) $row['id'],
             null,
             $row['account_public_id'] ?? null,
-            isset($row['source_decision_public_id']) ? $row['source_decision_public_id'] : null
+            isset($row['source_decision_public_id']) ? $row['source_decision_public_id'] : null,
+            $row['sheet_public_id'] ?? null
         );
     }
 }

@@ -642,32 +642,474 @@ public function testNoAccountIsProvisionedAsASideEffectOfSettlement(): void
  * A refusal that no configuration change can clear would be indistinguishable from an endpoint that is
  * simply broken, and finance would have no way forward.
  */
-public function testRestoringTheAccountMakesTheSameApprovalSucceed(): void
-{
-    $tx = $this->seniorApprovedTransaction('tx-040-4');
-    $this->deactivateSeededAccount();
+    public function testRestoringTheAccountMakesTheSameApprovalSucceed(): void
+    {
+        $tx = $this->seniorApprovedTransaction('tx-040-4');
+        $this->deactivateSeededAccount();
 
-    $this->captureUnsettleable(
-        fn () => $this->service()->recordDecision($tx->id, Decision::Approve, '', $this->commandId('refused'), $tx->lockVersion)
-    );
+        $this->captureUnsettleable(
+            fn () => $this->service()->recordDecision($tx->id, Decision::Approve, '', $this->commandId('refused'), $tx->lockVersion)
+        );
 
-    $account = $this->accounts->findByPublicId('acc-finance');
-    self::assertNotNull($account);
-    $account->active = true;
+        $account = $this->accounts->findByPublicId('acc-finance');
+        self::assertNotNull($account);
+        $account->active = true;
 
-    $settled = $this->service()
-        ->recordDecision($tx->id, Decision::Approve, '', $this->commandId('retried'), $this->lockVersionOf($tx->id))
-        ->transaction;
+        $settled = $this->service()
+            ->recordDecision($tx->id, Decision::Approve, '', $this->commandId('retried'), $this->lockVersionOf($tx->id))
+            ->transaction;
 
-    self::assertSame(
-        TransactionStatus::CompletedApproved,
-        $settled->status,
-        'FR-040: once an administrator restores the account, the same approval must settle.'
-    );
-    self::assertSame(WorkflowStage::Final, $settled->stage);
-}
+        self::assertSame(
+            TransactionStatus::CompletedApproved,
+            $settled->status,
+            'FR-040: once an administrator restores the account, the same approval must settle.'
+        );
+        self::assertSame(WorkflowStage::Final, $settled->stage);
+    }
 
-// --- FR-040 helpers -------------------------------------------------------
+    // --- Feature 011: aggregate sheet-level settlement ---------------------------
+
+    public function testPartiallyDecidedSheetProducesNoAggregateMovement(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-1');
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-2');
+
+        $this->service()->recordDecision($tx1->id, Decision::Approve, '', $this->commandId('agg-1'), $tx1->lockVersion);
+
+        self::assertCount(
+            0,
+            $this->movements->allOfType(MovementType::Consumption),
+            'partially decided sheet posts no aggregate movement'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR,
+            $this->account()->balanceMinor,
+            'no balance change for partially decided sheet'
+        );
+        self::assertSame(
+            SheetStatus::Finance,
+            $this->sheet()->status,
+            'sheet remains at finance stage'
+        );
+    }
+
+    public function testFullyApprovedSheetProducesExactlyOneAggregateMovement(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-2');
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-3');
+
+        $this->service()->recordDecision($tx1->id, Decision::Approve, '', $this->commandId('agg-2a'), $tx1->lockVersion);
+        $result = $this->service()->recordDecision($tx2->id, Decision::Approve, '', $this->commandId('agg-2b'), $tx2->lockVersion);
+
+        self::assertCount(
+            1,
+            $this->movements->allOfType(MovementType::Consumption),
+            'fully approved sheet produces exactly one aggregate movement'
+        );
+        $movement = $this->movements->allOfType(MovementType::Consumption)[0];
+        self::assertSame(
+            2 * self::AMOUNT_MINOR,
+            $movement->amount->minorUnits(),
+            'aggregate movement equals sum of approved amounts'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR - (2 * self::AMOUNT_MINOR),
+            $this->account()->balanceMinor,
+            'balance decreases by aggregate amount only'
+        );
+        self::assertSame(
+            'sheet-1',
+            $movement->sheetPublicId,
+            'movement carries the sheet public id'
+        );
+        self::assertSame(
+            SheetStatus::Completed,
+            $this->sheet()->status,
+            'sheet completes when all transactions are terminal'
+        );
+        self::assertNotNull($result->movement, 'movement is returned in the decision outcome');
+    }
+
+    public function testMixedApprovedRejectedPostsApprovedAmountsOnly(): void
+    {
+        $approved = $this->seniorApprovedTransaction('agg-tx-4');
+        $rejected = $this->seniorApprovedTransaction('agg-tx-5');
+
+        $this->service()->recordDecision($approved->id, Decision::Approve, '', $this->commandId('agg-3a'), $approved->lockVersion);
+        $this->service()->recordDecision($rejected->id, Decision::Reject, 'Not allowable', $this->commandId('agg-3b'), $rejected->lockVersion);
+
+        self::assertCount(
+            1,
+            $this->movements->allOfType(MovementType::Consumption),
+            'mixed sheet produces exactly one aggregate movement'
+        );
+        $movement = $this->movements->allOfType(MovementType::Consumption)[0];
+        self::assertSame(
+            self::AMOUNT_MINOR,
+            $movement->amount->minorUnits(),
+            'movement equals approved amount only, rejected amounts excluded'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR - self::AMOUNT_MINOR,
+            $this->account()->balanceMinor,
+            'balance decreases by approved amount only'
+        );
+        self::assertSame(
+            SheetStatus::CompletedWithRejections,
+            $this->sheet()->status,
+            'sheet completes with rejections'
+        );
+    }
+
+    public function testFinalRejectionTriggersSettlementOfEarlierApprovals(): void
+    {
+        $approved = $this->seniorApprovedTransaction('agg-tx-6');
+        $rejected = $this->seniorApprovedTransaction('agg-tx-7');
+
+        $this->service()->recordDecision($approved->id, Decision::Approve, '', $this->commandId('agg-4a'), $approved->lockVersion);
+        $writer = new InMemoryAuditWriter();
+        $result = $this->serviceWithAuditWriter($writer)->recordDecision(
+            $rejected->id,
+            Decision::Reject,
+            'Also not allowable',
+            $this->commandId('agg-4b'),
+            $rejected->lockVersion
+        );
+
+        self::assertCount(
+            1,
+            $this->movements->allOfType(MovementType::Consumption),
+            'final rejection triggers settlement of earlier approvals'
+        );
+        $movement = $this->movements->allOfType(MovementType::Consumption)[0];
+        self::assertSame(
+            self::AMOUNT_MINOR,
+            $movement->amount->minorUnits(),
+            'movement equals approved total from earlier approvals'
+        );
+        self::assertSame(
+            $result->decision->id,
+            $movement->sourceDecisionId,
+            'movement names the settlement-trigger decision (the rejection)'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR - self::AMOUNT_MINOR,
+            $this->account()->balanceMinor,
+            'balance decreases by approved total'
+        );
+        self::assertCount(
+            0,
+            $writer->getConfigurationEvents(),
+            'rejection trigger does not accrue charged-account eligibility'
+        );
+    }
+
+    public function testFullyRejectedSheetCreatesNoFinancialMovement(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-8');
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-9');
+
+        $this->service()->recordDecision($tx1->id, Decision::Reject, 'Not allowable', $this->commandId('agg-5a'), $tx1->lockVersion);
+        $this->service()->recordDecision($tx2->id, Decision::Reject, 'Also not allowable', $this->commandId('agg-5b'), $tx2->lockVersion);
+
+        self::assertCount(
+            0,
+            $this->movements->allOfType(MovementType::Consumption),
+            'fully rejected sheet posts no financial movement'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR,
+            $this->account()->balanceMinor,
+            'no balance change for fully rejected sheet'
+        );
+        self::assertSame(
+            SheetStatus::CompletedWithRejections,
+            $this->sheet()->status,
+            'fully rejected sheet completes with rejections'
+        );
+    }
+
+    public function testInactiveAccountCausesRefusalAndRollback(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-10');
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-11');
+
+        $this->deactivateSeededAccount();
+
+        $refusal = $this->captureUnsettleable(
+            fn () => $this->service()->recordDecision($tx1->id, Decision::Approve, '', $this->commandId('agg-6'), $tx1->lockVersion)
+        );
+
+        self::assertSame('ACCOUNT_NOT_SETTLEABLE', $refusal->errorCode());
+        self::assertCount(
+            0,
+            $this->movements->allOfType(MovementType::Consumption),
+            'inactive account refusal produces no movement'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR,
+            $this->account()->balanceMinor,
+            'inactive account refusal leaves balance unchanged'
+        );
+        self::assertNotSame(
+            SheetStatus::Completed,
+            $this->sheet()->status,
+            'sheet does not complete on inactive account refusal'
+        );
+    }
+
+    public function testMissingAccountCausesRefusalAndRollback(): void
+    {
+        $this->seedAccount();
+        $this->seedFinanceRole();
+        $sheet = $this->sheetFixture();
+
+        $revision = TransactionRevision::draft(
+            'rev-missing-acct',
+            1,
+            new DateTimeImmutable('2026-09-20', new DateTimeZone('UTC')),
+            Money::positive(self::AMOUNT_MINOR, CurrencyCode::fromString('IRR'))
+        );
+        $revision->complete('Office supplies', 'CC001', 'CC001', 'Cost Center 1', 1, 'Office Supplies', 1, true);
+        $revision->publicId = 'pub-rev-missing-acct';
+        $revision->dbId = 950;
+        $revision->transactionDbId = 960;
+
+        $tx = new ExpenseTransaction(
+            'tx-missing-acct',
+            'nonexistent-purchaser',
+            $revision,
+            $sheet->dbId,
+            null,
+            null,
+            0,
+            970,
+            'tx-missing-acct'
+        );
+        $tx->activate($revision);
+        $tx->recordDecision(WorkflowStage::CostCenter, Decision::Approve, 'Fine', 'manager-1', 'Manager One', 'COST_CENTER_MANAGER', (string) Uuid::random());
+        $tx->recordDecision(WorkflowStage::Senior, Decision::Approve, 'Reviewed', 'senior-1', 'Senior One', 'SENIOR_MANAGER', (string) Uuid::random());
+
+        self::assertSame(TransactionStatus::SeniorApproved, $tx->status);
+        self::assertSame(WorkflowStage::Finance, $tx->stage);
+
+        $this->container->query(TransactionRevisionRepository::class)->save($revision);
+        $this->container->query(ExpenseTransactionRepository::class)->save($tx);
+
+        $refusal = $this->captureUnsettleable(
+            fn () => $this->service()->recordDecision($tx->id, Decision::Approve, '', $this->commandId('agg-missing'), $tx->lockVersion)
+        );
+
+        self::assertSame('ACCOUNT_NOT_SETTLEABLE', $refusal->errorCode());
+        self::assertCount(
+            0,
+            $this->movements->allOfType(MovementType::Consumption),
+            'missing account refusal produces no movement'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR,
+            $this->account()->balanceMinor,
+            'missing account refusal leaves balance unchanged'
+        );
+        self::assertNotSame(
+            SheetStatus::Completed,
+            $this->sheet()->status,
+            'sheet does not complete on missing account refusal'
+        );
+    }
+
+    public function testLegacyPartiallySettledSheetsRetainTransactionLevelSettlement(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-25');
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-26');
+        $sheet = $this->sheetFixture();
+
+        // Manually create a legacy consumption movement for tx1 (no sheet_public_id),
+        // simulating a sheet that was already partially settled under the legacy mechanism.
+        $account = $this->account();
+        $legacyMovement = $account->consume(
+            $tx1->revision()->amount(),
+            $this->commandId('agg-legacy-1'),
+            $tx1->revision()->publicId,
+            (string) Uuid::random()
+        );
+        $this->movements->save($legacyMovement);
+        $this->accounts->save($account);
+        $this->movements->mapSheetRevisions($sheet->dbId, [$tx1->revision()->publicId]);
+
+        self::assertCount(
+            1,
+            $this->movements->allOfType(MovementType::Consumption),
+            'legacy movement exists for tx1'
+        );
+        self::assertNull(
+            $this->movements->allOfType(MovementType::Consumption)[0]->sheetPublicId,
+            'legacy movement has no sheet_public_id'
+        );
+
+        // Settling tx2 should continue legacy per-transaction settlement, not switch to aggregate.
+        $result = $this->service()->recordDecision($tx2->id, Decision::Approve, '', $this->commandId('agg-legacy-2'), $tx2->lockVersion);
+
+        self::assertCount(
+            2,
+            $this->movements->allOfType(MovementType::Consumption),
+            'legacy sheet continues per-transaction settlement, not aggregate'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR - (2 * self::AMOUNT_MINOR),
+            $this->account()->balanceMinor,
+            'balance decreases by both per-transaction amounts'
+        );
+        self::assertNotNull($result->movement, 'movement is returned in the decision outcome');
+        self::assertNull(
+            $result->movement->sheetPublicId,
+            'legacy per-transaction movement has no sheet_public_id'
+        );
+    }
+
+    public function testReplayedCommandRemainsIdempotent(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-12');
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-13');
+
+        // Two different command IDs for two different transactions
+        $commandId1 = $this->commandId('agg-7a');
+        $commandId2 = $this->commandId('agg-7b');
+        $this->service()->recordDecision($tx1->id, Decision::Approve, '', $commandId1, $tx1->lockVersion);
+        $result1 = $this->service()->recordDecision($tx2->id, Decision::Approve, '', $commandId2, $tx2->lockVersion);
+
+        // Replay the second command — same command ID must return the same result
+        $result2 = $this->service()->recordDecision($tx2->id, Decision::Approve, '', $commandId2, $tx2->lockVersion);
+
+        self::assertCount(
+            1,
+            $this->movements->allOfType(MovementType::Consumption),
+            'replayed command does not create a second movement'
+        );
+        self::assertSame(
+            $result1->movement?->id,
+            $result2->movement?->id,
+            'replay returns the same movement id'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR - (2 * self::AMOUNT_MINOR),
+            $this->account()->balanceMinor,
+            'balance decreased only once'
+        );
+    }
+
+    public function testDifferentCommandIdsCannotCreateDuplicateSheetMovements(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-17');
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-18');
+
+        $this->service()->recordDecision($tx1->id, Decision::Approve, '', $this->commandId('agg-8a'), $tx1->lockVersion);
+        $result = $this->service()->recordDecision($tx2->id, Decision::Approve, '', $this->commandId('agg-8b'), $tx2->lockVersion);
+
+        self::assertCount(
+            1,
+            $this->movements->allOfType(MovementType::Consumption),
+            'only one aggregate movement for the sheet'
+        );
+        self::assertSame(
+            2 * self::AMOUNT_MINOR,
+            $result->movement->amount->minorUnits(),
+            'aggregate movement equals sum of both approved amounts'
+        );
+    }
+
+    public function testAggregateSettledSheetDoesNotCreateDuplicateMovements(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-19');
+        $this->service()->recordDecision($tx1->id, Decision::Approve, '', $this->commandId('agg-9'), $tx1->lockVersion);
+
+        self::assertCount(1, $this->movements->allOfType(MovementType::Consumption));
+        self::assertSame('sheet-1', $this->movements->allOfType(MovementType::Consumption)[0]->sheetPublicId);
+
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-20');
+        $this->service()->recordDecision($tx2->id, Decision::Approve, '', $this->commandId('agg-9b'), $tx2->lockVersion);
+
+        self::assertCount(
+            1,
+            $this->movements->allOfType(MovementType::Consumption),
+            'aggregate-settled sheet does not create duplicate movement'
+        );
+        self::assertSame(
+            self::AMOUNT_MINOR,
+            $this->movements->allOfType(MovementType::Consumption)[0]->amount->minorUnits(),
+            'original aggregate movement unchanged'
+        );
+    }
+
+    public function testPreviouslyCompletedHistoricalSheetRemainsUnchanged(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-21');
+        $this->service()->recordDecision($tx1->id, Decision::Approve, '', $this->commandId('agg-10'), $tx1->lockVersion);
+
+        self::assertSame(
+            SheetStatus::Completed,
+            $this->sheet()->status,
+            'sheet completed after settlement'
+        );
+
+        $movementsBefore = count($this->movements->allOfType(MovementType::Consumption));
+        $balanceBefore = $this->account()->balanceMinor;
+        $sheetStatusBefore = $this->sheet()->status;
+
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-22');
+        $this->service()->recordDecision($tx2->id, Decision::Approve, '', $this->commandId('agg-10b'), $tx2->lockVersion);
+
+        self::assertSame(
+            $movementsBefore,
+            count($this->movements->allOfType(MovementType::Consumption)),
+            'completed sheet: no new movement'
+        );
+        self::assertSame(
+            $balanceBefore,
+            $this->account()->balanceMinor,
+            'completed sheet: no balance change'
+        );
+        self::assertSame(
+            $sheetStatusBefore,
+            $this->sheet()->status,
+            'completed sheet: status unchanged'
+        );
+    }
+
+    public function testAggregateMovementCurrencyAndPrecisionAreCorrect(): void
+    {
+        $tx1 = $this->seniorApprovedTransaction('agg-tx-23');
+        $tx2 = $this->seniorApprovedTransaction('agg-tx-24');
+
+        $this->service()->recordDecision($tx1->id, Decision::Approve, '', $this->commandId('agg-11a'), $tx1->lockVersion);
+        $result = $this->service()->recordDecision($tx2->id, Decision::Approve, '', $this->commandId('agg-11b'), $tx2->lockVersion);
+
+        self::assertCount(1, $this->movements->allOfType(MovementType::Consumption));
+        $movement = $result->movement;
+        self::assertNotNull($movement);
+        self::assertSame(
+            2 * self::AMOUNT_MINOR,
+            $movement->amount->minorUnits(),
+            'exact minor-unit arithmetic for aggregate amount'
+        );
+        self::assertSame(
+            'IRR',
+            (string)$movement->amount->currency(),
+            'movement carries the sheet currency'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR - (2 * self::AMOUNT_MINOR),
+            $movement->balanceAfter->minorUnits(),
+            'balance_after_minor is exact resulting balance'
+        );
+        self::assertSame(
+            self::OPENING_BALANCE_MINOR - (2 * self::AMOUNT_MINOR),
+            $this->account()->balanceMinor,
+            'account balance matches movement balance_after'
+        );
+    }
+
+    // --- FR-040 helpers -------------------------------------------------------
 
 /**
  * Deactivate the seeded account the way the production path does.
