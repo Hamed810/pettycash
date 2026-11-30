@@ -16,7 +16,8 @@ import {
 	listCompletedSheets,
 	getCompletedSheet,
 	type FinanceListParams,
-	type HolderListParams
+	type HolderListParams,
+	type LedgerListParams
 } from '../services/financeApi'
 import { chargeAccount } from '../services/accountsApi'
 import { parseMoneyInput, type MoneyInputError, type MoneyParseResult } from '../utils/moneyInput'
@@ -61,6 +62,7 @@ export const useFinanceStore = defineStore('finance', () => {
 	const selectedHolderName = ref<string | null>(null)
 	const holderAccounts = ref<HolderAccountSummary[]>([])
 	const holderAccountsPage = ref(1)
+	const holderAccountsPageSize = ref(25)
 	const holderAccountsTotal = ref(0)
 	const holderAccountsLoading = ref(false)
 	const holderAccountsError = ref<string | null>(null)
@@ -74,6 +76,10 @@ export const useFinanceStore = defineStore('finance', () => {
 	const ledgerTotal = ref(0)
 	const ledgerLoading = ref(false)
 	const ledgerError = ref<string | null>(null)
+	const ledgerFrom = ref<string | null>(null)
+	const ledgerTo = ref<string | null>(null)
+	const ledgerType = ref<string | null>(null)
+	const ledgerSearch = ref<string | null>(null)
 
 	// --- completed Cost Sheet history slices ---
 	const completedSheets = ref<CompletedSheetSummary[]>([])
@@ -416,6 +422,10 @@ export const useFinanceStore = defineStore('finance', () => {
 		ledgerPage.value = 1
 		ledgerTotal.value = 0
 		ledgerError.value = null
+		ledgerFrom.value = null
+		ledgerTo.value = null
+		ledgerType.value = null
+		ledgerSearch.value = null
 		// Selecting a different account invalidates any recharge draft against the previous one.
 		clearRechargeOnAccountSwitch()
 		if (accountId === null) {
@@ -434,7 +444,12 @@ export const useFinanceStore = defineStore('finance', () => {
 		ledgerLoading.value = true
 		ledgerError.value = null
 		try {
-			const result = await fetchLedger(accountId, { page, pageSize: ledgerPageSize.value })
+			const params: LedgerListParams = { page, pageSize: ledgerPageSize.value }
+			if (ledgerFrom.value !== null) params.from = ledgerFrom.value
+			if (ledgerTo.value !== null) params.to = ledgerTo.value
+			if (ledgerType.value !== null) params.type = ledgerType.value
+			if (ledgerSearch.value !== null) params.search = ledgerSearch.value
+			const result = await fetchLedger(accountId, params)
 			if (selectedAccountId.value !== accountId || request !== ledgerRequest) return
 			ledgerAccount.value = result.account
 			ledgerRows.value = result.items
@@ -452,6 +467,20 @@ export const useFinanceStore = defineStore('finance', () => {
 				ledgerLoading.value = false
 			}
 		}
+	}
+
+	function setLedgerFilters(from: string | null, to: string | null, type: string | null, search: string | null): void {
+		ledgerFrom.value = from
+		ledgerTo.value = to
+		ledgerType.value = type
+		ledgerSearch.value = search
+	}
+
+	function clearLedgerFilters(): void {
+		ledgerFrom.value = null
+		ledgerTo.value = null
+		ledgerType.value = null
+		ledgerSearch.value = null
 	}
 
 	// --- completed Cost Sheet history ---
@@ -538,6 +567,7 @@ export const useFinanceStore = defineStore('finance', () => {
 		selectedHolderName,
 		holderAccounts,
 		holderAccountsPage,
+		holderAccountsPageSize,
 		holderAccountsTotal,
 		holderAccountsLoading,
 		holderAccountsError,
@@ -553,8 +583,14 @@ export const useFinanceStore = defineStore('finance', () => {
 		ledgerTotal,
 		ledgerLoading,
 		ledgerError,
+		ledgerFrom,
+		ledgerTo,
+		ledgerType,
+		ledgerSearch,
 		selectAccount,
 		loadLedger,
+		setLedgerFilters,
+		clearLedgerFilters,
 		// completed history
 		completedSheets,
 		completedSheetsPage,

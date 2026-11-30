@@ -20,8 +20,11 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryAuditEventRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCommandResultRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrencyRepository;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseSheetRepository;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTransactionRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryUserDirectory;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryWorkflowDecisionRepository;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -67,6 +70,9 @@ final class AccountFundingAuditTest extends TestCase
     private InMemoryAccountMovementRepository $movements;
     private InMemoryRoleAssignmentRepository $roleAssignments;
     private InMemoryAuditEventRepository $configurationAudit;
+    private InMemoryExpenseSheetRepository $sheets;
+    private InMemoryExpenseTransactionRepository $transactions;
+    private InMemoryWorkflowDecisionRepository $decisions;
     private AccountService $service;
 
     private const OWNER = 'the-account-owner';
@@ -82,6 +88,9 @@ final class AccountFundingAuditTest extends TestCase
         // The configuration stream. A funding event goes here and nowhere else — FR-056 requires the
         // two streams to stay separately identifiable — so the transaction stream is a separate double.
         $this->configurationAudit = new InMemoryAuditEventRepository();
+        $this->sheets = new InMemoryExpenseSheetRepository();
+        $this->transactions = new InMemoryExpenseTransactionRepository();
+        $this->decisions = new InMemoryWorkflowDecisionRepository();
         $transactionAudit = new InMemoryAuditEventRepository();
 
         $this->service = new AccountService(
@@ -303,10 +312,17 @@ final class AccountFundingAuditTest extends TestCase
         $account = $this->seedAccount(dbId: 1);
         $this->grantRole(self::FINANCE, Role::Finance);
 
-        $scope = new ChargedAccountScope($this->configurationAudit, $this->accounts);
+        $scope = new ChargedAccountScope(
+            $this->configurationAudit,
+            $this->accounts,
+            $this->movements,
+            $this->sheets,
+            $this->transactions,
+            $this->decisions
+        );
         $this->assertSame(
             [],
-            $scope->chargedAccountDbIds(),
+            $scope->chargedAccountDbIds(self::FINANCE),
             'before the charge, FR-055\'s scope is a true zero'
         );
 
@@ -314,7 +330,7 @@ final class AccountFundingAuditTest extends TestCase
 
         $this->assertSame(
             [$account->dbId],
-            $scope->chargedAccountDbIds(),
+            $scope->chargedAccountDbIds(self::FINANCE),
             'a funded account is in scope with no settlement recorded'
         );
     }
@@ -352,10 +368,17 @@ final class AccountFundingAuditTest extends TestCase
             )
         );
 
-        $scope = new ChargedAccountScope($this->configurationAudit, $this->accounts);
+        $scope = new ChargedAccountScope(
+            $this->configurationAudit,
+            $this->accounts,
+            $this->movements,
+            $this->sheets,
+            $this->transactions,
+            $this->decisions
+        );
         $this->assertSame(
             [],
-            $scope->chargedAccountDbIds(),
+            $scope->chargedAccountDbIds(self::FINANCE),
             'deactivating an account is touching it, not charging it'
         );
     }

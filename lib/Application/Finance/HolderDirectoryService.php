@@ -6,6 +6,7 @@ namespace OCA\PettyCash\Application\Finance;
 
 use InvalidArgumentException;
 use OCA\PettyCash\Application\Port\UserDirectory;
+use OCA\PettyCash\Domain\Shared\Money;
 
 /**
  * Feature 008 — the holder directory read (T006/T007).
@@ -14,6 +15,12 @@ use OCA\PettyCash\Application\Port\UserDirectory;
  * the grouped `pettycash_accounts.user_uid` set. This service reads that population and never
  * enumerates or searches the Nextcloud user directory. A user with no account can never enter the
  * population, and display-name resolution can neither add nor remove a holder.
+ *
+ * ## IRR balance (T023)
+ *
+ * Each holder summary carries `irrBalance`: the authoritative current balance of the holder's IRR
+ * account, computed in one batched read over `pettycash_accounts` where `currency = IRR`.
+ * `null` means the holder has no IRR account (distinct from a genuine zero balance).
  *
  * ## No-search pagination
  *
@@ -68,9 +75,10 @@ final class HolderDirectoryService
             $count = $this->query->holderCount();
             $pageRows = $this->query->holderPage(($page - 1) * $pageSize, $pageSize);
             $cache = [];
+            $irrBalances = $this->query->holderIrrBalances(array_column($pageRows, 'userId'));
             $items = array_map(
-                function (array $row) use (&$cache): array {
-                    return $this->toHolder($row, $cache);
+                function (array $row) use (&$cache, $irrBalances): array {
+                    return $this->toHolder($row, $cache, $irrBalances);
                 },
                 $pageRows
             );
@@ -84,16 +92,20 @@ final class HolderDirectoryService
         $cache = [];
         $matched = [];
         foreach ($fullPopulation as $row) {
-            $holder = $this->toHolder($row, $cache);
+            $holder = $this->toHolder($row, $cache, []);
             if ($this->matches($holder, $term)) {
                 $matched[] = $holder;
             }
         }
 
         $total = count($matched);
+        $irrBalances = $this->query->holderIrrBalances(array_column($matched, 'userId'));
 
         return [
-            'items' => array_slice($matched, ($page - 1) * $pageSize, $pageSize),
+            'items' => array_map(
+                fn (array $holder) => $holder + ['irrBalance' => $irrBalances[$holder['userId']] ?? null],
+                array_slice($matched, ($page - 1) * $pageSize, $pageSize)
+            ),
             'page' => $page,
             'pageSize' => $pageSize,
             'total' => $total,
@@ -116,13 +128,15 @@ final class HolderDirectoryService
     /**
      * Build a holder summary from a grouped population row, resolving the display name only for this
      * account-owning uid. `$cache` is the per-operation display-name cache so a uid (which appears
-     * once per grouped row) is never resolved twice during one request.
+     * once per grouped row) is never resolved twice during one request. `$irrBalances` maps user uid
+     * to the holder's IRR balance (or `null` when the holder has no IRR account).
      *
      * @param array{userId: string, accountCount: int, activeAccountCount: int} $row
      * @param array<string, string> $cache
-     * @return array{userId: string, displayName: string, accountCount: int, activeAccountCount: int, status: string}
+     * @param array<string, ?Money> $irrBalances
+     * @return array{userId: string, displayName: string, accountCount: int, activeAccountCount: int, status: string, irrBalance: ?Money}
      */
-    private function toHolder(array $row, array &$cache): array
+    private function toHolder(array $row, array &$cache, array $irrBalances): array
     {
         $userId = $row['userId'];
         $accountCount = $row['accountCount'];
@@ -134,6 +148,7 @@ final class HolderDirectoryService
             'accountCount' => $accountCount,
             'activeAccountCount' => $activeAccountCount,
             'status' => $this->deriveStatus($activeAccountCount, $accountCount),
+            'irrBalance' => $irrBalances[$userId] ?? null,
         ];
     }
 

@@ -1185,6 +1185,15 @@ final class FakeFinanceRead implements FinanceRead
     /** @var int */
     public int $allHoldersCalls = 0;
 
+    /** @var array<string, ?\OCA\PettyCash\Domain\Shared\Money> */
+    public array $irrBalances = [];
+
+    /** @var int */
+    public int $irrBalancesCalls = 0;
+
+    /** @var list<string>|null */
+    public ?array $lastIrrBalancesInput = null;
+
     /** @var array<string, array{sheetId: string, sheetTitle: string}> */
     public array $ledgerContext = [];
 
@@ -1218,6 +1227,17 @@ final class FakeFinanceRead implements FinanceRead
     {
         $this->allHoldersCalls++;
         return $this->holders;
+    }
+
+    public function holderIrrBalances(array $userIds): array
+    {
+        $this->irrBalancesCalls++;
+        $this->lastIrrBalancesInput = $userIds;
+        $result = [];
+        foreach ($userIds as $uid) {
+            $result[$uid] = $this->irrBalances[$uid] ?? null;
+        }
+        return $result;
     }
 
     public function accountActivityFor(array $dbIds): array
@@ -1315,6 +1335,49 @@ final class FakeLedgerMovements implements AccountMovementRepository
         $this->countCalls++;
 
         return $this->total;
+    }
+
+    /** @param array{from?: DateTimeImmutable, to?: DateTimeImmutable, type?: MovementType, search?: string|null} $filters */
+    public function findByAccountIdPagedFiltered(
+        int $accountId,
+        int $offset,
+        int $limit,
+        array $filters
+    ): array {
+        $this->pageCalls++;
+        $this->pageRequests[] = ['accountId' => $accountId, 'offset' => $offset, 'limit' => $limit];
+
+        return array_slice($this->page, $offset, $limit);
+    }
+
+    /** @param array{from?: DateTimeImmutable, to?: DateTimeImmutable, type?: MovementType, search?: string|null} $filters */
+    public function countByAccountIdFiltered(int $accountId, array $filters): int
+    {
+        $this->countCalls++;
+
+        return $this->total;
+    }
+
+    public function findAggregateMovementBySheetPublicId(string $sheetPublicId): ?AccountMovement
+    {
+        return null;
+    }
+
+    public function findLegacyConsumptionMovementsForSheetId(int $sheetDbId): array
+    {
+        return [];
+    }
+
+    /** @return list<AccountMovement> */
+    public function findAggregateMovements(): array
+    {
+        return [];
+    }
+
+    /** @return list<string> */
+    public function findAggregateMovementIds(): array
+    {
+        return [];
     }
 
     public function save(AccountMovement $movement): void

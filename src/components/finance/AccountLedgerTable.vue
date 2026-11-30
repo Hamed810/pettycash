@@ -27,14 +27,89 @@ watch(
 	}
 )
 
+watch(
+	() => store.ledgerFrom,
+	() => {
+		if (props.accountId !== null) void store.loadLedger(1)
+	}
+)
+
+watch(
+	() => store.ledgerTo,
+	() => {
+		if (props.accountId !== null) void store.loadLedger(1)
+	}
+)
+
+watch(
+	() => store.ledgerType,
+	() => {
+		if (props.accountId !== null) void store.loadLedger(1)
+	}
+)
+
+watch(
+	() => store.ledgerSearch,
+	() => {
+		if (props.accountId !== null) void store.loadLedger(1)
+	}
+)
+
 function loadPage(page: number): void {
 	store.loadLedger(page)
+}
+
+function clearFilters(): void {
+	store.clearLedgerFilters()
+	if (props.accountId !== null) void store.loadLedger(1)
 }
 </script>
 
 <template>
 	<section class="account-ledger-table" data-testid="account-ledger-table">
 		<h2 class="account-ledger-table__title">{{ t('pettycash', 'financeLedger.title') }}</h2>
+
+		<div class="account-ledger-table__filters">
+			<label class="account-ledger-table__filter-field">
+				<span>{{ t('pettycash', 'financeLedger.filter.from') }}</span>
+				<input
+					type="date"
+					:model-value="store.ledgerFrom"
+					@input="store.setLedgerFilters(($event.target as HTMLInputElement).value, store.ledgerTo, store.ledgerType, store.ledgerSearch)"
+				/>
+			</label>
+			<label class="account-ledger-table__filter-field">
+				<span>{{ t('pettycash', 'financeLedger.filter.to') }}</span>
+				<input
+					type="date"
+					:model-value="store.ledgerTo"
+					@input="store.setLedgerFilters(store.ledgerFrom, ($event.target as HTMLInputElement).value, store.ledgerType, store.ledgerSearch)"
+				/>
+			</label>
+			<label class="account-ledger-table__filter-field">
+				<span>{{ t('pettycash', 'financeLedger.filter.type') }}</span>
+				<select
+					:model-value="store.ledgerType"
+					@change="store.setLedgerFilters(store.ledgerFrom, store.ledgerTo, ($event.target as HTMLSelectElement).value, store.ledgerSearch)"
+				>
+					<option :value="null">{{ t('pettycash', 'financeLedger.filter.typeAll') }}</option>
+					<option value="CHARGE">{{ t('pettycash', 'financeLedger.filter.typeCharge') }}</option>
+					<option value="CONSUMPTION">{{ t('pettycash', 'financeLedger.filter.typeExpense') }}</option>
+				</select>
+			</label>
+			<label class="account-ledger-table__filter-field account-ledger-table__filter-field--search">
+				<span>{{ t('pettycash', 'financeLedger.filter.search') }}</span>
+				<input
+					type="search"
+					:model-value="store.ledgerSearch"
+					@input="store.setLedgerFilters(store.ledgerFrom, store.ledgerTo, store.ledgerType, ($event.target as HTMLInputElement).value)"
+					:placeholder="t('pettycash', 'financeLedger.filter.searchPlaceholder')"
+				/>
+			</label>
+			<button class="account-ledger-table__filter-clear" @click="clearFilters">
+				{{ t('pettycash', 'financeLedger.filter.clear') }}
+			</button>
+		</div>
 
 		<div v-if="store.ledgerLoading" class="account-ledger-table__state" data-testid="ledger-loading">
 			{{ t('pettycash', 'common.loading') }}
@@ -220,5 +295,58 @@ function loadPage(page: number): void {
 		flex-wrap: wrap;
 		gap: 8px;
 	}
+}
+
+.account-ledger-table__filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: center;
+	margin-bottom: 16px;
+	padding: 0 12px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	background-color: var(--color-main-background);
+}
+
+.account-ledger-table__filter-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: var(--font-size-floor);
+}
+
+.account-ledger-table__filter-field span {
+	font-weight: 600;
+	color: var(--color-main-text);
+}
+
+.account-ledger-table__filter-field input,
+.account-ledger-table__filter-field select {
+	height: 32px;
+	padding: 4px 8px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	font-size: var(--font-size-floor);
+}
+
+.account-ledger-table__filter-field--search {
+	flex: 1;
+	min-width: 180px;
+}
+
+.account-ledger-table__filter-clear {
+	height: 32px;
+	padding: 4px 12px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	background-color: var(--color-main-background);
+	color: var(--color-main-text);
+	cursor: pointer;
+	font-size: var(--font-size-floor);
+}
+
+.account-ledger-table__filter-clear:hover {
+	background-color: var(--color-main-background-hover, #f5f5f5);
 }
 </style>

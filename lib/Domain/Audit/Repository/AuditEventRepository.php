@@ -53,5 +53,41 @@ interface AuditEventRepository
      * @return list<string>
      */
     public function findEntityIdsByEventType(string $eventType, int $offset = 0, int $limit = 1000): array;
+
+    /**
+     * The distinct subjects one actor has been recorded against for an event type, as `entity_id`
+     * values.
+     *
+     * A04: charged-account reporting eligibility is per-officer. An officer's charged accounts are
+     * the subjects of that officer's own funding/charging events — not every event in the stream.
+     * A rejecting trigger actor who wrote no charge appears nowhere here.
+     *
+     * Only the configuration stream defines `entity_id`; on the transaction stream this refuses.
+     *
+     * @return list<string>
+     */
+    public function findEntityIdsByEventTypeForActor(string $eventType, string $actorUid, int $offset = 0, int $limit = 1000): array;
+
+    /**
+     * Entity IDs an officer has personally funded or charged, as their `entity_id` values.
+     *
+     * Returns `ACCOUNT_FUNDED` and `ACCOUNT_CHARGED` events where `actor_uid` matches, but
+     * excludes `ACCOUNT_CHARGED` events whose `after_json.movement_id` references an aggregate
+     * (sheet-level) movement. Aggregate-settlement charges are recorded truthfully for audit
+     * purposes — attributed to the trigger actor — but must not independently grant charged-account
+     * eligibility to that actor. Eligibility from aggregate settlement comes only through source
+     * #3 (effective approval contribution), not from the trigger's own charge event.
+     *
+     * An actor who wrote a legacy charge on an account that was later also charged by an aggregate
+     * movement keeps eligibility from the legacy charge only if the legacy charge's movement_id is
+     * not itself an aggregate movement — legacy movements carry `sheet_public_id = NULL`.
+     *
+     * Only the configuration stream defines `entity_id`; on the transaction stream this refuses.
+     *
+     * @param list<string> $aggregateMovementIds public UUIDs of aggregate movements
+     * @return list<string>
+     */
+    public function findChargeEntityIdsForActor(string $actorUid, array $aggregateMovementIds): array;
+
     public function save(AuditEvent $event): void;
 }

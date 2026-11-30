@@ -241,6 +241,33 @@ final class InMemoryAccountMovementRepository implements AccountMovementReposito
         return null;
     }
 
+    /** @return list<AccountMovement> */
+    public function findAggregateMovements(): array
+    {
+        return array_values(array_filter(
+            $this->movements,
+            static function (AccountMovement $m): bool {
+                return $m->type === MovementType::Consumption && $m->sheetPublicId !== null;
+            }
+        ));
+    }
+
+    /** @return list<string> */
+    public function findAggregateMovementIds(): array
+    {
+        $ids = [];
+        foreach ($this->movements as $movement) {
+            if ($movement->type === MovementType::Consumption
+                && $movement->sheetPublicId !== null
+                && $movement->id !== null) {
+                $ids[$movement->id] = true;
+            }
+        }
+        $ids = array_keys($ids);
+        sort($ids);
+        return $ids;
+    }
+
     /**
      * Legacy per-transaction consumption movements belonging to this sheet's transactions.
      *

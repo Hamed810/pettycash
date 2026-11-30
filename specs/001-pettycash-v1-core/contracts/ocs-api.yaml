@@ -1918,7 +1918,7 @@ components:
         displayName: { type: string }
     HolderSummary:
       type: object
-      required: [userId, displayName, accountCount, activeAccountCount, status]
+      required: [userId, displayName, accountCount, activeAccountCount, status, irrBalance]
       properties:
         userId: { type: string }
         displayName:
@@ -1926,6 +1926,11 @@ components:
           description: Resolved server-side only for account-owning uids; falls back to the uid
         accountCount: { type: integer, minimum: 1 }
         activeAccountCount: { type: integer, minimum: 0 }
+        irrBalance:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Authoritative current balance of the holder's IRR account; null when the holder has no IRR account, zero when the IRR account has a zero balance.
         status:
           type: string
           enum: [ACTIVE, INACTIVE, MIXED]

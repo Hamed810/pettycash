@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace OCA\PettyCash\Controller;
 
+use DateTimeImmutable;
 use InvalidArgumentException;
+use OCA\PettyCash\Application\Account\MovementFilters;
 use OCA\PettyCash\Application\Finance\FinanceAccess;
 use OCA\PettyCash\Application\Finance\FinanceLedgerService;
 use OCA\PettyCash\Application\Finance\CompletedSheetHistoryService;
 use OCA\PettyCash\Application\Finance\HolderDirectoryService;
 use OCA\PettyCash\Application\Port\UserDirectory;
+use OCA\PettyCash\Domain\Shared\Enum\MovementType;
 use OCA\PettyCash\Infrastructure\Http\FinancePayloadFormatter;
 use OCA\PettyCash\Infrastructure\Http\OcsErrorMapper;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -116,14 +119,30 @@ class FinanceManagementController extends OCSController
      * Negative balances pass through unchanged. No mutation capability is exposed.
      */
     #[NoAdminRequired]
-    public function ledger(string $accountId, int $page = 1, int $pageSize = 25): DataResponse
+    public function ledger(
+        string $accountId,
+        int $page = 1,
+        int $pageSize = 25,
+        ?string $from = null,
+        ?string $to = null,
+        ?string $type = null,
+        ?string $search = null
+    ): DataResponse
     {
         if (!$this->financeAccess->hasEffectiveFinanceAssignment()) {
             return $this->ocsErrorMapper->forbidden('Finance access is required');
         }
 
         try {
-            $ledger = $this->financeLedger->ledger($accountId, $page, $pageSize);
+            $filters = null;
+            if ($from !== null || $to !== null || $type !== null || $search !== null) {
+                $fromDt = $from !== null ? new DateTimeImmutable($from . 'T00:00:00+00:00') : null;
+                $toDt = $to !== null ? new DateTimeImmutable($to . 'T23:59:59.999999+00:00') : null;
+                $typeEnum = $type !== null ? MovementType::from($type) : null;
+                $filters = new MovementFilters($fromDt, $toDt, $typeEnum, $search !== null ? trim($search) : null);
+            }
+
+            $ledger = $this->financeLedger->ledger($accountId, $page, $pageSize, $filters);
             if ($ledger === null) {
                 return $this->ocsErrorMapper->notFound('No petty-cash account exists with this id');
             }
@@ -210,6 +229,9 @@ class FinanceManagementController extends OCSController
         $field = match (true) {
             str_starts_with($message, 'pageSize') => 'pageSize',
             str_starts_with($message, 'search') => 'search',
+            str_starts_with($message, 'from') => 'from',
+            str_starts_with($message, 'to') => 'to',
+            str_starts_with($message, 'type') => 'type',
             default => 'page',
         };
 

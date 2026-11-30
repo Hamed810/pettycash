@@ -303,16 +303,16 @@ class ReportController extends OCSController
      * Accounts, scoped by FR-055 and FR-016.
      *
      * The rule the clarification settled: an actor sees their own accounts; a finance officer
-     * additionally sees the accounts that have been charged; an administrator sees all.
+     * additionally sees the accounts that *that officer* has charged; an administrator sees all.
      *
-     * "Charged at all" rather than "charged by this officer", because FR-016 puts every finance
-     * officer on one shared queue — a charge is a fact about the instance, and an officer who cannot
-     * see an account another officer charged cannot work that account's queue. `ChargedAccountScope`
-     * answers that instance-wide question; nothing here narrows it to the caller.
+     * "Charged by this officer" rather than "charged at all", because A04 makes charged-account
+     * reporting eligibility per-officer: an officer's charged accounts are the subjects of their
+     * own funding/charging configuration audit events. A rejecting trigger actor who wrote no
+     * charge gains no eligibility from the rejection. `ChargedAccountScope` answers that
+     * per-officer question, scoped to `$uid`.
      *
      * A non-finance actor is left with their own accounts, which is what this returned before T299
-     * and is still correct for them. The change is that a finance officer no longer sees strictly
-     * fewer accounts than the rule allows.
+     * and is still correct for them.
      *
      * ## Why each row carries its movements
      *
@@ -354,7 +354,7 @@ class ReportController extends OCSController
         $own = $this->accounts->findActiveByUserUid($uid);
 
         $charged = $scope->hasRole(\OCA\PettyCash\Domain\Shared\Enum\Role::Finance)
-            ? $this->chargedAccounts->chargedAccountDbIds()
+            ? $this->chargedAccounts->chargedAccountDbIds($uid)
             : [];
 
         // An administrator already sees the instance, so the charged lookup would only add a query

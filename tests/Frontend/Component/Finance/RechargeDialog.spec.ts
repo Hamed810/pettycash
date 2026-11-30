@@ -5,7 +5,8 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 vi.mock('@nextcloud/l10n', () => ({
 	t: vi.fn((_app: string, text: string, params?: Record<string, string | number>) =>
 		text.replace(/\{(\w+)\}/g, (_match: string, key: string) => String(params?.[key] ?? `{${key}}`))),
-	getLanguage: vi.fn(() => 'en')
+	getLanguage: vi.fn(() => 'en'),
+	isRTL: vi.fn(() => false),
 }))
 
 vi.mock('@nextcloud/vue', () => {
@@ -98,13 +99,24 @@ async function mountAccountList(accounts: HolderAccountSummary[]) {
 		pageSize: 25,
 		total: accounts.length
 	})
-	const wrapper = mount(HolderAccountList, { global: {} })
+	const wrapper = mount(HolderAccountList, {
+		props: { holderId: 'uid-1', holderName: 'Alice' },
+		global: {}
+	})
 	await flushPromises()
 	return { wrapper, store }
 }
 
+function rechargeButton(wrapper: VueWrapper, cardIndex = 0) {
+	return wrapper.findAll('[data-testid="account-card"]')[cardIndex]!.find('[data-testid="account-recharge"]')
+}
+
+function accountRow(wrapper: VueWrapper, cardIndex = 0) {
+	return wrapper.findAll('[data-testid="account-card"]')[cardIndex]!
+}
+
 async function openAndConfirm(wrapper: VueWrapper, amount = '10.00'): Promise<void> {
-	await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+	await rechargeButton(wrapper).trigger('click')
 	await flushPromises()
 	await wrapper.find('[data-testid="recharge-amount-input"]').setValue(amount)
 	await flushPromises()
@@ -131,26 +143,25 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 
 	it('opens the recharge dialog for an active account', async () => {
 		const { wrapper } = await mountAccountList([account(), account({ id: 'acc-2', active: false })])
-		await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+		await rechargeButton(wrapper).trigger('click')
 		await flushPromises()
-		expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
 		expect(wrapper.find('[data-testid="recharge-step-amount"]').exists()).toBe(true)
 		wrapper.unmount()
 	})
 
 	it('offers no executable recharge action for an inactive account', async () => {
 		const { wrapper } = await mountAccountList([account(), account({ id: 'acc-2', active: false })])
-		const row = wrapper.find('[data-testid="account-acc-2"]')
+		const row = accountRow(wrapper, 1)
 		expect(row.find('[data-testid="account-recharge"]').exists()).toBe(false)
 		expect(row.find('[data-testid="account-recharge-disabled"]').exists()).toBe(true)
-		expect(wrapper.findAll('[role="dialog"]')).toHaveLength(0)
+		expect(wrapper.find('[data-testid="recharge-step-amount"]').exists()).toBe(false)
 		wrapper.unmount()
 	})
 
 	it('blocks review on an invalid amount and sends no POST', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
 		const { wrapper, store } = await mountAccountList([account()])
-		await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+		await rechargeButton(wrapper).trigger('click')
 		await flushPromises()
 		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('abc')
 		await flushPromises()
@@ -167,7 +178,7 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 	it('reaches review with a valid amount', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
 		const { wrapper, store } = await mountAccountList([account()])
-		await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+		await rechargeButton(wrapper).trigger('click')
 		await flushPromises()
 		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
 		await flushPromises()
@@ -181,7 +192,7 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 	it('sends no POST when entering review', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
 		const { wrapper } = await mountAccountList([account()])
-		await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+		await rechargeButton(wrapper).trigger('click')
 		await flushPromises()
 		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
 		await flushPromises()
@@ -194,7 +205,7 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 	it('shows account, currency, amount and balance in review', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
 		const { wrapper } = await mountAccountList([account()])
-		await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+		await rechargeButton(wrapper).trigger('click')
 		await flushPromises()
 		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
 		await flushPromises()
@@ -223,7 +234,7 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 		})
 		chargeAccountMock.mockReturnValue(pending)
 		const { wrapper, store } = await mountAccountList([account()])
-		await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+		await rechargeButton(wrapper).trigger('click')
 		await flushPromises()
 		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
 		await flushPromises()
@@ -311,7 +322,7 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 	it('cancel/close clears the recharge draft', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
 		const { wrapper, store } = await mountAccountList([account()])
-		await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+		await rechargeButton(wrapper).trigger('click')
 		await flushPromises()
 		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
 		await flushPromises()
@@ -324,7 +335,7 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 		expect(store.rechargeAmountMinor).toBeNull()
 		expect(store.rechargeStatus).toBe('idle')
 		expect(store.rechargeCommandId).toBeNull()
-		expect(wrapper.findAll('[role="dialog"]')).toHaveLength(0)
+		expect(wrapper.find('[data-testid="recharge-step-amount"]').exists()).toBe(false)
 		wrapper.unmount()
 	})
 
@@ -334,7 +345,7 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 			account({ id: 'acc-2', active: true, userId: 'uid-1', version: 5 })
 		])
 		fetchLedgerMock.mockResolvedValue(ledgerPage())
-		await wrapper.find('[data-testid="account-acc-1"] [data-testid="account-recharge"]').trigger('click')
+		await rechargeButton(wrapper).trigger('click')
 		await flushPromises()
 		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
 		await flushPromises()

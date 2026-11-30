@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace OCA\PettyCash\Application\Finance;
 
+use DateTimeImmutable;
 use InvalidArgumentException;
+use OCA\PettyCash\Application\Account\MovementFilters;
 use OCA\PettyCash\Application\DataIntegrity\UnreadableRecordData;
 use OCA\PettyCash\Domain\Account\AccountMovement;
 use OCA\PettyCash\Domain\Account\PettyCashAccount;
@@ -134,7 +136,12 @@ final class FinanceLedgerService
      *     total: int
      * }|null `null` when the account public id does not resolve
      */
-    public function ledger(string $accountId, int $page = 1, int $pageSize = 25): ?array
+    public function ledger(
+        string $accountId,
+        int $page = 1,
+        int $pageSize = 25,
+        ?MovementFilters $filters = null
+    ): ?array
     {
         if ($page < 1) {
             throw new InvalidArgumentException('page must be 1 or greater');
@@ -149,12 +156,33 @@ final class FinanceLedgerService
         }
 
         $accountDbId = (int) $account->dbId;
-        $total = $this->movements->countByAccountId($accountDbId);
-        $pageRows = $this->movements->findByAccountIdPaged(
-            $accountDbId,
-            ($page - 1) * $pageSize,
-            $pageSize
-        );
+
+        if ($filters !== null) {
+            $total = $this->movements->countByAccountIdFiltered($accountDbId, [
+                'from' => $filters->from,
+                'to' => $filters->to,
+                'type' => $filters->type,
+                'search' => $filters->search,
+            ]);
+            $pageRows = $this->movements->findByAccountIdPagedFiltered(
+                $accountDbId,
+                ($page - 1) * $pageSize,
+                $pageSize,
+                [
+                    'from' => $filters->from,
+                    'to' => $filters->to,
+                    'type' => $filters->type,
+                    'search' => $filters->search,
+                ]
+            );
+        } else {
+            $total = $this->movements->countByAccountId($accountDbId);
+            $pageRows = $this->movements->findByAccountIdPaged(
+                $accountDbId,
+                ($page - 1) * $pageSize,
+                $pageSize
+            );
+        }
 
         // The header's last-movement timestamp is the authoritative maximum over the account, not the
         // top row of this page: on page 2 the two are different facts, and reporting the page's first

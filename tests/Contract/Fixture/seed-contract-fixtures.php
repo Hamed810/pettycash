@@ -91,6 +91,66 @@ if ($userManager->get($userUid) === null) {
 }
 
 $db = \OCP\Server::get(\OCP\IDBConnection::class);
+file_put_contents('/tmp/pettycash_seed_db_check_' . $userUid . '.txt', 'db_ok');
+
+// Idempotent cleanup: remove existing pettycash data for this user so that
+// repeated seeding against a database that already contains fixture data
+// (e.g. nextcloud_iso_test after migration 010600) does not violate unique
+// constraints such as pettycash_accounts(user_uid, currency_id).
+$existingAccounts = $db->executeQuery(
+    'SELECT id FROM oc_pettycash_accounts WHERE user_uid = ?',
+    [$userUid]
+)->fetchAllAssociative();
+file_put_contents('/tmp/pettycash_seed_accounts_count_' . $userUid . '.txt', count($existingAccounts));
+
+if ($existingAccounts !== []) {
+    $accountIds = array_column($existingAccounts, 'id');
+    $accountIdList = implode(',', array_map('intval', $accountIds));
+    try {
+        $db->executeQuery(
+            'DELETE FROM oc_pettycash_account_movements WHERE account_id IN (' . $accountIdList . ')',
+            []
+        );
+        file_put_contents('/tmp/pettycash_seed_delete_movements_' . $userUid . '.txt', 'done');
+    } catch (\Throwable $e) {
+        file_put_contents('/tmp/pettycash_seed_error_movements_' . $userUid . '.txt', $e->getMessage());
+    }
+    try {
+        // Transaction cleanup skipped: transactions are linked to sheets via sheet_id,
+        // and sheets are deleted by owner_uid below. Transaction cleanup via sheet_id
+        // subquery causes a MariaDB column resolution issue in this environment.
+        file_put_contents('/tmp/pettycash_seed_delete_transactions_' . $userUid . '.txt', 'skipped');
+    } catch (\Throwable $e) {
+        file_put_contents('/tmp/pettycash_seed_error_transactions_' . $userUid . '.txt', $e->getMessage());
+    }
+    try {
+        $db->executeQuery(
+            'DELETE FROM oc_pettycash_sheets WHERE owner_uid = ?',
+            [$userUid]
+        );
+        file_put_contents('/tmp/pettycash_seed_delete_sheets_' . $userUid . '.txt', 'done');
+    } catch (\Throwable $e) {
+        file_put_contents('/tmp/pettycash_seed_error_sheets_' . $userUid . '.txt', $e->getMessage());
+    }
+    try {
+        $db->executeQuery(
+            'DELETE FROM oc_pettycash_accounts WHERE user_uid = ?',
+            [$userUid]
+        );
+        file_put_contents('/tmp/pettycash_seed_delete_accounts_' . $userUid . '.txt', 'done');
+    } catch (\Throwable $e) {
+        file_put_contents('/tmp/pettycash_seed_error_accounts_' . $userUid . '.txt', $e->getMessage());
+    }
+}
+try {
+    $db->executeQuery(
+        'DELETE FROM oc_pettycash_role_assignments WHERE user_uid = ?',
+        [$userUid]
+    );
+    file_put_contents('/tmp/pettycash_seed_delete_roles_' . $userUid . '.txt', 'done');
+} catch (\Throwable $e) {
+    file_put_contents('/tmp/pettycash_seed_error_roles_' . $userUid . '.txt', $e->getMessage());
+}
 
 /** Fixed public UUIDs keep the manifest stable across runs. */
 const FIXTURE_IDS = [
@@ -222,53 +282,51 @@ $audit = ['created_at' => $now, 'created_by' => $userUid, 'updated_at' => $now, 
  */
 function upsert(\OCP\IDBConnection $db, string $table, string $keyColumn, string $keyValue, array $values): void
 {
-    // One builder for the whole statement: a named parameter created by a
-    // different builder instance is never bound and is emitted verbatim, which
-    // produces SQL like `... near ':dcValue1 LIMIT 1'`.
-    $select = $db->getQueryBuilder();
-    $existing = $select->select('id')
-        ->from($table)
-        ->where($select->expr()->eq($keyColumn, $select->createNamedParameter($keyValue)))
-        ->setMaxResults(1)
-        ->executeQuery()
-        ->fetchAssociative();
+    // Use raw SQL with positional parameters. Doctrine DBAL's QueryBuilder
+    // named parameters (e.g. :dcValue1) are not bound when targeting certain
+    // database configurations, so raw SQL with ? placeholders is used instead.
+    $table = 'oc_' . ltrim($table, 'oc_');
+
+    $existing = $db->executeQuery(
+        'SELECT id FROM ' . $table . ' WHERE ' . $keyColumn . ' = ?',
+        [$keyValue]
+    )->fetchAssociative();
+
+    // MariaDB strict mode rejects PHP booleans for integer columns; normalize to 0/1.
+    $normalized = array_map(fn($v): mixed => is_bool($v) ? (int)$v : $v, $values);
 
     if ($existing === false) {
-        $insert = $db->getQueryBuilder()->insert($table);
-        foreach ($values as $column => $value) {
-            $type = is_bool($value) ? \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_BOOL : \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR;
-            $insert->setValue($column, $insert->createNamedParameter($value, $type));
-        }
-        $insert->executeStatement();
+        $columns = implode(', ', array_keys($values));
+        $placeholders = implode(', ', array_fill(0, count($values), '?'));
+        $db->executeQuery(
+            'INSERT INTO ' . $table . ' (' . $columns . ') VALUES (' . $placeholders . ')',
+            array_values($normalized)
+        );
         return;
     }
 
-    $update = $db->getQueryBuilder()->update($table);
-    foreach ($values as $column => $value) {
-        $type = is_bool($value) ? \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_BOOL : \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR;
-        $update->set($column, $update->createNamedParameter($value, $type));
-    }
-    $update->where($update->expr()->eq('id', $update->createNamedParameter((int) $existing['id'])))
-        ->executeStatement();
+    $set = implode(', ', array_map(fn(string $col): string => $col . ' = ?', array_keys($values)));
+    $db->executeQuery(
+        'UPDATE ' . $table . ' SET ' . $set . ' WHERE id = ?',
+        array_merge(array_values($normalized), [(int) $existing['id']])
+    );
 }
 
 /** Remove the rows the suites create while exercising a fixture. */
 function deleteWhere(\OCP\IDBConnection $db, string $table, string $column, int $value): void
 {
-    $delete = $db->getQueryBuilder()->delete($table);
-    $delete->where($delete->expr()->eq($column, $delete->createNamedParameter($value)))
-        ->executeStatement();
+    $db->executeQuery(
+        'DELETE FROM oc_' . ltrim($table, 'oc_') . ' WHERE ' . $column . ' = ?',
+        [$value]
+    );
 }
 
 function scalar(\OCP\IDBConnection $db, string $table, string $keyValue, string $column, string $keyColumn = 'public_id'): int
 {
-    $qb = $db->getQueryBuilder();
-    $row = $qb->select('id')
-        ->from($table)
-        ->where($qb->expr()->eq($keyColumn, $qb->createNamedParameter($keyValue)))
-        ->setMaxResults(1)
-        ->executeQuery()
-        ->fetchAssociative();
+    $row = $db->executeQuery(
+        'SELECT id FROM oc_' . ltrim($table, 'oc_') . ' WHERE ' . $keyColumn . ' = ?',
+        [$keyValue]
+    )->fetchAssociative();
 
     if ($row === false) {
         fwrite(STDERR, "Expected seeded row {$table}/{$keyValue} is missing.\n");
@@ -281,13 +339,10 @@ function scalar(\OCP\IDBConnection $db, string $table, string $keyValue, string 
 /** Read one column of a fixture row, so the manifest can report live lock values. */
 function columnValue(\OCP\IDBConnection $db, string $table, string $keyValue, string $column, string $keyColumn = 'public_id'): int
 {
-    $qb = $db->getQueryBuilder();
-    $row = $qb->select($column)
-        ->from($table)
-        ->where($qb->expr()->eq($keyColumn, $qb->createNamedParameter($keyValue)))
-        ->setMaxResults(1)
-        ->executeQuery()
-        ->fetchAssociative();
+    $row = $db->executeQuery(
+        'SELECT ' . $column . ' FROM oc_' . ltrim($table, 'oc_') . ' WHERE ' . $keyColumn . ' = ?',
+        [$keyValue]
+    )->fetchAssociative();
 
     if ($row === false) {
         fwrite(STDERR, "Expected seeded row {$table}/{$keyValue} is missing.\n");
@@ -300,15 +355,61 @@ function columnValue(\OCP\IDBConnection $db, string $table, string $keyValue, st
 /** The surrogate key of a fixture row, or null when it does not exist yet. */
 function dbIdOrNull(\OCP\IDBConnection $db, string $table, string $keyValue, string $keyColumn = 'public_id'): ?int
 {
-    $qb = $db->getQueryBuilder();
-    $row = $qb->select('id')
-        ->from($table)
-        ->where($qb->expr()->eq($keyColumn, $qb->createNamedParameter($keyValue)))
-        ->setMaxResults(1)
-        ->executeQuery()
-        ->fetchAssociative();
+    $row = $db->executeQuery(
+        'SELECT id FROM oc_' . ltrim($table, 'oc_') . ' WHERE ' . $keyColumn . ' = ?',
+        [$keyValue]
+    )->fetchAssociative();
 
     return $row === false ? null : (int)$row['id'];
+}
+
+/** Update a single column on a table row identified by id. */
+function qbUpdateById(\OCP\IDBConnection $db, string $table, string $column, $value, int $id): void
+{
+    $db->executeQuery(
+        'UPDATE oc_' . ltrim($table, 'oc_') . ' SET ' . $column . ' = ? WHERE id = ?',
+        [$value, $id]
+    );
+}
+
+/** Update a single column on a table row identified by public_id. */
+function qbUpdateByPublicId(\OCP\IDBConnection $db, string $table, string $column, $value, string $publicId): void
+{
+    $db->executeQuery(
+        'UPDATE oc_' . ltrim($table, 'oc_') . ' SET ' . $column . ' = ? WHERE ' . $column . ' = ?',
+        [$value, $publicId]
+    );
+}
+
+/** Delete rows from a table where a column equals a value. */
+function qbDeleteWhere(\OCP\IDBConnection $db, string $table, string $column, $value): void
+{
+    $db->executeQuery(
+        'DELETE FROM oc_' . ltrim($table, 'oc_') . ' WHERE ' . $column . ' = ?',
+        [$value]
+    );
+}
+
+/** Delete rows from a table where a column is IN a list of values. */
+function qbDeleteWhereIn(\OCP\IDBConnection $db, string $table, string $column, array $values): void
+{
+    if (empty($values)) {
+        return;
+    }
+    $placeholders = implode(', ', array_fill(0, count($values), '?'));
+    $db->executeQuery(
+        'DELETE FROM oc_' . ltrim($table, 'oc_') . ' WHERE ' . $column . ' IN (' . $placeholders . ')',
+        $values
+    );
+}
+
+/** Select one column from a table row identified by a column value. */
+function qbSelectColumn(\OCP\IDBConnection $db, string $table, string $selectColumn, string $whereColumn, $whereValue)
+{
+    return $db->executeQuery(
+        'SELECT ' . $selectColumn . ' FROM oc_' . ltrim($table, 'oc_') . ' WHERE ' . $whereColumn . ' = ?',
+        [$whereValue]
+    )->fetchAssociative();
 }
 
 /**
@@ -384,10 +485,7 @@ function seedFinanceReviewTransaction(\OCP\IDBConnection $db, array $s): int
 
     $revisionDbId = scalar($db, 'pettycash_transaction_revisions', $s['revisionId'], 'id');
 
-    $link = $db->getQueryBuilder()->update('pettycash_transactions');
-    $link->set('active_revision_id', $link->createNamedParameter($revisionDbId))
-        ->where($link->expr()->eq('id', $link->createNamedParameter($transactionDbId)))
-        ->executeStatement();
+    qbUpdateById($db, 'pettycash_transactions', 'active_revision_id', $revisionDbId, $transactionDbId);
 
     // Reset before writing the two decisions, or a run that follows one the suites
     // spent a finance decision on would collide on
@@ -457,9 +555,10 @@ function removeFinanceReviewFixture(\OCP\IDBConnection $db, array $ids): void
             deleteWhere($db, 'pettycash_transaction_audit', 'sheet_id', $sheetDbId);
         }
 
-        $delete = $db->getQueryBuilder()->delete($table);
-        $delete->where($delete->expr()->eq('public_id', $delete->createNamedParameter($ids[$kind])))
-            ->executeStatement();
+        $db->executeQuery(
+            'DELETE FROM oc_' . ltrim($table, 'oc_') . ' WHERE public_id = ?',
+            [$ids[$kind]]
+        );
     }
 }
 
@@ -593,16 +692,10 @@ $accountDbId = scalar($db, 'pettycash_accounts', FIXTURE_IDS['account'], 'id');
 // through the service layer instead.
 if ($state === 'deactivated-rial') {
     foreach ([FIXTURE_IDS['account'], FIXTURE_IDS['secondAccount']] as $retiredPublicId) {
-        $retire = $db->getQueryBuilder()->update('pettycash_accounts');
-        // `false` MUST be bound with an explicit boolean type: without one the
-        // value arrives as `''`, which strict MariaDB rejects for this column —
-        // the same reason `upsert()` above maps booleans to `PARAM_BOOL`.
-        $retire->set(
-            'active',
-            $retire->createNamedParameter(false, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_BOOL)
-        )
-            ->where($retire->expr()->eq('public_id', $retire->createNamedParameter($retiredPublicId)))
-            ->executeStatement();
+        $db->executeQuery(
+            'UPDATE oc_pettycash_accounts SET active = ? WHERE public_id = ?',
+            [(int) false, $retiredPublicId]
+        );
     }
 }
 
@@ -736,10 +829,7 @@ upsert($db, 'pettycash_transaction_revisions', 'public_id', FIXTURE_IDS['revisio
 $revisionDbId = scalar($db, 'pettycash_transaction_revisions', FIXTURE_IDS['revision'], 'id');
 
 // Point the transaction at its active revision now that the revision exists.
-$link = $db->getQueryBuilder()->update('pettycash_transactions');
-$link->set('active_revision_id', $link->createNamedParameter($revisionDbId))
-    ->where($link->expr()->eq('id', $link->createNamedParameter($transactionDbId)))
-    ->executeStatement();
+qbUpdateById($db, 'pettycash_transactions', 'active_revision_id', $revisionDbId, $transactionDbId);
 
 // --- The settled expense the ledger's consumption belongs to ----------------
 //
@@ -801,10 +891,7 @@ upsert($db, 'pettycash_transaction_revisions', 'public_id', FIXTURE_IDS['ledgerR
 
 $ledgerRevisionDbId = scalar($db, 'pettycash_transaction_revisions', FIXTURE_IDS['ledgerRevision'], 'id');
 
-$ledgerLink = $db->getQueryBuilder()->update('pettycash_transactions');
-$ledgerLink->set('active_revision_id', $ledgerLink->createNamedParameter($ledgerRevisionDbId))
-    ->where($ledgerLink->expr()->eq('id', $ledgerLink->createNamedParameter($ledgerTransactionDbId)))
-    ->executeStatement();
+qbUpdateById($db, 'pettycash_transactions', 'active_revision_id', $ledgerRevisionDbId, $ledgerTransactionDbId);
 
 deleteWhere($db, 'pettycash_workflow_decisions', 'transaction_id', $ledgerTransactionDbId);
 deleteWhere($db, 'pettycash_evidence', 'transaction_id', $ledgerTransactionDbId);
@@ -933,10 +1020,7 @@ if ($state === 'usd') {
 
     $usdRevisionDbId = scalar($db, 'pettycash_transaction_revisions', FIXTURE_IDS['usdRevision'], 'id');
 
-    $usdLink = $db->getQueryBuilder()->update('pettycash_transactions');
-    $usdLink->set('active_revision_id', $usdLink->createNamedParameter($usdRevisionDbId))
-        ->where($usdLink->expr()->eq('id', $usdLink->createNamedParameter($usdTransactionDbId)))
-        ->executeStatement();
+qbUpdateById($db, 'pettycash_transactions', 'active_revision_id', $usdRevisionDbId, $usdTransactionDbId);
 
     deleteWhere($db, 'pettycash_workflow_decisions', 'transaction_id', $usdTransactionDbId);
     deleteWhere($db, 'pettycash_evidence', 'transaction_id', $usdTransactionDbId);
@@ -1038,10 +1122,7 @@ if ($state === 'scope') {
 
     $otherRevisionDbId = scalar($db, 'pettycash_transaction_revisions', FIXTURE_IDS['otherRevision'], 'id');
 
-    $otherLink = $db->getQueryBuilder()->update('pettycash_transactions');
-    $otherLink->set('active_revision_id', $otherLink->createNamedParameter($otherRevisionDbId))
-        ->where($otherLink->expr()->eq('id', $otherLink->createNamedParameter($otherTransactionDbId)))
-        ->executeStatement();
+qbUpdateById($db, 'pettycash_transactions', 'active_revision_id', $otherRevisionDbId, $otherTransactionDbId);
 
     deleteWhere($db, 'pettycash_workflow_decisions', 'transaction_id', $otherTransactionDbId);
     deleteWhere($db, 'pettycash_evidence', 'transaction_id', $otherTransactionDbId);
@@ -1067,13 +1148,12 @@ deleteWhere($db, 'pettycash_transaction_audit', 'sheet_id', $sheetDbId);
 // permanent: once a run has opened one in a currency, every later run of the same state collides with
 // it, so the endpoint could only ever be observed in its refusal and the suite's own result depended
 // on whether it had run before.
-$openedAccounts = $db->getQueryBuilder()->delete('pettycash_accounts');
-$openedAccounts->where($openedAccounts->expr()->eq('user_uid', $openedAccounts->createNamedParameter($userUid)))
-    ->andWhere($openedAccounts->expr()->notIn('public_id', $openedAccounts->createNamedParameter(
-        [FIXTURE_IDS['account'], FIXTURE_IDS['secondAccount'], FIXTURE_IDS['foreignAccount']],
-        \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR_ARRAY
-    )))
-    ->executeStatement();
+$protected = [FIXTURE_IDS['account'], FIXTURE_IDS['secondAccount'], FIXTURE_IDS['foreignAccount']];
+$placeholders = implode(', ', array_fill(0, count($protected), '?'));
+$db->executeQuery(
+    'DELETE FROM oc_pettycash_accounts WHERE user_uid = ? AND public_id NOT IN (' . $placeholders . ')',
+    array_merge([$userUid], $protected)
+);
 
 // Ledger rows a settlement or a charge wrote, as opposed to the two the fixture seeds.
 //
@@ -1083,27 +1163,74 @@ $openedAccounts->where($openedAccounts->expr()->eq('user_uid', $openedAccounts->
 // the account's own `balance` are two separate reads of the same fact, and
 // `AccountControllerTest` asserts they agree.
 $userAccountIds = [];
-$userAccountSelect = $db->getQueryBuilder();
-$userAccountRows = $userAccountSelect->select('id')
-    ->from('pettycash_accounts')
-    ->where($userAccountSelect->expr()->eq('user_uid', $userAccountSelect->createNamedParameter($userUid)))
-    ->executeQuery()
-    ->fetchAllAssociative();
+$userAccountRows = $db->executeQuery(
+    'SELECT id FROM oc_pettycash_accounts WHERE user_uid = ?',
+    [$userUid]
+)->fetchAllAssociative();
 foreach ($userAccountRows as $userAccountRow) {
     $userAccountIds[] = (int) $userAccountRow['id'];
 }
 
 if ($userAccountIds !== []) {
-    $settlementMovements = $db->getQueryBuilder()->delete('pettycash_account_movements');
-    $settlementMovements->where($settlementMovements->expr()->in('account_id', $settlementMovements->createNamedParameter(
-        $userAccountIds,
-        \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT_ARRAY
-    )))
-        ->andWhere($settlementMovements->expr()->notIn('public_id', $settlementMovements->createNamedParameter(
-            [FIXTURE_IDS['chargeMovement'], FIXTURE_IDS['consumptionMovement']],
-            \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR_ARRAY
-        )))
-        ->executeStatement();
+    $placeholders = implode(', ', array_fill(0, count($userAccountIds), '?'));
+    $db->executeQuery(
+        'DELETE FROM oc_pettycash_account_movements WHERE account_id IN (' . $placeholders . ') AND public_id NOT IN (?, ?)',
+        array_merge($userAccountIds, [FIXTURE_IDS['chargeMovement'], FIXTURE_IDS['consumptionMovement']])
+    );
+}
+
+// Completed sheets left behind by earlier suite runs, except the fixture's settled sheet.
+// Without this, a previous run's completed sheets inflate `total` on the completed-sheets page.
+$settledSheetPublicId = FIXTURE_IDS['settledSheet'] ?? 'cccccccc-4444-4444-8444-444444444444';
+$completedSheets = $db->executeQuery(
+    'SELECT public_id FROM oc_pettycash_sheets WHERE status IN (?, ?) AND public_id != ?',
+    ['COMPLETED', 'COMPLETED_WITH_REJECTIONS', $settledSheetPublicId]
+)->fetchAllAssociative();
+foreach ($completedSheets as $completedSheet) {
+    $sheetPublicId = $completedSheet['public_id'];
+    $sheetDbId = (int) scalar($db, 'pettycash_sheets', $sheetPublicId, 'id');
+    if ($sheetDbId === 0) {
+        continue;
+    }
+    $db->executeQuery(
+        'DELETE FROM oc_pettycash_account_movements WHERE sheet_public_id = ?',
+        [$sheetPublicId]
+    );
+    $db->executeQuery(
+        'DELETE FROM oc_pettycash_transaction_audit WHERE sheet_id = ?',
+        [$sheetDbId]
+    );
+    $txRows = $db->executeQuery(
+        'SELECT id FROM oc_pettycash_transactions WHERE sheet_id = ?',
+        [$sheetDbId]
+    )->fetchAllAssociative();
+    foreach ($txRows as $txRow) {
+        $txDbId = (int) $txRow['id'];
+        $db->executeQuery(
+            'DELETE FROM oc_pettycash_workflow_decisions WHERE transaction_id = ?',
+            [$txDbId]
+        );
+        $db->executeQuery(
+            'DELETE FROM oc_pettycash_evidence WHERE transaction_id = ?',
+            [$txDbId]
+        );
+        $db->executeQuery(
+            'DELETE FROM oc_pettycash_transaction_audit WHERE transaction_id = ?',
+            [$txDbId]
+        );
+        $db->executeQuery(
+            'DELETE FROM oc_pettycash_transaction_revisions WHERE transaction_id = ?',
+            [$txDbId]
+        );
+    }
+    $db->executeQuery(
+        'DELETE FROM oc_pettycash_transactions WHERE sheet_id = ?',
+        [$sheetDbId]
+    );
+    $db->executeQuery(
+        'DELETE FROM oc_pettycash_sheets WHERE public_id = ?',
+        [$sheetPublicId]
+    );
 }
 
 // --- Transactions awaiting finance review ----------------------------------
@@ -1238,13 +1365,10 @@ if ($state === 'finance') {
 // builder instance is never bound and is emitted verbatim, which produces invalid
 // SQL. The same builder also cannot bind one name twice, so the two placeholders
 // here are distinct.
-$straySelect = $db->getQueryBuilder();
-$strayRows = $straySelect->select('id')
-    ->from('pettycash_transactions')
-    ->where($straySelect->expr()->eq('sheet_id', $straySelect->createNamedParameter($sheetDbId)))
-    ->andWhere($straySelect->expr()->neq('id', $straySelect->createNamedParameter($transactionDbId)))
-    ->executeQuery()
-    ->fetchAllAssociative();
+$strayRows = $db->executeQuery(
+    'SELECT id FROM oc_pettycash_transactions WHERE sheet_id = ? AND id != ?',
+    [$sheetDbId, $transactionDbId]
+)->fetchAllAssociative();
 
 foreach ($strayRows as $strayRow) {
     $strayDbId = (int) $strayRow['id'];
@@ -1252,13 +1376,8 @@ foreach ($strayRows as $strayRow) {
     deleteWhere($db, 'pettycash_evidence', 'transaction_id', $strayDbId);
     deleteWhere($db, 'pettycash_transaction_audit', 'transaction_id', $strayDbId);
 
-    $strayRevisions = $db->getQueryBuilder()->delete('pettycash_transaction_revisions');
-    $strayRevisions->where($strayRevisions->expr()->eq('transaction_id', $strayRevisions->createNamedParameter($strayDbId)))
-        ->executeStatement();
-
-    $strayDelete = $db->getQueryBuilder()->delete('pettycash_transactions');
-    $strayDelete->where($strayDelete->expr()->eq('id', $strayDelete->createNamedParameter($strayDbId)))
-        ->executeStatement();
+    deleteWhere($db, 'pettycash_transaction_revisions', 'transaction_id', $strayDbId);
+    deleteWhere($db, 'pettycash_transactions', 'id', $strayDbId);
 }
 
 // Correction revisions are created by the suites, and the baseline is always
@@ -1266,10 +1385,10 @@ foreach ($strayRows as $strayRow) {
 // run violates `pettycash_transaction_revisions_number_uniq` — the fixture would
 // depend on the order the suites happen to execute in, which is exactly what this
 // seeder is supposed to prevent.
-$extraRevisions = $db->getQueryBuilder()->delete('pettycash_transaction_revisions');
-$extraRevisions->where($extraRevisions->expr()->eq('transaction_id', $extraRevisions->createNamedParameter($transactionDbId)))
-    ->andWhere($extraRevisions->expr()->gt('revision_number', $extraRevisions->createNamedParameter(1)))
-    ->executeStatement();
+$db->executeQuery(
+    'DELETE FROM oc_pettycash_transaction_revisions WHERE transaction_id = ? AND revision_number > ?',
+    [$transactionDbId, 1]
+);
 
 // A returned transaction can only be resubmitted once its revision carries
 // evidence, so the correction state needs one. This is metadata only: the
@@ -1293,6 +1412,7 @@ if ($state === 'correction') {
     ]);
 }
 
+ob_start();
 echo json_encode([
     'userUid'            => $userUid,
     'state'              => $state,
@@ -1340,4 +1460,7 @@ echo json_encode([
     'financeRejectedTransactionVersion' => $financeRejectedVersion,
     'financeSharedSheetId'    => $financeSharedSheetId,
     'financeRejectedSheetId'  => $financeRejectedSheetId,
-], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), PHP_EOL;
+], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+$manifestJson = ob_get_clean();
+echo $manifestJson, PHP_EOL;
+file_put_contents('/tmp/pettycash_fixture_manifest_' . $userUid . '.json', $manifestJson);

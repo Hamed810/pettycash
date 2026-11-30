@@ -170,7 +170,7 @@ final class FinanceManagementControllerTest extends TestCase
             foreach ($data['items'] as $holder) {
                 self::assertIsArray($holder);
                 $this->assertKeysExactly(
-                    ['userId', 'displayName', 'accountCount', 'activeAccountCount', 'status'],
+                    ['userId', 'displayName', 'accountCount', 'activeAccountCount', 'irrBalance', 'status'],
                     $holder,
                     'HolderSummary'
                 );

@@ -318,6 +318,12 @@ final readonly class FinanceSettlementService
                 $this->decisionRepository->save($workflowDecision);
                 $recordedDecision = $workflowDecision;
 
+                // Persist the current transaction's terminal state before evaluating sheet-level
+                // terminality, so `areAllTransactionsTerminal()` sees the authoritative current
+                // state rather than stale database rows. This guarantees that the final decision on
+                // a sheet triggers the aggregate movement instead of skipping it.
+                $this->transactionRepository->save($transaction);
+
                 // Feature 011 (A01): Derive the sheet's settlement mode inside the lock boundary,
                 // using authoritative recorded state. The mere existence of any consumption movement
                 // is not unconditional legacy mode — an aggregate movement carrying this sheet's
@@ -388,7 +394,7 @@ final readonly class FinanceSettlementService
                         'stage' => WorkflowStage::Finance->value,
                         'explanation' => $explanation,
                         'revision_number' => $transaction->revision()->number(),
-                        'financial_effect' => $decision === Decision::Approve ? 'CONSUMPTION_RECORDED' : 'NONE',
+                        'financial_effect' => $recordedMovement !== null ? 'CONSUMPTION_RECORDED' : 'NONE',
                     ],
                     'command_id' => $commandId,
                     'occurred_at' => new DateTimeImmutable('now', new DateTimeZone('UTC')),
@@ -402,7 +408,17 @@ final readonly class FinanceSettlementService
                 // account. It is written only when money actually moved, so a reject or return does
                 // not accrue a charge, and it lands in the configuration stream addressed by
                 // entity_type/entity_id because it has no sheet or transaction of its own.
-                if ($decision === Decision::Approve) {
+                //
+                // A04: write ONE ACCOUNT_CHARGED configuration event attributed to the actual actor
+                // whose decision triggered settlement and caused the financial posting. Do not
+                // fabricate per-officer charge events for contributing approvers — that would
+                // conflate historical approval participation with execution of the actual financial
+                // posting. `appendConfigurationAsViewer()` is reserved for FR-031 viewer
+                // attribution, not for attributing financial operations to other users.
+                // Contributing-officer eligibility is derived separately by ChargedAccountScope
+                // from the movement's provenance (sheet → transactions → effective final outcomes
+                // → finance approval decisions), not from synthetic audit events.
+                if ($recordedMovement !== null && $sheet !== null) {
                     $this->auditWriter->appendConfiguration([
                         'id' => (string)Uuid::random(),
                         'entity_type' => 'account',
@@ -414,21 +430,23 @@ final readonly class FinanceSettlementService
                         // apart. T369 moved this off the `ChargedAccountScope::CHARGE_EVENT_TYPE`
                         // literal for exactly that reason.
                         'event_type' => ConfigurationEventType::AccountCharged->value,
+                        'actor_uid' => $actorUid,
+                        'actor_name' => $this->userDirectory->displayName($actorUid),
+                        'actor_role' => $this->getUserRole($actorUid, $transaction->revision()->costCenterId()),
                         'explanation' => $explanation,
                         // `recordConsumption()` mutates the account in place, so a "before"
                         // balance read here would be the post-consumption value wearing a
                         // "before" label. The event records the charge that occurred, not a
                         // balance pair that cannot be read honestly at this point.
                         'after' => [
-                            'movement_id' => $recordedMovement?->id,
+                            'movement_id' => $recordedMovement->id,
                             'transaction_id' => $transactionPublicId,
                             'decision' => $decision->value,
+                            'sheet_public_id' => $sheet->publicId,
                         ],
                         'command_id' => $commandId,
                     ]);
                 }
-
-                $this->transactionRepository->save($transaction);
 
                 // FR-043 and the workflow contract's "recalculated sheet state".
                 //
@@ -733,6 +751,54 @@ final readonly class FinanceSettlementService
         $this->accountRepository->save($account);
 
         return $movement;
+    }
+
+    /**
+     * A04: every officer whose approval contributes to this sheet's posted aggregate expense,
+     * mapped actor_uid => actor name.
+     *
+     * Resolves contributors from the actual posted aggregate movement's provenance: only
+     * transactions whose effective final outcome is APPROVED contributed to the movement.
+     * Excludes rejected transactions and historical decisions that did not contribute to the
+     * recorded movement. The rejecting trigger actor appears only if they also contributed an
+     * approval.
+     *
+     * @return array<string, string> actorUid => actorName
+     */
+    private function findContributingOfficers(ExpenseSheet $sheet): array
+    {
+        $transactions = $this->transactionRepository->findBySheetId((int)$sheet->dbId);
+        $officers = [];
+
+        // Collect surrogate keys of APPROVED-final transactions for batched decision read.
+        $approvedTxIds = [];
+        foreach ($transactions as $tx) {
+            if ($tx->finalOutcome === 'APPROVED') {
+                $approvedTxIds[] = $tx->dbId;
+            }
+        }
+        if ($approvedTxIds === []) {
+            return $officers;
+        }
+
+        // Index decisions by transaction public UUID for lookup.
+        $decisionMap = [];
+        foreach ($this->decisionRepository->findByTransactionIds($approvedTxIds) as $decision) {
+            $decisionMap[$decision->transactionId][] = $decision;
+        }
+
+        foreach ($transactions as $tx) {
+            if ($tx->finalOutcome !== 'APPROVED') {
+                continue;
+            }
+            foreach ($decisionMap[$tx->publicId] ?? [] as $decision) {
+                if ($decision->stage === WorkflowStage::Finance && $decision->decision() === Decision::Approve) {
+                    $officers[$decision->actorUid] = $this->userDirectory->displayName($decision->actorUid);
+                }
+            }
+        }
+
+        return $officers;
     }
 
     private function getUserRoles(string $userUid): array

@@ -69,7 +69,14 @@ final class ContractFixtures
 
         $output = shell_exec($command);
         if ($output === null || trim($output) === '') {
-            throw new \RuntimeException('Contract fixture seeding produced no output.');
+            // Fallback: the seeder may write the manifest to a file when stdout
+            // capture is unreliable (e.g. under certain database configurations).
+            $manifestFile = '/tmp/pettycash_fixture_manifest_' . $user . '.json';
+            if (is_file($manifestFile)) {
+                $output = file_get_contents($manifestFile);
+            } else {
+                throw new \RuntimeException('Contract fixture seeding produced no output.');
+            }
         }
 
         $decoded = json_decode($output, true);

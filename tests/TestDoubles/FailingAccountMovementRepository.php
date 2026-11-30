@@ -80,6 +80,18 @@ final class FailingAccountMovementRepository implements AccountMovementRepositor
         return $this->inner->findAggregateMovementBySheetPublicId($sheetPublicId);
     }
 
+    /** @return list<AccountMovement> */
+    public function findAggregateMovements(): array
+    {
+        return $this->inner->findAggregateMovements();
+    }
+
+    /** @return list<string> */
+    public function findAggregateMovementIds(): array
+    {
+        return $this->inner->findAggregateMovementIds();
+    }
+
     public function findLegacyConsumptionMovementsForSheetId(int $sheetDbId): array
     {
         return $this->inner->findLegacyConsumptionMovementsForSheetId($sheetDbId);

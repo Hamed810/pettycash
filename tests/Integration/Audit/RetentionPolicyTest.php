@@ -257,7 +257,9 @@ final class RetentionPolicyTest extends TestCase
             'findByPublicId',
             'findBySheetId',
             'findByTransactionId',
+            'findChargeEntityIdsForActor',
             'findEntityIdsByEventType',
+            'findEntityIdsByEventTypeForActor',
             'save',
         ], $methods);
     }

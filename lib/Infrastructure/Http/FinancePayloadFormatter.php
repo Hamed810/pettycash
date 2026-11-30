@@ -61,12 +61,19 @@ final readonly class FinancePayloadFormatter
      */
     public function holderSummary(array $holder): array
     {
+        $irrBalance = $holder['irrBalance'] ?? null;
+
         return [
             'userId' => $holder['userId'],
             'displayName' => $holder['displayName'],
             'accountCount' => $holder['accountCount'],
             'activeAccountCount' => $holder['activeAccountCount'],
             'status' => $holder['status'],
+            'irrBalance' => $irrBalance !== null ? [
+                'amountMinor' => $irrBalance->minorUnits(),
+                'currency' => (string) $irrBalance->currency(),
+                'minorUnit' => 0,
+            ] : null,
         ];
     }
 

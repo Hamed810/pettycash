@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\UserDirectory;
+use OCA\PettyCash\Application\Audit\ConfigurationEventType;
 use OCA\PettyCash\Domain\Audit\AuditEvent;
 use OCA\PettyCash\Domain\Audit\Repository\AuditEventRepository;
 use OCP\DB\QueryBuilder\IQueryBuilder;
@@ -356,6 +357,109 @@ final class DbAuditEventRepository implements AuditEventRepository
             static fn ($v): string => (string) $v,
             $qb->executeQuery()->fetchFirstColumn()
         );
+    }
+
+    /**
+     * One actor's charged subjects — A04 per-officer eligibility derivation.
+     *
+     * Mirrors `findEntityIdsByEventType()` but adds `actor_uid = ?` so an officer's charged
+     * accounts are the subjects of that officer's own events only. A rejecting trigger actor who
+     * wrote no charge appears nowhere here.
+     */
+    public function findEntityIdsByEventTypeForActor(string $eventType, string $actorUid, int $offset = 0, int $limit = 1000): array
+    {
+        if ($this->subject() !== 'configuration') {
+            throw new \LogicException(
+                'entity ids exist only on the configuration audit stream; this repository is bound to '
+                . $this->table() . '.'
+            );
+        }
+
+        $qb = $this->connection->getQueryBuilder();
+        $qb->selectDistinct('entity_id')
+            ->from($this->table())
+            ->where($qb->expr()->eq('event_type', $qb->createNamedParameter($eventType)))
+            ->andWhere($qb->expr()->eq('actor_uid', $qb->createNamedParameter($actorUid)))
+            ->andWhere($qb->expr()->isNotNull('entity_id'))
+            ->orderBy('entity_id', 'ASC')
+            ->setFirstResult($offset)
+            ->setMaxResults($limit);
+
+        return array_map(
+            static fn ($v): string => (string) $v,
+            $qb->executeQuery()->fetchFirstColumn()
+        );
+    }
+
+    /**
+     * Entity IDs an officer has personally funded or charged, excluding aggregate-origin charges.
+     *
+     * Mirrors `findEntityIdsByEventTypeForActor()` but reads both `ACCOUNT_FUNDED` and
+     * `ACCOUNT_CHARGED` in one query, and excludes `ACCOUNT_CHARGED` events whose
+     * `after_json.movement_id` references an aggregate movement. Aggregate-settlement charges are
+     * truthful audit records attributed to the trigger actor, but must not independently grant
+     * charged-account eligibility to that actor — eligibility from aggregate settlement comes only
+     * through effective approval contribution.
+     *
+     * MySQL `JSON_EXTRACT` on `after_json` retrieves `$.movement_id`, which is the movement's public
+     * UUID as written by `FinanceSettlementService`. The exclusion list is the set of aggregate
+     * movement IDs from `AccountMovementRepository::findAggregateMovementIds()`.
+     *
+     * @param list<string> $aggregateMovementIds public UUIDs of aggregate movements
+     * @return list<string>
+     */
+    public function findChargeEntityIdsForActor(string $actorUid, array $aggregateMovementIds): array
+    {
+        if ($this->subject() !== 'configuration') {
+            throw new \LogicException(
+                'entity ids exist only on the configuration audit stream; this repository is bound to '
+                . $this->table() . '.'
+            );
+        }
+
+        // Fetch all funding and charging events for the actor, including after_json so we can
+        // exclude aggregate-origin charge events in PHP. This keeps the query portable across
+        // MySQL/MariaDB, PostgreSQL and SQLite without backend-specific JSON extraction functions.
+        $qb = $this->connection->getQueryBuilder();
+        $qb->selectDistinct('entity_id', 'event_type', 'after_json')
+            ->from($this->table())
+            ->where($qb->expr()->in('event_type', $qb->createNamedParameters([
+                ConfigurationEventType::AccountFunded->value,
+                ConfigurationEventType::AccountCharged->value,
+            ])))
+            ->andWhere($qb->expr()->eq('actor_uid', $qb->createNamedParameter($actorUid)))
+            ->andWhere($qb->expr()->isNotNull('entity_id'))
+            ->orderBy('entity_id', 'ASC');
+
+        $rows = $qb->executeQuery()->fetchAllAssociative();
+        $aggregateSet = array_flip($aggregateMovementIds);
+
+        $ids = [];
+        foreach ($rows as $row) {
+            $entityId = (string) $row['entity_id'];
+            if ($entityId === '') {
+                continue;
+            }
+
+            // ACCOUNT_CHARGED events from aggregate settlement are excluded here — their
+            // eligibility is decided by ChargedAccountScope source #3 only. We detect them by
+            // decoding after_json in PHP (portable across database backends) rather than using
+            // backend-specific JSON extraction SQL.
+            if ($row['event_type'] === ConfigurationEventType::AccountCharged->value) {
+                $after = json_decode($row['after_json'] ?? '{}', true) ?? [];
+                $movementId = $after['movement_id'] ?? null;
+                if ($movementId !== null && isset($aggregateSet[$movementId])) {
+                    continue;
+                }
+            }
+
+            $ids[$entityId] = true;
+        }
+
+        $result = array_keys($ids);
+        sort($result);
+
+        return $result;
     }
 
     /**

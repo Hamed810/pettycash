@@ -282,6 +282,32 @@ final class DbAccountMovementRepository implements AccountMovementRepository
         return $row ? $this->mapRow($row) : null;
     }
 
+    /** @return list<AccountMovement> */
+    public function findAggregateMovements(): array
+    {
+        $qb = $this->connection->getQueryBuilder();
+        $this->applyProjection($qb);
+        $this->applyJoins($qb);
+        $qb->where($qb->expr()->isNotNull('m.sheet_public_id'))
+            ->andWhere($qb->expr()->eq('m.movement_type', $qb->createNamedParameter(MovementType::Consumption->value)))
+            ->orderBy('m.occurred_at', 'ASC')
+            ->addOrderBy('m.id', 'ASC');
+        $rows = $qb->executeQuery()->fetchAllAssociative();
+        return array_map([$this, 'mapRow'], $rows);
+    }
+
+    /** @return list<string> */
+    public function findAggregateMovementIds(): array
+    {
+        $qb = $this->connection->getQueryBuilder();
+        $qb->selectDistinct('m.public_id')
+            ->from($this->table(), 'm')
+            ->where($qb->expr()->isNotNull('m.sheet_public_id'))
+            ->andWhere($qb->expr()->eq('m.movement_type', $qb->createNamedParameter(MovementType::Consumption->value)))
+            ->orderBy('m.public_id', 'ASC');
+        return $qb->executeQuery()->fetchFirstColumn();
+    }
+
     public function findLegacyConsumptionMovementsForSheetId(int $sheetDbId): array
     {
         $qb = $this->connection->getQueryBuilder();

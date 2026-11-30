@@ -113,5 +113,34 @@ interface AccountMovementRepository
      */
     public function findLegacyConsumptionMovementsForSheetId(int $sheetDbId): array;
 
+    /**
+     * All aggregate sheet-level consumption movements.
+     *
+     * Only aggregate `CONSUMPTION` movements populate `sheet_public_id`; legacy per-transaction
+     * movements and recharge rows keep it null. Used by `ChargedAccountScope` to derive
+     * charged-account eligibility from the movement's provenance: the sheet's transactions
+     * whose effective final outcome is APPROVED, their finance approval decisions, and the
+     * actual approving actors.
+     *
+     * Added for Feature 011 (T019, A04): charged-account reporting eligibility is per-officer
+     * and derives from effective approval contributions to posted aggregate movements, not
+     * from synthetic per-officer charge events.
+     *
+     * @return list<AccountMovement>
+     */
+    public function findAggregateMovements(): array;
+
+    /**
+     * Public UUIDs of every aggregate (sheet-level) consumption movement.
+     *
+     * Used by `ChargedAccountScope` to distinguish aggregate-origin charge events from legacy
+     * per-transaction charge events when deriving charged-account eligibility: an `ACCOUNT_CHARGED`
+     * event whose `after_json.movement_id` references one of these IDs comes from aggregate
+     * settlement and must not independently grant eligibility to its trigger actor.
+     *
+     * @return list<string>
+     */
+    public function findAggregateMovementIds(): array;
+
     public function save(AccountMovement $movement): void;
 }

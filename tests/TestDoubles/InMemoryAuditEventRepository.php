@@ -105,6 +105,59 @@ final class InMemoryAuditEventRepository implements \OCA\PettyCash\Domain\Audit\
         return array_slice($ids, $offset, $limit);
     }
 
+    public function findEntityIdsByEventTypeForActor(string $eventType, string $actorUid, int $offset = 0, int $limit = 1000): array
+    {
+        $ids = [];
+        foreach ($this->events as $event) {
+            if ($event->eventType === $eventType
+                && $event->actorUid === $actorUid
+                && $event->entityId !== null
+                && $event->entityId !== ''
+            ) {
+                $ids[$event->entityId] = true;
+            }
+        }
+        $ids = array_keys($ids);
+        sort($ids);
+
+        return array_slice($ids, $offset, $limit);
+    }
+
+    public function findChargeEntityIdsForActor(string $actorUid, array $aggregateMovementIds): array
+    {
+        $ids = [];
+        $aggregateSet = array_flip($aggregateMovementIds);
+
+        foreach ($this->events as $event) {
+            if ($event->actorUid !== $actorUid
+                || $event->entityId === null
+                || $event->entityId === ''
+            ) {
+                continue;
+            }
+
+            if ($event->eventType !== 'ACCOUNT_FUNDED'
+                && $event->eventType !== 'ACCOUNT_CHARGED'
+            ) {
+                continue;
+            }
+
+            if ($event->eventType === 'ACCOUNT_CHARGED') {
+                $after = json_decode($event->afterJson, true) ?? [];
+                $movementId = $after['movement_id'] ?? null;
+                if ($movementId !== null && isset($aggregateSet[$movementId])) {
+                    continue; // aggregate-origin charge: eligibility comes via source #3 only
+                }
+            }
+
+            $ids[$event->entityId] = true;
+        }
+        $ids = array_keys($ids);
+        sort($ids);
+
+        return $ids;
+    }
+
     public function save(AuditEvent $event): void
     {
         if ($event->dbId === null) {

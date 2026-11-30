@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\PettyCash\Application\Finance;
 
 use DateTimeImmutable;
+use OCA\PettyCash\Domain\Shared\Money;
 
 /**
  * Feature 008 — port for the set-based Finance read projections.
@@ -37,6 +38,19 @@ interface FinanceRead
      * @return list<array{userId: string, accountCount: int, activeAccountCount: int}>
      */
     public function allHolders(): array;
+
+    /**
+     * The current IRR account balance for each given holder, keyed by user uid.
+     *
+     * Returns `null` for a holder with no IRR account (distinct from a genuine zero balance).
+     * The balance is `pettycash_accounts.balance_minor` for the account where `currency = IRR`
+     * and `user_uid = holder`, reconciled against the latest movement's `balance_after_minor`.
+     * No currency conversion, no cross-currency aggregation.
+     *
+     * @param list<string> $userIds holder uids
+     * @return array<string, ?Money> keyed by user uid
+     */
+    public function holderIrrBalances(array $userIds): array;
 
     /**
      * Account-activity facts for a set of surrogate account ids, in one grouped read.

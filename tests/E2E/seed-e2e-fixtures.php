@@ -285,6 +285,70 @@ try {
 	$today = (new DateTimeImmutable('today', new DateTimeZone('UTC')))->format('Y-m-d');
 	$audit = ['created_at' => $now, 'created_by' => $userUid, 'updated_at' => $now, 'updated_by' => $userUid];
 
+	// Remove finance-eligible sheets left behind by earlier E2E runs, except the two this
+	// seeder owns (FINANCE_REVIEW sheets ...0016 and ...0024). Without this, the expense-review
+	// queue shows rows from previous runs and every scenario that asserts on row counts fails.
+	$e2eFinanceSheetIds = ['e2e00000-0000-4000-8000-000000000016', 'e2e00000-0000-4000-8000-000000000024'];
+	$financeSheets = $db->executeQuery(
+		'SELECT public_id FROM oc_pettycash_sheets WHERE owner_uid = ? AND status IN (?, ?, ?)',
+		[$userUid, 'COST_CENTER', 'SENIOR', 'FINANCE_REVIEW']
+	)->fetchAllAssociative();
+	foreach ($financeSheets as $sheetRow) {
+		$sheetPublicId = $sheetRow['public_id'];
+		if (in_array($sheetPublicId, $e2eFinanceSheetIds, true)) {
+			continue;
+		}
+		$sheetDbIdRow = $db->executeQuery(
+			'SELECT id FROM oc_pettycash_sheets WHERE public_id = ?',
+			[$sheetPublicId]
+		)->fetchAssociative();
+		$sheetDbId = $sheetDbIdRow === false ? 0 : (int) $sheetDbIdRow['id'];
+		if ($sheetDbId === 0) {
+			continue;
+		}
+		$db->executeQuery(
+			'DELETE FROM oc_pettycash_account_movements WHERE sheet_public_id = ?',
+			[$sheetPublicId]
+		);
+		$db->executeQuery(
+			'DELETE FROM oc_pettycash_transaction_audit WHERE sheet_id = ?',
+			[$sheetDbId]
+		);
+		$txRows = $db->executeQuery(
+			'SELECT id FROM oc_pettycash_transactions WHERE sheet_id = ?',
+			[$sheetDbId]
+		)->fetchAllAssociative();
+		foreach ($txRows as $txRow) {
+			$txDbId = (int) $txRow['id'];
+			$db->executeQuery(
+				'DELETE FROM oc_pettycash_workflow_decisions WHERE transaction_id = ?',
+				[$txDbId]
+			);
+			$db->executeQuery(
+				'DELETE FROM oc_pettycash_evidence WHERE transaction_id = ?',
+				[$txDbId]
+			);
+			$db->executeQuery(
+				'DELETE FROM oc_pettycash_transaction_audit WHERE transaction_id = ?',
+				[$txDbId]
+			);
+			$db->executeQuery(
+				'DELETE FROM oc_pettycash_transaction_revisions WHERE transaction_id = ?',
+				[$txDbId]
+			);
+		}
+		$db->executeQuery(
+			'DELETE FROM oc_pettycash_transactions WHERE sheet_id = ?',
+			[$sheetDbId]
+		);
+		$db->executeQuery(
+			'DELETE FROM oc_pettycash_sheets WHERE public_id = ?',
+			[$sheetPublicId]
+		);
+	}
+
+	// Snapshot foreign rows AFTER cleanup, so the isolation check below only detects changes
+	// caused by this seeder's own upserts, not by the cleanup of stale rows.
 	$before = snapshotForeignRows($db, array_values(E2E_IDS));
 
 	e2eUpsert($db, 'pettycash_currencies', 'code', 'IRR', array_merge([
@@ -479,6 +543,23 @@ try {
 
 	// Ledger movements on the active account so scenario 4 can render a non-empty ledger.
 	// `source_revision_id` is written inline on insert so the consumption carries valid provenance.
+
+	// Remove orphaned movements left by earlier runs whose source_revision_id no longer
+	// resolves to a revision row. Those make `listMovements()` throw UnreadableRecordData
+	// (DATA_FAULT) and break the recharge-flow tests that read movements afterwards.
+	$orphaned = $db->executeQuery(
+		'SELECT m.public_id FROM oc_pettycash_account_movements m
+		 LEFT JOIN oc_pettycash_transaction_revisions r ON m.source_revision_id = r.id
+		 WHERE m.account_id = ? AND m.source_revision_id IS NOT NULL AND r.id IS NULL',
+		[$activeAccountId]
+	)->fetchAllAssociative();
+	foreach ($orphaned as $o) {
+		$db->executeQuery(
+			'DELETE FROM oc_pettycash_account_movements WHERE public_id = ?',
+			[$o['public_id']]
+		);
+	}
+
 	e2eUpsert($db, 'pettycash_account_movements', 'public_id', 'e2e00000-0000-4000-8000-000000000010', [
 		'public_id' => 'e2e00000-0000-4000-8000-000000000010',
 		'account_id' => $activeAccountId,
@@ -580,7 +661,7 @@ try {
 		'owner_uid' => $userUid,
 		'active_revision_id' => null,
 		'current_stage' => 'FINANCE',
-		'current_status' => 'AWAITING_FINANCE_REVIEW',
+		'current_status' => 'SENIOR_APPROVED',
 		'final_outcome' => null,
 		'created_at' => $movementTime,
 		'updated_at' => $movementTime,
@@ -596,7 +677,7 @@ try {
 		'owner_uid' => $userUid,
 		'active_revision_id' => null,
 		'current_stage' => 'FINANCE',
-		'current_status' => 'AWAITING_FINANCE_REVIEW',
+		'current_status' => 'SENIOR_APPROVED',
 		'final_outcome' => null,
 		'created_at' => $movementTime,
 		'updated_at' => $movementTime,
@@ -658,6 +739,34 @@ try {
 		->where($qb->expr()->eq('public_id', $qb->createNamedParameter($financeTxBPublicId)))
 		->executeStatement();
 
+	// Senior decisions so the finance queue picks up these transactions (financeSheetListRows
+	// requires SENIOR_APPROVED/SENIOR_REJECTED status or a Finance decision).
+	foreach ([
+		['tx' => $financeTxAPublicId, 'rev' => $revisionADbId, 'decision' => 'APPROVE', 'actor' => 'E2E Senior A', 'role' => 'SENIOR_MANAGER', 'suffix' => 'a'],
+		['tx' => $financeTxBPublicId, 'rev' => $revisionBDbId, 'decision' => 'APPROVE', 'actor' => 'E2E Senior B', 'role' => 'SENIOR_MANAGER', 'suffix' => 'b'],
+	] as $d) {
+		$db->executeQuery(
+			'DELETE FROM oc_pettycash_workflow_decisions WHERE revision_id = ? AND stage = ?',
+			[$d['rev'], 'SENIOR']
+		);
+		$qb = $db->getQueryBuilder();
+		$qb->insert('pettycash_workflow_decisions')
+			->values([
+				'public_id' => $qb->createNamedParameter('e2e-senior-dec-' . $d['suffix']),
+				'transaction_id' => $qb->createNamedParameter(e2eDbId($db, 'pettycash_transactions', $d['tx']), \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT),
+				'revision_id' => $qb->createNamedParameter($d['rev'], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT),
+				'stage' => $qb->createNamedParameter('SENIOR'),
+				'decision' => $qb->createNamedParameter($d['decision']),
+				'explanation' => $qb->createNamedParameter('E2E senior decision'),
+				'actor_uid' => $qb->createNamedParameter($userUid),
+				'actor_name' => $qb->createNamedParameter($d['actor']),
+				'actor_role' => $qb->createNamedParameter($d['role']),
+				'command_id' => $qb->createNamedParameter('e2e-senior-cmd-' . $d['suffix']),
+				'decided_at' => $qb->createNamedParameter($movementTime),
+			])
+			->executeStatement();
+	}
+
 	// Evidence on finance-eligible transaction A.
 	$evidenceAppDataKeyA = $fileStore->putEvidence(
 		$financeTxAPublicId,
@@ -706,7 +815,7 @@ try {
 		'owner_uid' => $userUid,
 		'active_revision_id' => null,
 		'current_stage' => 'FINANCE',
-		'current_status' => 'AWAITING_FINANCE_REVIEW',
+		'current_status' => 'SENIOR_REJECTED',
 		'final_outcome' => null,
 		'created_at' => $movementTime,
 		'updated_at' => $movementTime,
@@ -739,6 +848,27 @@ try {
 	$qb->update('pettycash_transactions')
 		->set('active_revision_id', $qb->createNamedParameter($rejectedRevisionDbId))
 		->where($qb->expr()->eq('public_id', $qb->createNamedParameter($rejectedTxPublicId)))
+		->executeStatement();
+
+	// Senior REJECT decision for the rejected transaction (Finance may reject/return, not approve).
+	$db->executeQuery(
+		'DELETE FROM oc_pettycash_workflow_decisions WHERE revision_id = ? AND stage = ?',
+		[$rejectedRevisionDbId, 'SENIOR']
+	);
+	$qb->insert('pettycash_workflow_decisions')
+		->values([
+			'public_id' => $qb->createNamedParameter('e2e-senior-dec-rejected'),
+			'transaction_id' => $qb->createNamedParameter($rejectedTxDbId, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT),
+			'revision_id' => $qb->createNamedParameter($rejectedRevisionDbId, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT),
+			'stage' => $qb->createNamedParameter('SENIOR'),
+			'decision' => $qb->createNamedParameter('REJECT'),
+			'explanation' => $qb->createNamedParameter('E2E senior reject decision'),
+			'actor_uid' => $qb->createNamedParameter($userUid),
+			'actor_name' => $qb->createNamedParameter('E2E Senior C'),
+			'actor_role' => $qb->createNamedParameter('SENIOR_MANAGER'),
+			'command_id' => $qb->createNamedParameter('e2e-senior-cmd-rejected'),
+			'decided_at' => $qb->createNamedParameter($movementTime),
+		])
 		->executeStatement();
 
 	assertDoesNotDisturbOtherUsers($db, $before);

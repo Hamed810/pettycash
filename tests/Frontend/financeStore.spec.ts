@@ -42,7 +42,7 @@ function holderPage(items: HolderSummary[], total = items.length): Page<HolderSu
 }
 
 function holder(uid: string): HolderSummary {
-	return { userId: uid, displayName: `Holder ${uid}`, accountCount: 1, activeAccountCount: 1, status: 'ACTIVE' }
+	return { userId: uid, displayName: `Holder ${uid}`, accountCount: 1, activeAccountCount: 1, status: 'ACTIVE', irrBalance: null }
 }
 
 function accountPage(uid: string, accounts: HolderAccountSummary[]): FinanceHolderAccountsPage {

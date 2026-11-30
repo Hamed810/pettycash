@@ -130,6 +130,7 @@ use OCA\PettyCash\Infrastructure\Persistence\Expense\SheetSummaryQuery;
 use OCA\PettyCash\Infrastructure\Persistence\Finance\FinanceReadQuery;
 use OCA\PettyCash\Infrastructure\Persistence\Workflow\DbWorkflowDecisionRepository;
 use OCA\PettyCash\Tests\Support\LeakedRows;
+use Doctrine\DBAL\Schema\Schema;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\DB\IResult;
 use OCP\IDBConnection;
@@ -298,12 +299,12 @@ final class QueryCountingConnection implements IDBConnection
         return $this->inner->supports4ByteText();
     }
 
-    public function createSchema(): \Doctrine\DBAL\Schema\Schema
+    public function createSchema(): Schema
     {
         return $this->inner->createSchema();
     }
 
-    public function migrateToSchema(\Doctrine\DBAL\Schema\Schema $toSchema): void
+    public function migrateToSchema(Schema $toSchema): void
     {
         $this->inner->migrateToSchema($toSchema);
     }

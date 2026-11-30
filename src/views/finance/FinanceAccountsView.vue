@@ -9,22 +9,43 @@
 			</ol>
 		</nav>
 
-		<HolderDirectory />
-		<HolderAccountList />
-		<AccountLedgerTable :account-id="store.selectedAccountId" />
+		<HolderDirectory
+			@holder-selected="openHolderModal"
+		/>
+
+		<HolderAccountList
+			v-if="modalOpen"
+			:holder-id="selectedHolderUid"
+			:holder-name="store.selectedHolderName"
+			@close="closeHolderModal"
+		/>
 	</div>
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import { direction } from '@/utils/direction'
 import { t } from '@nextcloud/l10n'
 import { RouterLink } from 'vue-router'
 import { useFinanceStore } from '@/stores/finance'
 import HolderDirectory from '@/components/finance/HolderDirectory.vue'
 import HolderAccountList from '@/components/finance/HolderAccountList.vue'
-import AccountLedgerTable from '@/components/finance/AccountLedgerTable.vue'
 
 const store = useFinanceStore()
+
+const modalOpen = ref(false)
+const selectedHolderUid = ref<string | null>(null)
+
+function openHolderModal(uid: string): void {
+	selectedHolderUid.value = uid
+	modalOpen.value = true
+}
+
+function closeHolderModal(): void {
+	modalOpen.value = false
+	selectedHolderUid.value = null
+	store.selectHolder(null)
+}
 </script>
 
 <style scoped>
@@ -50,11 +71,5 @@ const store = useFinanceStore()
 	content: '/';
 	margin-inline-end: 8px;
 	color: var(--color-text-maxcontrast);
-}
-
-.HolderDirectory,
-.HolderAccountList,
-.AccountLedgerTable {
-	margin-bottom: 24px;
 }
 </style>

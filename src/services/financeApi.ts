@@ -39,6 +39,14 @@ export interface HolderListParams extends FinanceListParams {
 	search?: string
 }
 
+/** Ledger parameters with optional server-side filters applied before pagination. */
+export interface LedgerListParams extends FinanceListParams {
+	from?: string | null
+	to?: string | null
+	type?: string | null
+	search?: string | null
+}
+
 function listQuery(params: FinanceListParams): URLSearchParams {
 	const query = new URLSearchParams()
 	query.set('page', String(params.page ?? 1))
@@ -80,9 +88,17 @@ export async function listHolderAccounts(
  */
 export async function fetchLedger(
 	accountId: string,
-	params: FinanceListParams = {}
+	params: LedgerListParams = {}
 ): Promise<FinanceLedgerPage> {
 	const query = listQuery(params)
+	const from = params.from ?? null
+	const to = params.to ?? null
+	const type = params.type ?? null
+	const search = params.search?.trim() ?? ''
+	if (from !== null && from !== '') query.set('from', from)
+	if (to !== null && to !== '') query.set('to', to)
+	if (type !== null && type !== '') query.set('type', type)
+	if (search !== '') query.set('search', search)
 	return ocs<FinanceLedgerPage>(
 		`/finance/accounts/${encodeURIComponent(accountId)}/ledger?${query.toString()}`
 	)

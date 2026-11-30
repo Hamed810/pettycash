@@ -408,7 +408,11 @@ final class Application extends App implements IBootstrap
         $context->registerService(\OCA\PettyCash\Application\Reporting\ChargedAccountScope::class, function ($c) {
             return new \OCA\PettyCash\Application\Reporting\ChargedAccountScope(
                 $c->query('PettyCashConfigurationAuditRepository'),
-                $c->query(AccountRepository::class)
+                $c->query(AccountRepository::class),
+                $c->query(AccountMovementRepository::class),
+                $c->query(ExpenseSheetRepository::class),
+                $c->query(ExpenseTransactionRepository::class),
+                $c->query(WorkflowDecisionRepository::class)
             );
         });
 

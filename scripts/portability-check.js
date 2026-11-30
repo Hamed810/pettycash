@@ -27,6 +27,26 @@ const PREFIX_ALLOWANCE = 3
 
 const violations = []
 
+/**
+ * Approved portability exception (FR-077 / Decision 16).
+ *
+ * `tests/Integration/Persistence/roundtrip-runner.php` wraps `OCP\IDBConnection`
+ * and implements its interface methods `createSchema(): Schema` and
+ * `migrateToSchema(Schema $toSchema)`, whose parameter/return types are declared
+ * by the installed `OCP\IDBConnection` interface using `Doctrine\DBAL\Schema\Schema`.
+ * Preserving these native type hints is required for interface compatibility; a
+ * PHPDoc-only declaration would weaken the implementing class's signature.
+ *
+ * The exception covers ONLY the `use Doctrine\DBAL\Schema\Schema;` import line
+ * in this one file. Other Doctrine imports and all raw-SQL restrictions remain
+ * fully enforced. Review when the upstream IDBConnection interface changes.
+ */
+function isApprovedException(file, line) {
+	const relPath = relative(ROOT, file)
+	return relPath === 'tests/Integration/Persistence/roundtrip-runner.php'
+		&& /^\s*use\s+Doctrine\\DBAL\\Schema\\Schema\s*;\s*$/.test(line.trim())
+}
+
 function report(file, rule, message) {
 	violations.push({ file: relative(ROOT, join(ROOT, file)), rule, message })
 }
@@ -117,6 +137,7 @@ function checkAbstractionBoundaries() {
 			if (trimmed.startsWith('*') || trimmed.startsWith('//')) return
 			for (const { rule, re, why } of banned) {
 				if (re.test(line)) {
+					if (isApprovedException(file, line)) continue
 					report(rel(file), rule, `line ${i + 1}: ${why} -> ${trimmed.slice(0, 90)}`)
 				}
 			}

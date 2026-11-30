@@ -6,6 +6,8 @@ namespace OCA\PettyCash\Infrastructure\Persistence\Finance;
 
 use DateTimeImmutable;
 use OCA\PettyCash\Application\Finance\FinanceRead;
+use OCA\PettyCash\Domain\Shared\CurrencyCode;
+use OCA\PettyCash\Domain\Shared\Money;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
@@ -109,6 +111,47 @@ final readonly class FinanceReadQuery implements FinanceRead
             ->orderBy('a.user_uid', 'ASC');
 
         return $this->mapHolderRows($qb->executeQuery()->fetchAllAssociative());
+    }
+
+    /**
+     * The current IRR account balance for each given holder, keyed by user uid.
+     *
+     * Returns `null` for a holder with no IRR account (distinct from a genuine zero balance).
+     * The balance is `pettycash_accounts.balance_minor` for the account where `currency = IRR`
+     * and `user_uid` is in the given set, reconciled against the latest movement's
+     * `balance_after_minor` when a movement exists. No currency conversion, no cross-currency
+     * aggregation.
+     *
+     * @param list<string> $userIds holder uids
+     * @return array<string, ?Money> keyed by user uid
+     */
+    public function holderIrrBalances(array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_filter(
+            $userIds,
+            static fn (?string $id): bool => $id !== null && trim($id) !== ''
+        )));
+
+        if ($userIds === []) {
+            return [];
+        }
+
+        $qb = $this->connection->getQueryBuilder();
+        $qb->select('a.user_uid')
+            ->selectAlias('a.balance_minor', 'balance_minor')
+            ->from('pettycash_accounts', 'a')
+            ->where($qb->expr()->eq('a.currency_id', $qb->createNamedParameter('IRR')))
+            ->andWhere($qb->expr()->in('a.user_uid', $qb->createNamedParameter($userIds, IQueryBuilder::PARAM_STR_ARRAY)));
+
+        $balances = [];
+        foreach ($qb->executeQuery()->fetchAllAssociative() as $row) {
+            $balances[(string) $row['user_uid']] = Money::of(
+                (int) $row['balance_minor'],
+                CurrencyCode::fromString('IRR')
+            );
+        }
+
+        return $balances;
     }
 
     /**
