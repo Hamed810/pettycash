@@ -286,12 +286,12 @@ try {
 	$audit = ['created_at' => $now, 'created_by' => $userUid, 'updated_at' => $now, 'updated_by' => $userUid];
 
 	// Remove finance-eligible sheets left behind by earlier E2E runs, except the two this
-	// seeder owns (FINANCE_REVIEW sheets ...0016 and ...0024). Without this, the expense-review
+	// seeder owns (FINANCE sheets ...0016 and ...0024). Without this, the expense-review
 	// queue shows rows from previous runs and every scenario that asserts on row counts fails.
 	$e2eFinanceSheetIds = ['e2e00000-0000-4000-8000-000000000016', 'e2e00000-0000-4000-8000-000000000024'];
 	$financeSheets = $db->executeQuery(
 		'SELECT public_id FROM oc_pettycash_sheets WHERE owner_uid = ? AND status IN (?, ?, ?)',
-		[$userUid, 'COST_CENTER', 'SENIOR', 'FINANCE_REVIEW']
+		[$userUid, 'COST_CENTER', 'SENIOR', 'FINANCE']
 	)->fetchAllAssociative();
 	foreach ($financeSheets as $sheetRow) {
 		$sheetPublicId = $sheetRow['public_id'];
@@ -643,7 +643,7 @@ try {
 		'owner_uid' => $userUid,
 		'account_id' => $activeAccountId,
 		'currency_id' => $currencyDbId,
-		'status' => 'FINANCE_REVIEW',
+		'status' => 'FINANCE',
 		'submitted_total_minor' => 7500,
 		'created_at' => $movementTime,
 		'first_submitted_at' => $movementTime,
@@ -797,7 +797,7 @@ try {
 		'owner_uid' => $userUid,
 		'account_id' => $activeAccountId,
 		'currency_id' => $currencyDbId,
-		'status' => 'FINANCE_REVIEW',
+		'status' => 'FINANCE',
 		'submitted_total_minor' => 1500,
 		'created_at' => $movementTime,
 		'first_submitted_at' => $movementTime,

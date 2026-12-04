@@ -261,7 +261,7 @@ function reset(): void {
 				>
 			</label>
 			<NcTextField
-				:model-value="draft.amountMinMinor"
+				:model-value="draft.amountMinMinor ?? ''"
 				type="number"
 				:label="t('pettycash', 'reports.filter.amountMin')"
 				:disabled="disabled"
@@ -269,7 +269,7 @@ function reset(): void {
 				@update:model-value="draft.amountMinMinor = $event === '' ? undefined : Number($event)"
 			/>
 			<NcTextField
-				:model-value="draft.amountMaxMinor"
+				:model-value="draft.amountMaxMinor ?? ''"
 				type="number"
 				:label="t('pettycash', 'reports.filter.amountMax')"
 				:disabled="disabled"

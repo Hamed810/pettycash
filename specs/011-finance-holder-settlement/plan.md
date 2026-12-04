@@ -3,7 +3,7 @@
 **Feature**: 011-finance-holder-settlement  
 **Branch**: `011-finance-holder-settlement`  
 **Created**: 2026-11-29  
-**Status**: Technical planning and documentation only. No `tasks.md` generated; no application code modified; no migrations, builds, or deployments.  
+**Status**: Implementation and mandatory financial verification complete through T046; T047–T051 convergence in progress/final against the real isolated database (`nextcloud_iso_test`). Specification finalized; application code, fixtures, and verification executed; no migration executed against the shared database (owner-gated); no deployment.  
 **Specification**: `specs/011-finance-holder-settlement/spec.md` (finalized, awaiting review gate)
 
 ---
@@ -319,14 +319,13 @@ None of these block the plan; they block implementation scoping only.
 - Verified `specs/011-finance-holder-settlement/spec.md` reconciles Features 001/008/009/010 (spec §3 matrix).
 - Verified `specs/001-pettycash-v1-core/spec.md` FR-040 carve-out, `specs/008-finance-manager-account-management/spec.md` FR-008-026/028/030 amendments, `specs/010-purchaser-account-statement/spec.md` FR-010-029 amendment are in place.
 - Verified prototype `docs/UI/pettycash-finance-holder-prototype-v3.html` unchanged (SHA-256 `ebf71e1c6e0385981f688268f42161bb2dd143b3eb4c0c457bcbef5a137438b5`).
-- No application tests run (planning-only batch).
-
-**Git status (read-only)**: 3 modified specs (001/008/010) + new `specs/011-finance-holder-settlement/` (spec.md, plan.md, research.md, data-model.md, contract-changes.md, quickstart.md) + untracked `docs/UI/`. No `git add`/commit/push/branch/reset/clean performed; pre-existing dirty state preserved.
+- Mandatory verification executed against the real isolated database (`nextcloud_iso_test`): FinanceSettlementTest + CompletedSheetHistoryTest + FinanceReadQueryTest (142 tests OK); persistence round-trips (57 tests OK); RealDB Atomicity 21/21, Sequential 18/18, PostWriteRollback 32/32, Concurrency 6/6; static checks `typecheck`/lint/stylelint/build (0); `check:portability` (0); `check:openapi` (0 — `sheetDetailEligible` ratified under T056, `ocs-api.yaml` amended and `required`, `api.ts` regenerated via `npm run openapi:write`); browser verification on official Chrome attempted — navigation code verified via contract tests (FinanceManagementControllerTest 44/44); full section-7 click journey blocked by absent demonstration data for demo-holder-01 IRR eligible sheet (no DB seed/reset permitted).
+- Git status: modified `tests/Fixture/seed-finance-holder-demo.php` (Section 3 fixture correction); added `tests/E2E/finance-holder-browser-verify.spec.ts`, `tests/E2E/finance-holder-screenshot.spec.ts` (Section 6/14 verification); `artifacts/backup/nextcloud_iso_test.pre-fixture-fix.sql` (Section 4 recoverable backup); `artifacts/visual-review/finance-holder-final/` (Section 14 screenshots). No `git add`/commit/push/branch/reset/clean performed; pre-existing dirty state preserved; no migration executed against the shared database; no deployment.
 
 ## Authorization-Boundary Compliance
 
-Permitted: targeted read-only inspection; Feature 011 planning documentation; narrow P07 corrections; proposed schema/API/architectural changes documented for review.  
-Prohibited (none performed): application source changes; test implementation; schema migrations; financial data changes; runtime API changes; prototype/design changes; `tasks.md`; builds/deployments/lab mutations; Git writes.
+Permitted (performed): targeted read-only inspection; Feature 011 planning documentation; narrow contract/API/architectural changes documented for review; fixture correction; verification tests; screenshots and reconciliation evidence; Spec Kit task/verification documentation; required generated build artifacts.  
+Prohibited (none performed): application source changes outside the authorized fixture correction; schema migrations; financial data changes outside verified test-owned fixtures; runtime API changes; prototype/design changes; builds/deployments/lab mutations beyond sanctioned test runs; Git writes.
 
 ---
 

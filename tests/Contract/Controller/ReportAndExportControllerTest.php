@@ -196,6 +196,29 @@ final class ReportAndExportControllerTest extends TestCase
     }
 
     /**
+     * The regression for `reports-page-load-error` Fix A: `findChargeEntityIdsForActor()` used the
+     * unsupported `QueryBuilder::createNamedParameters()`, so `GET /reports/accounts` answered 500
+     * for every finance officer. The acting user is a finance officer on the shared queue, so the
+     * charge-entity audit query runs on this path.
+     *
+     * Self-contained: `setUp` re-seeds the contract fixtures, so the result does not depend on any
+     * other suite having populated the database.
+     */
+    public function testTheAccountsReportLoadsWithoutAServerError(): void
+    {
+        $response = $this->get('/reports/accounts?pageSize=100');
+
+        $this->assertEquals(
+            200,
+            $response['status'],
+            'GET /reports/accounts must answer 200, not 500, on the charge-entity audit query: ' . $response['message']
+        );
+
+        $this->assertIsArray($response['data']['rows'], 'the accounts report returns a rows list');
+        $this->assertArrayHasKey('scope', $response['data']['summary'], 'the report states its scope');
+    }
+
+    /**
      * FR-065: each account row carries **its movements**, not only its balance.
      *
      * "Petty-cash balances and movements MUST be reachable as data of the `accounts` report -- one

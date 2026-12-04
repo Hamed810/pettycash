@@ -230,12 +230,13 @@ final readonly class FinancePayloadFormatter
                 ? $occurredAt->format(DateTimeInterface::ATOM)
                 : (is_string($occurredAt) && trim($occurredAt) !== '' ? $occurredAt : null),
             'description' => $row['description'],
-            'sheet' => $sheet ? [
-                'id' => $sheet['id'],
-                'reference' => $sheet['reference'],
-                'title' => $sheet['title'],
-            ] : null,
-            'approved' => $approved !== null ? [
+        'sheet' => $sheet ? [
+            'id' => $sheet['id'],
+            'reference' => $sheet['reference'],
+            'title' => $sheet['title'],
+        ] : null,
+        'sheetDetailEligible' => (bool) ($row['sheetDetailEligible'] ?? false),
+        'approved' => $approved !== null ? [
                 'approvedCount' => $approved['approvedCount'],
                 'totalCount' => $approved['totalCount'],
             ] : null,

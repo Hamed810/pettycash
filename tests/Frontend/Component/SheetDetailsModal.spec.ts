@@ -108,6 +108,25 @@ describe('SheetDetailsModal shell (UXC-1-01)', () => {
 		expect(container?.getAttribute('dir')).toBe('ltr')
 		wrapper.unmount()
 	})
+
+	it('keeps the stylesheet z-index by default and accepts an explicit host override', async () => {
+		const defaultWrapper = mountModal(baseAdapter())
+		await flushPromises()
+		const defaultContainer = document.body.querySelector<HTMLElement>('[data-testid="sheet-details-modal"]')
+		expect(defaultContainer?.style.zIndex).toBe('')
+		defaultWrapper.unmount()
+		document.body.innerHTML = ''
+
+		const override = 'calc(var(--z-index-dialog, 10000) + 10)'
+		const wrapper = mount(SheetDetailsModal, {
+			props: { open: true, adapter: baseAdapter(), zIndex: override },
+			attachTo: document.body,
+		})
+		await flushPromises()
+		const container = document.body.querySelector<HTMLElement>('[data-testid="sheet-details-modal"]')
+		expect(container?.style.zIndex).toBe(override)
+		wrapper.unmount()
+	})
 })
 
 describe('Header identity and status (UXC-1-02)', () => {
@@ -306,6 +325,31 @@ describe('Canonical tabs (UXC-1-04)', () => {
 		wrapper.unmount()
 	})
 
+	it('returns each tab to the top instead of inheriting the previous scroll offset', async () => {
+		const wrapper = mountModal(baseAdapter())
+		await flushPromises()
+
+		const panels = document.body.querySelector<HTMLElement>('[data-testid="sheet-details-modal-tab-panels"]')
+		expect(panels).not.toBeNull()
+		// jsdom has no layout, so record the writes explicitly instead of relying on a clamped value.
+		let scrollTopValue = 0
+		Object.defineProperty(panels, 'scrollTop', {
+			configurable: true,
+			get: () => scrollTopValue,
+			set: (value: number) => {
+				scrollTopValue = value
+			},
+		})
+		panels!.scrollTop = 140
+
+		document.body.querySelector<HTMLButtonElement>('[data-testid="sheet-details-modal-tab-overview"]')?.click()
+		await nextTick()
+		await flushPromises()
+
+		expect(scrollTopValue).toBe(0)
+		wrapper.unmount()
+	})
+
 	it('supports keyboard traversal with arrow keys', async () => {
 		const wrapper = mountModal(baseAdapter())
 		await flushPromises()
@@ -436,6 +480,15 @@ describe('Stable geometry (UXC-V2-01)', () => {
 		const narrow = source.match(/@media \(width <= 390px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? ''
 		expect(narrow).toContain('height: calc(100vh - 32px)')
 		expect(narrow).not.toContain('max-height')
+	})
+
+	it('keeps the fixed frame usable on 391-640px mobile viewports', () => {
+		const source = readFileSync('src/components/review/SheetDetailsModal.vue', 'utf8')
+		// Pixel-class phones are 412px wide: the older 390px-only rule collapsed the dialog to
+		// `100vw - 140px` at 391-640px, which squeezed the shared tabs and cards.
+		const mobile = source.match(/@media \(width <= 640px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? ''
+		expect(mobile).toContain('width: calc(100vw - 32px)')
+		expect(mobile).toContain('height: calc(100vh - 32px)')
 	})
 })
 

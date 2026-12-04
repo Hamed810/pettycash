@@ -208,13 +208,19 @@ SHIPPED="$(shipped_ttl)" || {
   exit 1
 }
 
-# CachingRouter states the TTL twice: the `debug` value first, the production one
-# second. The production value is the larger of the pair, and it is read from the
-# shipped source rather than trusted from the constant above, so a Nextcloud
+# CachingRouter states the TTL twice: the `debug` value first, the production
+# value second, in the expression `getSystemValueBool('debug') ? <debug> : <prod>`.
+# Read both, validate, then select the effective TTL for the running config:
+# debug on  -> the short debug TTL (the route cache expires quickly)
+# debug off -> the production TTL (the larger of the pair).
+#
+# The TTL is read from the shipped source rather than hardcoded, so a Nextcloud
 # upgrade that changes the lifetime moves the bound instead of silently
 # invalidating the proof.
-TTL=0
-for candidate in $SHIPPED; do
+set -- $SHIPPED
+DEBUG_TTL=$1
+PROD_TTL=$2
+for candidate in "$DEBUG_TTL" "$PROD_TTL"; do
   case "$candidate" in
     ''|*[!0-9]*)
       echo "route-settle: could not parse a TTL out of CachingRouter.php" >&2
@@ -222,32 +228,30 @@ for candidate in $SHIPPED; do
       exit 1
       ;;
   esac
-  if [ "$candidate" -gt "$TTL" ]; then
-    TTL="$candidate"
-  fi
 done
 
-if [ "$TTL" -eq 0 ]; then
+if [ -z "$DEBUG_TTL" ] || [ -z "$PROD_TTL" ]; then
   echo "route-settle: CachingRouter.php reported no usable TTL (got '$SHIPPED')." >&2
   exit 1
+fi
+
+if read_container sh -c 'grep -qE "^[[:space:]]*.?debug.?[[:space:]]*=>[[:space:]]*true" /var/www/html/config/config.php' 2>/dev/null; then
+  # Debug mode: the route cache TTL is the short debug value, so a route edit
+  # older than that many seconds can no longer be served from cache.
+  TTL="$DEBUG_TTL"
+else
+  TTL="$PROD_TTL"
+  if [ "$DEBUG_TTL" -gt "$TTL" ]; then
+    TTL="$DEBUG_TTL"
+  fi
 fi
 
 if [ "$TTL" != "$EXPECTED_TTL" ]; then
   # Not fatal on its own -- the bound above is computed from the shipped value --
   # but EXPECTED_TTL is the number written into the header's proof, so a
   # divergence means the proof needs rewriting rather than trusting.
-  echo "route-settle: warning: CachingRouter TTL is ${TTL}s, not the ${EXPECTED_TTL}s this" >&2
+  echo "route-settle: warning: effective route-cache TTL is ${TTL}s, not the ${EXPECTED_TTL}s this" >&2
   echo "route-settle: script's proof assumes. Using the shipped ${TTL}s; update the header." >&2
-fi
-
-# With `debug` on, the effective TTL is the *small* number in that expression, so
-# a 3600s bound would over-block rather than under-block. Detected rather than
-# assumed, because assuming it is what would make this script quietly wrong.
-if read_container sh -c 'grep -qE "^[[:space:]]*.?debug.?[[:space:]]*=>[[:space:]]*true" /var/www/html/config/config.php' 2>/dev/null; then
-  echo "route-settle: 'debug' is enabled in config.php, so the route cache TTL is" >&2
-  echo "route-settle: the short debug value, not ${TTL}s. This script's bound does" >&2
-  echo "route-settle: not model that; re-derive it before trusting a run." >&2
-  exit 1
 fi
 
 if [ "$MODE" = clear ]; then

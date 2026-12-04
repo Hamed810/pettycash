@@ -7,6 +7,7 @@ namespace OCA\PettyCash\Tests\Integration\Finance;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use OCA\PettyCash\Application\DataIntegrity\UnreadableRecordData;
+use OCA\PettyCash\Application\Finance\CompletedSheetScope;
 use OCA\PettyCash\Application\Finance\FinanceLedgerService;
 use OCA\PettyCash\Application\Finance\FinanceRead;
 use OCA\PettyCash\Application\Finance\HolderDirectoryService;
@@ -20,6 +21,8 @@ use OCA\PettyCash\Domain\Shared\Enum\MovementType;
 use OCA\PettyCash\Domain\Shared\Money;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryAccountMovementRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryAccountRepository;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseSheetRepository;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTransactionRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryUserDirectory;
 use PHPUnit\Framework\TestCase;
 
@@ -316,10 +319,16 @@ final class FinanceReadQueryTest extends TestCase
         InMemoryAccountRepository $accounts,
         ?AccountMovementRepository $movements = null
     ): FinanceLedgerService {
+        $sheetScope = new CompletedSheetScope(
+            new InMemoryExpenseSheetRepository(),
+            new InMemoryExpenseTransactionRepository()
+        );
+
         return new FinanceLedgerService(
             $accounts,
             $movements ?? new InMemoryAccountMovementRepository(),
-            $this->read
+            $this->read,
+            $sheetScope
         );
     }
 

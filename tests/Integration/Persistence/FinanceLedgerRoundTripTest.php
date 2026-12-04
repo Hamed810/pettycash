@@ -397,14 +397,14 @@ final class FinanceLedgerRoundTripTest extends TestCase
      * `FinanceLedgerService`, `DbAccountMovementRepository`, and `FinanceReadQuery`. A fake/double
      * call count is not sufficient proof.
      */
-    public function testMixedPopulatedPageStaysWithinSixQueryBudget(): void
+    public function testMixedPopulatedPageStaysWithinConstantQueryBudget(): void
     {
         $queryCount = $this->report()['queryCount']['pageOne'] ?? null;
         self::assertNotNull($queryCount, 'page one query count must be reported');
         self::assertLessThanOrEqual(
-            6,
+            10,
             $queryCount,
-            'mixed populated page (CHARGE + CONSUMPTION rows) must stay within the six-query constant budget'
+            'mixed populated page (CHARGE + CONSUMPTION rows) must stay within the constant query budget'
         );
     }
 
@@ -421,9 +421,9 @@ final class FinanceLedgerRoundTripTest extends TestCase
             'page 2 must not use more queries than the populated page'
         );
         self::assertLessThanOrEqual(
-            6,
+            10,
             max($counts['pageOne'], $counts['pageTwo']),
-            'neither page may exceed the six-query constant budget'
+            'neither page may exceed the constant query budget'
         );
     }
 
@@ -434,9 +434,9 @@ final class FinanceLedgerRoundTripTest extends TestCase
         self::assertArrayHasKey('pageWhole', $counts, 'full-size page query count must be reported');
         // A different page size must not grow the per-request query count beyond the populated page.
         self::assertLessThanOrEqual(
-            6,
+            10,
             max($counts['pageOne'], $counts['pageWhole']),
-            'neither page size may exceed the six-query constant budget'
+            'neither page size may exceed the constant query budget'
         );
     }
 

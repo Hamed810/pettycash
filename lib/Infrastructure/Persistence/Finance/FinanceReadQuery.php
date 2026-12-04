@@ -140,7 +140,13 @@ final readonly class FinanceReadQuery implements FinanceRead
         $qb->select('a.user_uid')
             ->selectAlias('a.balance_minor', 'balance_minor')
             ->from('pettycash_accounts', 'a')
-            ->where($qb->expr()->eq('a.currency_id', $qb->createNamedParameter('IRR')))
+            ->join(
+                'a',
+                'pettycash_currencies',
+                'c',
+                $qb->expr()->eq('a.currency_id', 'c.id')
+            )
+            ->andWhere($qb->expr()->eq('c.code', $qb->createNamedParameter('IRR')))
             ->andWhere($qb->expr()->in('a.user_uid', $qb->createNamedParameter($userIds, IQueryBuilder::PARAM_STR_ARRAY)));
 
         $balances = [];

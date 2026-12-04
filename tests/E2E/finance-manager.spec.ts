@@ -41,7 +41,7 @@ async function selectHolder(page: Page, holderUid: string): Promise<void> {
 
 /** Click an account row by its data-testid, then wait for the ledger section. */
 async function selectAccount(page: Page, accountId: string): Promise<void> {
-	await page.locator(`[data-testid="account-${accountId}"]`).click()
+	await page.locator(`[id="account-${accountId}"]`).click()
 	await expect(page.locator('[data-testid="account-ledger-table"]')).toBeVisible()
 	// Wait for ledger loading to finish (table may be empty if no data).
 	await expect(page.locator('[data-testid="ledger-loading"]')).not.toBeVisible()
@@ -55,13 +55,23 @@ async function goToCompletedSheets(page: Page): Promise<void> {
 	await expect(page.locator('[data-testid="completed-sheets-error"]')).not.toBeVisible()
 }
 
-/** Navigate to a completed sheet detail and wait for its content to render. */
+/** Navigate to a completed sheet detail and wait for the shared modal to render. */
 async function goToSheetDetail(page: Page, sheetId: string): Promise<void> {
 	await page.goto(`/apps/pettycash/#/finance/completed-sheets/${sheetId}`, {
 		waitUntil: 'networkidle'
 	})
 	await expect(page.locator('[data-testid="completed-sheet-detail-loading"]')).not.toBeVisible()
-	await expect(page.locator('[data-testid="completed-sheet-detail"]')).toBeVisible()
+	await expect(page.locator('[data-testid="sheet-details-modal"]')).toBeVisible()
+}
+
+/**
+ * Expand one completed transaction through the shared review card. The completed surface is
+ * strictly read-only, so the title is the only expansion control.
+ */
+async function expandCompletedTransaction(page: Page, transactionId: string): Promise<void> {
+	const card = page.locator(`[data-testid="transaction-review-card-${transactionId}"]`)
+	await card.locator('[data-testid="transaction-card-title"]').click()
+	await expect(card.locator('[data-testid="transaction-expanded-detail"]')).toBeVisible()
 }
 
 test.describe('Finance Manager E2E (T046)', () => {
@@ -545,7 +555,7 @@ test.describe('Finance Manager E2E (T046)', () => {
 		test('selecting a sheet opens the correct detail', async ({ page }) => {
 			await goToCompletedSheets(page)
 			await goToSheetDetail(page, 'e2e00000-0000-4000-8000-000000000013')
-			await expect(page.locator('[data-testid="completed-sheet-detail"]')).toContainText('E2E Completed Sheet')
+			await expect(page.locator('[data-testid="sheet-details-modal"]')).toContainText('E2E Completed Sheet')
 		})
 	})
 
@@ -556,8 +566,8 @@ test.describe('Finance Manager E2E (T046)', () => {
 		test('header data renders from the server', async ({ page }) => {
 			await goToSheetDetail(page, 'e2e00000-0000-4000-8000-000000000013')
 
-			await expect(page.locator('[data-testid="completed-sheet-detail"]')).toContainText('E2E Completed Sheet')
-			await expect(page.locator('[data-testid="completed-sheet-detail"]')).toContainText('pettycash-e2e')
+			await expect(page.locator('[data-testid="sheet-details-modal-title"]')).toHaveText('E2E Completed Sheet')
+			await expect(page.locator('[data-testid="sheet-details-modal"]')).toContainText('pettycash-e2e')
 		})
 
 		test('transactions are rendered when data exists', async ({ page }) => {
@@ -582,14 +592,14 @@ test.describe('Finance Manager E2E (T046)', () => {
 		test('closing detail returns to the list without stale data', async ({ page }) => {
 			await goToSheetDetail(page, 'e2e00000-0000-4000-8000-000000000013')
 
-			await page.locator('[data-testid="completed-sheet-close"]').click()
+			await page.locator('[data-testid="sheet-details-modal-close"]').click()
 			// Close navigates back to the completed-sheets list route and surface,
 			// NOT to the holder route.
 			await expect(page).toHaveURL(/#\/finance\/completed-sheets/)
 			expect(page.url()).not.toContain('/finance/holders')
 			await expect(page.locator('[data-testid="completed-sheets-view"]')).toBeVisible()
 			// No stale detail remains.
-			await expect(page.locator('[data-testid="completed-sheet-detail"]')).not.toBeVisible()
+			await expect(page.locator('[data-testid="sheet-details-modal"]')).not.toBeVisible()
 		})
 	})
 
@@ -603,17 +613,19 @@ test.describe('Finance Manager E2E (T046)', () => {
 			// The fixture attaches exactly one active receipt to the completed transaction.
 			// This is an unconditional requirement: the seed owns both the metadata row and the
 			// stored bytes, so a missing button is a product defect, not a reason to skip.
-			const evidenceBtn = page.locator('[data-testid="completed-tx-evidence-btn"]')
+			await expandCompletedTransaction(page, 'e2e00000-0000-4000-8000-000000000014')
+			const evidenceBtn = page.locator('[data-testid^="inline-attachment-"]')
 			await expect(evidenceBtn).toHaveCount(1)
 			await expect(evidenceBtn).toBeVisible()
 			await expect(evidenceBtn).toContainText('E2E Receipt.pdf')
-			await expect(page.locator('[data-testid="completed-tx-evidence-none"]')).toHaveCount(0)
+			await expect(page.locator('[data-testid="inline-no-attachments"]')).toHaveCount(0)
 		})
 
 		test('evidence content opens in the preview and closes', async ({ page }) => {
 			await goToSheetDetail(page, 'e2e00000-0000-4000-8000-000000000013')
 
-			const evidenceBtn = page.locator('[data-testid="completed-tx-evidence-btn"]')
+			await expandCompletedTransaction(page, 'e2e00000-0000-4000-8000-000000000014')
+			const evidenceBtn = page.locator('[data-testid^="inline-attachment-"]')
 			await expect(evidenceBtn).toBeVisible()
 
 			// Open the real UI preview and require the backing content request to succeed.
@@ -634,7 +646,7 @@ test.describe('Finance Manager E2E (T046)', () => {
 			// Closing the preview returns to the still-rendered completed detail.
 			await page.locator('[data-test="close-evidence-preview"]').click()
 			await expect(preview).not.toBeVisible()
-			await expect(page.locator('[data-testid="completed-sheet-detail"]')).toBeVisible()
+			await expect(page.locator('[data-testid="sheet-details-modal"]')).toBeVisible()
 		})
 
 		test('no evidence mutation controls are exposed', async ({ page }) => {

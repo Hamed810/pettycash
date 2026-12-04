@@ -54,7 +54,8 @@ final class FinanceLedgerService
     public function __construct(
         private readonly AccountRepository $accounts,
         private readonly AccountMovementRepository $movements,
-        private readonly FinanceRead $query
+        private readonly FinanceRead $query,
+        private readonly CompletedSheetScope $sheetScope
     ) {}
 
     /**
@@ -204,9 +205,17 @@ final class FinanceLedgerService
         }
         $approvedCounts = $this->query->ledgerApprovedCountsFor(array_values(array_unique($sheetPublicIds)));
 
+        // Sheet-detail navigation eligibility: a consumption row's sheet is clickable only when the
+        // sheet has reached the completed-history scope (every transaction terminal). Recharge rows
+        // are never eligible. Evaluated for the whole page in one set-based read so the eligibility
+        // query count stays constant regardless of how many distinct sheets the page contains.
+        $sheetEligibility = $this->sheetScope->isSheetsExposedByCompletedHistory(
+            array_values(array_unique($sheetPublicIds))
+        );
+
         $items = [];
         foreach ($pageRows as $movement) {
-            $items[] = $this->ledgerRow($movement, $context, $approvedCounts);
+            $items[] = $this->ledgerRow($movement, $context, $approvedCounts, $sheetEligibility);
         }
 
         return [
@@ -237,17 +246,20 @@ final class FinanceLedgerService
      *
      * @param array<string, array{sheetId: string, sheetTitle: string}> $context
      * @param array<string, array{approvedCount: int, totalCount: int}> $approvedCounts
+     * @param array<string, bool> $sheetEligibility keyed by sheet public UUID
      * @return array<string, mixed>
      */
     private function ledgerRow(
         AccountMovement $movement,
         array $context,
-        array $approvedCounts
+        array $approvedCounts,
+        array $sheetEligibility
     ): array {
         $isCharge = $movement->type === MovementType::Charge;
         $sheet = null;
         $approved = null;
         $description = $movement->description;
+        $sheetDetailEligible = false;
 
         if (!$isCharge) {
             $revisionPublicId = $movement->sourceRevisionId;
@@ -288,6 +300,7 @@ final class FinanceLedgerService
                 'approvedCount' => $counts['approvedCount'],
                 'totalCount' => $counts['totalCount'],
             ];
+            $sheetDetailEligible = $sheetEligibility[$sheetPublicId] ?? false;
             // The movement's stored literal is "Expense consumption"; the approved presentation for a
             // consumption is the Cost Sheet title resolved from the provenance chain.
             $description = $resolved['sheetTitle'];
@@ -301,6 +314,7 @@ final class FinanceLedgerService
             'occurredAt' => $movement->occurredAt,
             'description' => $description,
             'sheet' => $sheet,
+            'sheetDetailEligible' => $sheetDetailEligible,
             'approved' => $approved,
             'recharge' => $isCharge ? $movement->amount : null,
             'expense' => $isCharge ? null : $movement->amount,

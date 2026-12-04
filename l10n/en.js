@@ -823,7 +823,6 @@ OC.L10N.register(
 		"financeLedger.approvedPattern": "{approvedCount} of {totalCount}",
 		"financeLedger.notApplicable": "N/A",
 		"financeLedger.empty": "No movements",
-		"financeLedger.sheet": "Sheet {title} ({reference})",
 		"financeLedger.filter.from": "From date",
 		"financeLedger.filter.to": "To date",
 		"financeLedger.filter.type": "Movement type",
@@ -833,6 +832,9 @@ OC.L10N.register(
 		"financeLedger.filter.search": "Search",
 		"financeLedger.filter.searchPlaceholder": "Description or sheet reference…",
 		"financeLedger.filter.clear": "Clear filters",
+		"financeLedger.caption.account": "Account {currency}",
+		"financeLedger.caption.irrAccount": "IRR account",
+		"financeLedger.movementCount": "{count} movements",
 		"financeBalance.owedLabel": "Amount Owed to Petty Cash Holder",
 		"navigation.financeHolders": "Finance holders",
 		"common.loading": "Loading",
@@ -890,7 +892,8 @@ OC.L10N.register(
 		"settings.title": "Settings",
 		"accounts.sheetUnavailable": "Sheet unavailable",
 		"accounts.sheetLink": "Sheet: {title}",
-		"accounts.balanceColumn": "Balance after"
+		"accounts.balanceColumn": "Balance after",
+		"financeHolders.holdersLabel": "holders"
 	},
 	"nplurals=2; plural=(n != 1);"
 );

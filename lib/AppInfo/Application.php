@@ -498,7 +498,8 @@ final class Application extends App implements IBootstrap
             return new FinanceLedgerService(
                 $c->query(AccountRepository::class),
                 $c->query(AccountMovementRepository::class),
-                $c->query(FinanceRead::class)
+                $c->query(FinanceRead::class),
+                $c->query(CompletedSheetScope::class)
             );
         });
 

@@ -109,6 +109,7 @@ use OCA\PettyCash\Application\Configuration\CurrencyService;
 use OCA\PettyCash\Application\Configuration\ExpenseTypeService;
 use OCA\PettyCash\Application\DataIntegrity\UnreadableRecordData;
 use OCA\PettyCash\Application\Expense\SheetService;
+use OCA\PettyCash\Application\Finance\CompletedSheetScope;
 use OCA\PettyCash\Application\Finance\FinanceLedgerService;
 use OCA\PettyCash\Application\Audit\AuditWriterService;
 use OCA\PettyCash\Application\Audit\ConfigurationAuditService;
@@ -2814,10 +2815,25 @@ function scenarioFinanceLedger(
     $saveMovement('other-2', $otherAccount->charge(Money::of(70, $currencyValue), $commandIdFor('ledger-other-2'), 'Other account top-up'));
 
     // The dangling consumption: its revision row resolves, but the transaction it names does not.
+    // Use a fixture-owned identity so independent runs cannot collide on the
+    // pettycash_transaction_revisions_number_uniq key. Create a real transaction, pin a revision to
+    // its surrogate id, then remove the transaction so the revision dangles. transaction_id is not
+    // FK-enforced, so the orphaned revision survives as the dangling reference the ledger must treat
+    // as a data fault.
+    $danglingTx = new ExpenseTransaction((string) Uuid::random(), $actorUid, new TransactionRevision((string) Uuid::random(), 1, $now, Money::of(10, $currencyValue)));
+    $danglingTx->sheetId = (int) $sheet->dbId;
+    $transactions->save($danglingTx);
+    $track('pettycash_transactions', (int) $danglingTx->dbId);
+
     $danglingRevision = new TransactionRevision((string) Uuid::random(), 1, $now, Money::of(10, $currencyValue));
-    $danglingRevision->transactionDbId = 999999999;
+    $danglingRevision->transactionDbId = (int) $danglingTx->dbId;
     $revisions->save($danglingRevision);
     $track('pettycash_transaction_revisions', (int) $danglingRevision->dbId);
+
+    $db->executeQuery(
+        'DELETE FROM oc_pettycash_transactions WHERE id = ?',
+        [(int) $danglingTx->dbId]
+    );
     $saveMovement(
         'dangling',
         $danglingAccount->consume(Money::of(10, $currencyValue), $commandIdFor('ledger-dangling'), $danglingRevision->id(), (string) $dec1->publicId)
@@ -2911,7 +2927,7 @@ function scenarioFinanceLedger(
     };
 
     // --- the subject: the real service over the real repositories ---
-    $service = new FinanceLedgerService($accounts, $movements, new FinanceReadQuery($db));
+    $service = new FinanceLedgerService($accounts, $movements, new FinanceReadQuery($db), new CompletedSheetScope($sheets, $transactions));
 
     $serialize = static function (?array $page): ?array {
         if ($page === null) {

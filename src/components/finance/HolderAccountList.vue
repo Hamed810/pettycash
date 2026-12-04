@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
 import { useFinanceStore } from '@/stores/finance'
 import BalanceAmount from './BalanceAmount.vue'
 import RechargeDialog from './RechargeDialog.vue'
 import AccountLedgerTable from './AccountLedgerTable.vue'
+import CompletedSheetDetail from './CompletedSheetDetail.vue'
 import { currencyName } from '@/utils/currency'
 import type { HolderAccountSummary } from '@/types/api'
 
@@ -27,6 +28,10 @@ const selectedAccountId = ref<string | null>(null)
 const accountPage = ref(1)
 const rechargingAccount = ref<HolderAccountSummary | null>(null)
 const rechargeOpen = ref(false)
+const sheetDetailOpen = ref(false)
+const selectedSheetId = ref<string | null>(null)
+/** The ledger sheet link that opened the shared modal; focus returns here on close. */
+const sheetTrigger = ref<HTMLElement | null>(null)
 
 onMounted(() => {
 	if (props.holderId !== null) {
@@ -41,10 +46,22 @@ watch(
 			void store.selectHolder(newId, props.holderName)
 			accountPage.value = 1
 		}
+		if (newId === null) {
+			closeSheetDetail()
+		}
 	}
 )
 
-/** Load a page of the selected holder's accounts and keep the local page in sync. */
+watch(
+	() => store.holderAccounts,
+	() => {
+		const first = store.holderAccounts[0]
+		if (selectedAccountId.value === null && first) {
+			selectAccount(first)
+		}
+	}
+)
+
 async function loadAccountPage(page: number): Promise<void> {
 	accountPage.value = page
 	await store.loadHolderAccounts(page)
@@ -60,15 +77,6 @@ function nextAccountPage(): void {
 	void loadAccountPage(store.holderAccountsPage + 1)
 }
 
-watch(
-	() => props.holderId,
-	(newId) => {
-		if (newId !== null) {
-			void store.selectHolder(newId, props.holderName)
-		}
-	}
-)
-
 function closeModal(): void {
 	store.selectHolder(null)
 	emit('close')
@@ -77,6 +85,34 @@ function closeModal(): void {
 function selectAccount(account: HolderAccountSummary): void {
 	store.selectAccount(account.id)
 	selectedAccountId.value = account.id
+}
+
+function openSheetDetail(sheetId: string): void {
+	const active = document.activeElement
+	sheetTrigger.value = active instanceof HTMLElement ? active : null
+	selectedSheetId.value = sheetId
+	sheetDetailOpen.value = true
+}
+
+async function closeSheetDetail(): Promise<void> {
+	const closedSheetId = selectedSheetId.value
+	sheetDetailOpen.value = false
+	selectedSheetId.value = null
+	await nextTick()
+
+	const savedTrigger = sheetTrigger.value
+	sheetTrigger.value = null
+	if (savedTrigger !== null && savedTrigger.isConnected) {
+		savedTrigger.focus()
+		return
+	}
+	if (closedSheetId === null) {
+		return
+	}
+	const fallback = Array.from(
+		document.querySelectorAll<HTMLElement>('[data-testid="ledger-sheet-link"]')
+	).find((element) => element.dataset.sheetId === closedSheetId)
+	fallback?.focus()
 }
 
 function beginRecharge(account: HolderAccountSummary): void {
@@ -98,63 +134,67 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 </script>
 
 <template>
+	<Teleport to="body">
 		<div
 			v-if="modalOpen"
 			class="holder-account-modal"
 			data-testid="holder-account-modal"
 		>
-			<div
-				class="holder-account-modal__scrim"
-				data-testid="holder-account-modal-scrim"
-				@click="closeModal"
-			/>
-			<div
-				ref="dialogEl"
-				class="holder-account-modal__dialog"
-				role="dialog"
-				aria-modal="true"
-				tabindex="-1"
-				data-testid="holder-account-modal-dialog"
-				@keydown.esc="closeModal"
-			>
-				<header class="holder-account-modal__header">
-					<div class="holder-account-modal__heading">
-						<div class="holder-account-modal__avatar">
-							{{ store.selectedHolderName?.slice(0, 1) || '?' }}
-						</div>
-						<div>
-							<h2 class="holder-account-modal__title">
-								{{ store.selectedHolderName }}
-							</h2>
-								<div class="holder-account-modal__sub">
-									{{ t('pettycash', 'financeAccounts.userIdLabel', { id: store.selectedHolderUid }) }}
-									<span class="holder-account-modal__dot"> · </span>
-									{{ store.holderAccountsTotal }} {{ t('pettycash', 'financeAccounts.accountsLabel') }}
-								</div>
+		<div
+			class="holder-account-modal__scrim"
+			data-testid="holder-account-modal-scrim"
+			@click="closeModal"
+		/>
+		<div
+			ref="dialogEl"
+			class="holder-account-modal__dialog"
+			role="dialog"
+			aria-modal="true"
+			tabindex="-1"
+			data-testid="holder-account-modal-dialog"
+			@keydown.esc="closeModal"
+		>
+			<header class="holder-account-modal__header">
+				<div class="holder-account-modal__heading">
+					<div class="holder-account-modal__avatar">
+						{{ store.selectedHolderName?.slice(0, 1) || '?' }}
+					</div>
+					<div>
+						<h2 class="holder-account-modal__title">
+							{{ store.selectedHolderName }}
+						</h2>
+						<div class="holder-account-modal__sub">
+							{{ t('pettycash', 'financeAccounts.userIdLabel', { id: store.selectedHolderUid }) }}
+							<span class="holder-account-modal__dot"> · </span>
+							{{ store.holderAccountsTotal }} {{ t('pettycash', 'financeAccounts.accountsLabel') }}
 						</div>
 					</div>
-					<button
-						type="button"
-						class="holder-account-modal__close"
-						:aria-label="closeLabel"
-						data-testid="holder-account-modal-close"
-						@click="closeModal"
-					>
-						×
-					</button>
-				</header>
+				</div>
+				<button
+					type="button"
+					class="holder-account-modal__close"
+					:aria-label="closeLabel"
+					data-testid="holder-account-modal-close"
+					@click="closeModal"
+				>
+					×
+				</button>
+			</header>
 
-				<div class="holder-account-modal__body">
+			<div class="holder-account-modal__body" data-testid="holder-account-list">
+				<!-- Bounded account-card region: independent scroll, ~25-30% of modal height on desktop. -->
+				<div class="holder-account-modal__account-region">
 					<div class="holder-account-modal__section-head">
 						<h3 class="holder-account-modal__section-title">
 							{{ t('pettycash', 'financeAccounts.accounts') }}
 						</h3>
-						<span class="holder-account-modal__section-hint">
-							{{ t('pettycash', 'financeAccounts.accountsHint') }}
-						</span>
 					</div>
 
-					<div class="holder-account-modal__accounts-grid">
+					<div v-if="store.holderAccountsLoading" class="holder-account-modal__state" data-testid="accounts-loading">
+						{{ t('pettycash', 'common.loading') }}
+					</div>
+
+					<div class="holder-account-modal__accounts-grid" data-testid="accounts-table">
 						<div
 							v-for="account in accountsGrid"
 							:key="account.id"
@@ -163,6 +203,7 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 							:aria-pressed="selectedAccountId === account.id"
 							role="button"
 							tabindex="0"
+							:id="`account-${account.id}`"
 							data-testid="account-card"
 							@click="selectAccount(account)"
 							@keydown.enter="selectAccount(account)"
@@ -171,29 +212,23 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 								<span class="holder-account-modal__currency-code" dir="ltr">
 									{{ account.currency }}
 								</span>
-								<span class="holder-account-modal__currency-separator">·</span>
-								<span class="holder-account-modal__currency-name">
+								<span
+									v-if="currencyName(account.currency) !== account.currency"
+									class="holder-account-modal__currency-name"
+								>
 									{{ currencyName(account.currency) }}
 								</span>
 								<span class="holder-account-modal__selected-mark">
 									{{ selectedAccountId === account.id ? '✓' : '' }}
 								</span>
 							</div>
-							<span class="holder-account-modal__card-label">
-								{{ t('pettycash', 'financeAccounts.currentBalance') }}
-							</span>
 							<span class="holder-account-modal__card-balance">
 								<BalanceAmount
 									:balance="account.balance"
 									:minor-unit="account.minorUnit"
+									signed
 								/>
 							</span>
-							<div class="holder-account-modal__card-meta">
-								<span class="holder-account-modal__card-id">{{ account.id }}</span>
-								<span class="holder-account-modal__card-movements">
-									{{ account.movementCount }} {{ t('pettycash', 'financeAccounts.movementsLabel') }}
-								</span>
-							</div>
 							<div class="holder-account-modal__card-actions">
 								<span
 									class="holder-account-modal__card-status"
@@ -249,26 +284,41 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 							{{ t('pettycash', 'common.next') }}
 						</button>
 					</div>
-
-					<AccountLedgerTable
-						v-if="selectedAccountId !== null"
-						:account-id="selectedAccountId"
-					/>
 				</div>
+
+				<!--
+					The ledger stays mounted while the shared completed-sheet modal is open: its selected
+					account, filters, pagination, and scroll position are the context the modal returns to.
+				-->
+				<AccountLedgerTable
+					v-if="selectedAccountId !== null"
+					:account-id="selectedAccountId"
+					@open-sheet-detail="openSheetDetail"
+				/>
+
+				<CompletedSheetDetail
+					v-if="sheetDetailOpen"
+					:sheet-id="selectedSheetId"
+					@close="closeSheetDetail"
+				/>
 			</div>
 		</div>
+	</div>
 
-	<RechargeDialog
-		v-if="rechargingAccount"
-		v-model:open="rechargeOpen"
-		:account="rechargingAccount"
-		:holder-name="store.selectedHolderName"
-		@update:open="(value: boolean) => {
-			rechargeOpen = value
-			if (!value) rechargingAccount = null
-		}"
-		@success="onRechargeSuccess"
-	/>
+	<div class="holder-account-modal__recharge-layer" :style="{ pointerEvents: rechargeOpen ? 'auto' : 'none' }">
+		<RechargeDialog
+			v-if="rechargingAccount"
+			v-model:open="rechargeOpen"
+			:account="rechargingAccount"
+			:holder-name="store.selectedHolderName"
+			@update:open="(value: boolean) => {
+				rechargeOpen = value
+				if (!value) rechargingAccount = null
+			}"
+			@success="onRechargeSuccess"
+		/>
+		</div>
+	</Teleport>
 </template>
 
 <style scoped>
@@ -280,19 +330,20 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 	position: fixed;
 	inset: 0;
 	background: rgb(18 34 45 / 48%);
-	z-index: 50;
+	z-index: var(--z-index-dialog, 10000);
 	overscroll-behavior: contain;
 }
 
 .holder-account-modal__scrim {
 	position: fixed;
 	inset: 0;
-	z-index: -1;
+	z-index: 0;
 }
 
 .holder-account-modal__dialog {
 	width: min(1280px, 100%);
 	height: min(900px, 94vh);
+	z-index: 1;
 	background: #fff;
 	border-radius: 10px;
 	box-shadow: 0 18px 60px rgb(20 39 52 / 22%);
@@ -309,6 +360,7 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 	padding: 17px 22px;
 	border-bottom: 1px solid var(--color-border);
 	background: #fff;
+	flex-shrink: 0;
 }
 
 .holder-account-modal__heading {
@@ -365,6 +417,10 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 	overflow: auto;
 	padding: 18px 22px 25px;
 	overscroll-behavior: contain;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	min-height: 0;
 }
 
 .holder-account-modal__section-head {
@@ -381,16 +437,22 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 	font-weight: 750;
 }
 
-.holder-account-modal__section-hint {
-	font-size: var(--font-size-floor);
-	color: var(--color-main-text-muted);
+.holder-account-modal__account-region {
+	border: 1px solid var(--color-border);
+	border-radius: 10px;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	max-height: 280px;
 }
 
 .holder-account-modal__accounts-grid {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 12px;
-	margin-bottom: 22px;
+	gap: 6px;
+	padding: 6px 8px 8px;
+	overflow-y: auto;
 }
 
 .holder-account-modal__account-card {
@@ -399,12 +461,13 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 	text-align: start;
 	border: 1px solid var(--color-border);
 	background: #fff;
-	border-radius: 10px;
-	padding: 14px 15px;
+	border-radius: 8px;
+	padding: 6px 8px;
 	color: var(--color-main-text);
 	cursor: pointer;
 	display: flex;
 	flex-direction: column;
+	gap: 4px;
 }
 
 .holder-account-modal__account-card:hover {
@@ -414,45 +477,39 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 .holder-account-modal__account-card--selected {
 	border: 2px solid #0074ad;
 	background: #eff8fc;
-	padding: 14px 15px;
+	padding: 5px 7px;
 }
 
 .holder-account-modal__card-top {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin-bottom: 13px;
+	gap: 4px;
 }
 
 .holder-account-modal__currency-code {
 	font-weight: 800;
-	font-size: var(--font-size-floor);
+	font-size: 12px;
 }
 
 .holder-account-modal__currency-name {
-	font-size: var(--font-size-floor);
+	font-size: 11px;
 	color: var(--color-main-text-muted);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	max-width: 120px;
+	max-width: 100px;
 }
 
-.holder-account-modal__currency-separator {
-	font-size: var(--font-size-floor);
-	color: var(--color-main-text-muted);
-	margin: 0 4px;
-}
 
 .holder-account-modal__selected-mark {
 	margin-inline-start: auto;
-	width: 18px;
-	height: 18px;
+	width: 14px;
+	height: 14px;
 	border-radius: 50%;
 	border: 1px solid #b8c5cd;
 	display: grid;
 	place-items: center;
-	font-size: var(--font-size-floor);
+	font-size: 10px;
 	flex-shrink: 0;
 }
 
@@ -463,50 +520,27 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 }
 
 .holder-account-modal__card-label {
-	font-size: var(--font-size-floor);
+	font-size: 10px;
 	color: var(--color-main-text-muted);
 }
 
 .holder-account-modal__card-balance {
-	font-size: 21px;
+	font-size: 14px;
 	font-weight: 800;
-	line-height: 1.5;
+	line-height: 1.25;
 	overflow-wrap: anywhere;
-	margin: 2px 0 6px;
+	margin: 0;
 }
 
-.holder-account-modal__currency-unit {
-	font-size: var(--font-size-floor);
-	font-weight: 600;
-}
-
-.holder-account-modal__card-meta {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	color: var(--color-main-text-muted);
-	font-size: var(--font-size-floor);
-}
-
-.holder-account-modal__card-id {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	min-width: 0;
-}
-
-.holder-account-modal__card-actions {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	margin-top: 12px;
-	padding-top: 10px;
-	border-top: 1px solid #e6edf0;
-}
+	.holder-account-modal__card-actions {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
 
 .holder-account-modal__card-status {
-	font-size: var(--font-size-floor);
+	font-size: 10px;
 }
 
 .holder-account-modal__card-status--active {
@@ -518,10 +552,10 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 }
 
 .holder-account-modal__card-recharge {
-	font-size: var(--font-size-floor);
-	padding: 6px 10px;
+	font-size: 10px;
+	padding: 4px 8px;
 	border: 1px solid var(--color-border);
-	border-radius: 6px;
+	border-radius: 4px;
 	background: #fff;
 	color: var(--color-main-text);
 	cursor: pointer;
@@ -533,11 +567,51 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 }
 
 .holder-account-modal__card-recharge-disabled {
-	font-size: var(--font-size-floor);
+	font-size: 10px;
 	color: #a4aab0;
 }
 
-@media (width <= 1000px) {
+.holder-account-modal__account-pagination {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-top: 10px;
+	padding: 0 12px 12px;
+	font-size: var(--font-size-floor);
+	border-top: 1px solid var(--color-border);
+}
+
+.holder-account-modal__account-page-btn {
+	padding: 4px 10px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	background-color: var(--color-main-background);
+	color: var(--color-main-text);
+	cursor: pointer;
+	font-size: var(--font-size-floor);
+}
+
+.holder-account-modal__account-page-btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+	.holder-account-modal__account-page-indicator {
+		color: var(--color-main-text-muted);
+	}
+
+	.holder-account-modal__recharge-layer {
+		position: fixed;
+		inset: 0;
+		z-index: calc(var(--z-index-dialog, 10000) + 1);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		pointer-events: none;
+	}
+
+	@media (width <= 1000px) {
 	.holder-account-modal__dialog {
 		width: 100%;
 		height: 100%;
@@ -583,33 +657,5 @@ const closeLabel = computed(() => t('pettycash', 'common.close'))
 	.holder-account-modal__header {
 		padding: 13px 14px;
 	}
-}
-
-.holder-account-modal__account-pagination {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	margin-top: 16px;
-	font-size: var(--font-size-floor);
-}
-
-.holder-account-modal__account-page-btn {
-	padding: 6px 12px;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large, 8px);
-	background-color: var(--color-main-background);
-	color: var(--color-main-text);
-	cursor: pointer;
-	font-size: var(--font-size-floor);
-}
-
-.holder-account-modal__account-page-btn:disabled {
-	opacity: 0.5;
-	cursor: not-allowed;
-}
-
-.holder-account-modal__account-page-indicator {
-	color: var(--color-main-text-muted);
 }
 </style>

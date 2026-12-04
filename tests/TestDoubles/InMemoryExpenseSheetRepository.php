@@ -59,6 +59,24 @@ final class InMemoryExpenseSheetRepository implements ExpenseSheetRepository
         return null;
     }
 
+    /** @return array<string, ExpenseSheet> keyed by sheet public UUID */
+    public function findByPublicIds(array $publicIds): array
+    {
+        $publicIds = array_values(array_unique(array_filter(
+            $publicIds,
+            static fn (?string $id): bool => $id !== null && trim($id) !== ''
+        )));
+
+        $found = [];
+        foreach ($this->sheets as $sheet) {
+            if ($sheet->publicId !== null && in_array($sheet->publicId, $publicIds, true)) {
+                $found[$sheet->publicId] = $sheet;
+            }
+        }
+
+        return $found;
+    }
+
     /**
      * @return list<ExpenseSheet>
      */

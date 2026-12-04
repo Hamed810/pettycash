@@ -4,6 +4,7 @@
 			v-if="open"
 			class="sheet-details-modal"
 			:dir="direction"
+			:style="zIndex !== null ? { zIndex } : undefined"
 			data-testid="sheet-details-modal"
 		>
 			<div
@@ -139,7 +140,7 @@
 						</button>
 					</nav>
 
-					<div class="sheet-details-modal__tab-panels" data-testid="sheet-details-modal-tab-panels">
+					<div ref="tabPanelsEl" class="sheet-details-modal__tab-panels" data-testid="sheet-details-modal-tab-panels">
 						<div
 							v-if="activeTab === 'transactions'"
 							class="sheet-details-modal__tab-panel"
@@ -241,6 +242,13 @@ export interface SheetDetailsModalAdapter {
 interface Props {
 	open: boolean
 	adapter?: SheetDetailsModalAdapter
+	/**
+	 * Optional stacking override for the teleported layer. The canonical review views omit it and
+	 * keep the shared `--z-index-dialog` fallback. A surface that opens the modal above another
+	 * modal passes a value above its host so the shared shell remains the only pointer-intercepting
+	 * layer while open.
+	 */
+	zIndex?: number | string | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -259,6 +267,7 @@ const props = withDefaults(defineProps<Props>(), {
 		readOnly: false,
 		submitting: false,
 	}),
+	zIndex: null,
 })
 
 const emit = defineEmits<{
@@ -267,6 +276,7 @@ const emit = defineEmits<{
 }>()
 
 const dialogEl = ref<HTMLElement | null>(null)
+const tabPanelsEl = ref<HTMLElement | null>(null)
 const activeTab = ref<'transactions' | 'approvals' | 'overview' | 'history'>('transactions')
 
 const FOCUSABLE =
@@ -287,6 +297,12 @@ const canonicalTabs = [
 
 function activateTab(key: (typeof canonicalTabs)[number]['key']): void {
 	activeTab.value = key
+	// Each tab is a fresh view: do not carry the previous panel's scroll offset into it.
+	void nextTick(() => {
+		if (tabPanelsEl.value) {
+			tabPanelsEl.value.scrollTop = 0
+		}
+	})
 }
 
 function focusNextTab(direction: 1 | -1): void {
@@ -611,6 +627,11 @@ onBeforeUnmount(() => {
 }
 
 @media (width <= 640px) {
+	.sheet-details-modal__dialog {
+		width: calc(100vw - 32px);
+		height: calc(100vh - 32px);
+	}
+
 	.sheet-details-modal__header {
 		flex-direction: column;
 		align-items: stretch;

@@ -36,6 +36,12 @@ final class FailingExpenseSheetRepository implements ExpenseSheetRepository
         return $this->inner->findByPublicId($publicId);
     }
 
+    /** @return array<string, ExpenseSheet> keyed by sheet public UUID */
+    public function findByPublicIds(array $publicIds): array
+    {
+        return $this->inner->findByPublicIds($publicIds);
+    }
+
     /** @return list<ExpenseSheet> */
     public function findByOwnerUid(string $ownerUid, ?SheetListFilter $filter = null, int $offset = 0, int $limit = 100): array
     {

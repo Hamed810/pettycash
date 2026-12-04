@@ -423,10 +423,10 @@ final class DbAuditEventRepository implements AuditEventRepository
         $qb = $this->connection->getQueryBuilder();
         $qb->selectDistinct('entity_id', 'event_type', 'after_json')
             ->from($this->table())
-            ->where($qb->expr()->in('event_type', $qb->createNamedParameters([
-                ConfigurationEventType::AccountFunded->value,
-                ConfigurationEventType::AccountCharged->value,
-            ])))
+            ->where($qb->expr()->orX(
+                $qb->expr()->eq('event_type', $qb->createNamedParameter(ConfigurationEventType::AccountFunded->value)),
+                $qb->expr()->eq('event_type', $qb->createNamedParameter(ConfigurationEventType::AccountCharged->value)),
+            ))
             ->andWhere($qb->expr()->eq('actor_uid', $qb->createNamedParameter($actorUid)))
             ->andWhere($qb->expr()->isNotNull('entity_id'))
             ->orderBy('entity_id', 'ASC');

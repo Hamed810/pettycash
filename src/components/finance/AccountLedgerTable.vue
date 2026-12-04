@@ -12,9 +12,17 @@ const props = withDefaults(
 	{}
 )
 
+const emit = defineEmits<{
+	(e: 'open-sheet-detail', sheetId: string): void
+}>()
+
 const store = useFinanceStore()
 
 const pageCount = computed(() => Math.max(1, Math.ceil(store.ledgerTotal / store.ledgerPageSize)))
+
+function openSheetDetail(sheetId: string): void {
+	emit('open-sheet-detail', sheetId)
+}
 
 onMounted(() => {
 	if (props.accountId !== null) void store.loadLedger(1)
@@ -67,13 +75,12 @@ function clearFilters(): void {
 
 <template>
 	<section class="account-ledger-table" data-testid="account-ledger-table">
-		<h2 class="account-ledger-table__title">{{ t('pettycash', 'financeLedger.title') }}</h2>
-
 		<div class="account-ledger-table__filters">
 			<label class="account-ledger-table__filter-field">
 				<span>{{ t('pettycash', 'financeLedger.filter.from') }}</span>
 				<input
 					type="date"
+					dir="ltr"
 					:model-value="store.ledgerFrom"
 					@input="store.setLedgerFilters(($event.target as HTMLInputElement).value, store.ledgerTo, store.ledgerType, store.ledgerSearch)"
 				/>
@@ -82,6 +89,7 @@ function clearFilters(): void {
 				<span>{{ t('pettycash', 'financeLedger.filter.to') }}</span>
 				<input
 					type="date"
+					dir="ltr"
 					:model-value="store.ledgerTo"
 					@input="store.setLedgerFilters(store.ledgerFrom, ($event.target as HTMLInputElement).value, store.ledgerType, store.ledgerSearch)"
 				/>
@@ -128,58 +136,81 @@ function clearFilters(): void {
 			{{ t('pettycash', 'financeLedger.empty') }}
 		</div>
 
-		<table v-else class="account-ledger-table__table" data-testid="ledger-table">
-			<thead>
-				<tr>
-					<th>{{ t('pettycash', 'financeLedger.column.date') }}</th>
-					<th>{{ t('pettycash', 'financeLedger.column.description') }}</th>
-					<th>{{ t('pettycash', 'financeLedger.column.approved') }}</th>
-					<th>{{ t('pettycash', 'financeLedger.column.recharge') }}</th>
-					<th>{{ t('pettycash', 'financeLedger.column.expense') }}</th>
-					<th>{{ t('pettycash', 'financeLedger.column.balance') }}</th>
-				</tr>
-			</thead>
-			<tbody>
-				<tr
-					v-for="movement in store.ledgerRows"
-					:key="movement.id"
-					class="account-ledger-table__row"
-					:data-testid="`ledger-${movement.id}`"
-				>
-					<td class="account-ledger-table__cell--date" data-testid="ledger-date">
-						{{ formatSheetDateTime(movement.occurredAt) }}
-					</td>
-					<td class="account-ledger-table__cell--description" data-testid="ledger-description">
-						{{ movement.type === 'CONSUMPTION' && movement.sheet
-							? t('pettycash', 'financeLedger.sheet', { title: movement.sheet.title, reference: movement.sheet.reference })
-							: movement.description }}
-					</td>
-					<td class="account-ledger-table__cell--approved" data-testid="ledger-approved">
-						{{ movement.type === 'CONSUMPTION' && movement.approved
-							? t('pettycash', 'financeLedger.approvedPattern', {
-									approvedCount: movement.approved.approvedCount,
-									totalCount: movement.approved.totalCount,
-								})
-							: t('pettycash', 'financeLedger.notApplicable') }}
-					</td>
-					<td class="account-ledger-table__cell--amount" data-testid="ledger-recharge">
-						<template v-if="movement.type === 'CHARGE' && movement.recharge">
-							<BalanceAmount :balance="movement.recharge" :minor-unit="movement.recharge.minorUnit" />
-						</template>
-						<template v-else>—</template>
-					</td>
-					<td class="account-ledger-table__cell--amount" data-testid="ledger-expense">
-						<template v-if="movement.type === 'CONSUMPTION' && movement.expense">
-							<BalanceAmount :balance="movement.expense" :minor-unit="movement.expense.minorUnit" />
-						</template>
-						<template v-else>—</template>
-					</td>
-					<td class="account-ledger-table__cell--balance" data-testid="ledger-balance">
-						<BalanceAmount :balance="movement.balanceAfter" :minor-unit="movement.balanceAfter.minorUnit" />
-					</td>
-				</tr>
-			</tbody>
-		</table>
+		<div v-else class="account-ledger-table__wrap">
+			<table class="account-ledger-table__table" data-testid="ledger-table" :aria-label="t('pettycash', 'financeLedger.title')">
+				<colgroup>
+					<col style="width: 18%" />
+					<col style="width: 30%" />
+					<col style="width: 10%" />
+					<col style="width: 14%" />
+					<col style="width: 14%" />
+					<col style="width: 14%" />
+				</colgroup>
+				<thead>
+					<tr>
+						<th>{{ t('pettycash', 'financeLedger.column.date') }}</th>
+						<th>{{ t('pettycash', 'financeLedger.column.description') }}</th>
+						<th>{{ t('pettycash', 'financeLedger.column.approved') }}</th>
+						<th>{{ t('pettycash', 'financeLedger.column.recharge') }}</th>
+						<th>{{ t('pettycash', 'financeLedger.column.expense') }}</th>
+						<th>{{ t('pettycash', 'financeLedger.column.balance') }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					<tr
+						v-for="movement in store.ledgerRows"
+						:key="movement.id"
+						class="account-ledger-table__row"
+						:data-testid="`ledger-${movement.id}`"
+					>
+						<td class="account-ledger-table__cell--date" data-testid="ledger-date">
+							{{ formatSheetDateTime(movement.occurredAt) }}
+						</td>
+						<td class="account-ledger-table__cell--description" data-testid="ledger-description">
+							<template v-if="movement.sheetDetailEligible && movement.sheet">
+								<button
+									class="account-ledger-table__sheet-link"
+									data-testid="ledger-sheet-link"
+									:data-sheet-id="movement.sheet.id"
+									type="button"
+									@click="openSheetDetail(movement.sheet.id)"
+								>
+									{{ movement.sheet.title }}
+								</button>
+							</template>
+							<template v-else>
+								{{ movement.type === 'CONSUMPTION' && movement.sheet
+									? movement.sheet.title
+									: movement.description }}
+							</template>
+						</td>
+						<td class="account-ledger-table__cell--approved" data-testid="ledger-approved">
+							{{ movement.type === 'CONSUMPTION' && movement.approved
+								? t('pettycash', 'financeLedger.approvedPattern', {
+										approvedCount: movement.approved.approvedCount,
+										totalCount: movement.approved.totalCount,
+									})
+								: t('pettycash', 'financeLedger.notApplicable') }}
+						</td>
+						<td class="account-ledger-table__cell--amount" data-testid="ledger-recharge">
+							<template v-if="movement.type === 'CHARGE' && movement.recharge">
+								<BalanceAmount :balance="movement.recharge" :minor-unit="movement.recharge.minorUnit" signed />
+							</template>
+							<template v-else>—</template>
+						</td>
+						<td class="account-ledger-table__cell--amount" data-testid="ledger-expense">
+							<template v-if="movement.type === 'CONSUMPTION' && movement.expense">
+								<BalanceAmount :balance="movement.expense" :minor-unit="movement.expense.minorUnit" signed />
+							</template>
+							<template v-else>—</template>
+						</td>
+						<td class="account-ledger-table__cell--balance" data-testid="ledger-balance">
+							<BalanceAmount :balance="movement.balanceAfter" :minor-unit="movement.balanceAfter.minorUnit" signed />
+						</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
 
 		<nav v-if="pageCount > 1" class="account-ledger-table__pagination" data-testid="ledger-pagination">
 			<button
@@ -202,12 +233,6 @@ function clearFilters(): void {
 </template>
 
 <style scoped>
-.account-ledger-table__title {
-	font-size: var(--font-size-section);
-	font-weight: 600;
-	margin: 0 0 16px;
-}
-
 .account-ledger-table__state {
 	display: flex;
 	flex-direction: column;
@@ -224,6 +249,75 @@ function clearFilters(): void {
 	color: var(--nc-color-on-error-container, #c62828);
 }
 
+
+.account-ledger-table__filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 14px;
+	padding: 0 12px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	background-color: var(--color-main-background);
+}
+
+.account-ledger-table__filter-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: var(--font-size-floor);
+	min-width: 0;
+	flex: 0 0 auto;
+}
+
+.account-ledger-table__filter-field span {
+	font-weight: 500;
+	color: var(--color-main-text-muted);
+}
+
+.account-ledger-table__filter-field input,
+.account-ledger-table__filter-field select {
+	height: 36px;
+	padding: 5px 10px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	font-size: var(--font-size-floor);
+	min-width: 0;
+}
+
+.account-ledger-table__filter-field--search {
+	flex: 1;
+	min-width: 180px;
+}
+
+.account-ledger-table__filter-field--search input {
+	width: 100%;
+}
+
+.account-ledger-table__filter-clear {
+	flex: 0 0 auto;
+	height: 36px;
+	padding: 5px 14px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	background-color: var(--color-main-background);
+	color: var(--color-main-text);
+	cursor: pointer;
+	font-size: var(--font-size-floor);
+}
+
+.account-ledger-table__filter-clear:hover {
+	background-color: var(--color-main-background-hover, #f5f5f5);
+}
+
+.account-ledger-table__wrap {
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	overflow: auto;
+	max-height: 420px;
+}
+
 .account-ledger-table__table {
 	width: 100%;
 	border-collapse: collapse;
@@ -231,33 +325,46 @@ function clearFilters(): void {
 	table-layout: fixed;
 }
 
-.account-ledger-table__table th,
-.account-ledger-table__table td {
-	padding: 8px;
-	border: 1px solid var(--color-border);
-	text-align: start;
-	overflow-wrap: anywhere;
-}
+	.account-ledger-table__table th,
+	.account-ledger-table__table td {
+		padding: 10px 12px;
+		border: 1px solid var(--color-border);
+		text-align: start;
+		overflow-wrap: break-word;
+	}
 
 .account-ledger-table__table th {
 	font-weight: 600;
 	background-color: var(--color-main-background);
 }
 
-.account-ledger-table__cell--approved {
-	text-align: center;
-}
+	.account-ledger-table__cell--date {
+		text-align: start;
+	}
 
-.account-ledger-table__cell--amount {
-	text-align: end;
-	font-family: monospace;
-}
+	.account-ledger-table__cell--description {
+		min-width: 0;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		word-break: normal;
+	}
 
-.account-ledger-table__cell--balance {
-	text-align: end;
-	font-family: monospace;
-	font-weight: 600;
-}
+	.account-ledger-table__cell--approved {
+		text-align: center;
+	}
+
+	.account-ledger-table__cell--amount {
+		text-align: end;
+		font-family: monospace;
+		overflow-wrap: anywhere;
+	}
+
+	.account-ledger-table__cell--balance {
+		text-align: end;
+		font-family: monospace;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
 
 .account-ledger-table__pagination {
 	display: flex;
@@ -281,6 +388,32 @@ function clearFilters(): void {
 	cursor: not-allowed;
 }
 
+.account-ledger-table__sheet-link {
+	background: none;
+	border: none;
+	padding: 0;
+	font: inherit;
+	color: #0074ad;
+	font-weight: 700;
+	text-decoration: underline;
+	text-decoration-skip-ink: auto;
+	cursor: pointer;
+	text-align: start;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	word-break: normal;
+}
+
+.account-ledger-table__sheet-link:hover {
+	background-color: var(--color-background-hover);
+	border-radius: var(--border-radius-large, 8px);
+}
+
+.account-ledger-table__sheet-link:focus-visible {
+	outline: 2px solid #0074ad;
+	outline-offset: 2px;
+}
+
 @media (width <= 390px) {
 	.account-ledger-table__table {
 		font-size: var(--font-size-floor);
@@ -295,58 +428,17 @@ function clearFilters(): void {
 		flex-wrap: wrap;
 		gap: 8px;
 	}
-}
 
-.account-ledger-table__filters {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 12px;
-	align-items: center;
-	margin-bottom: 16px;
-	padding: 0 12px;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large, 8px);
-	background-color: var(--color-main-background);
-}
+	.account-ledger-table__filters {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 
-.account-ledger-table__filter-field {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	font-size: var(--font-size-floor);
-}
+	.account-ledger-table__filter-field--search {
+		grid-column: 1 / -1;
+	}
 
-.account-ledger-table__filter-field span {
-	font-weight: 600;
-	color: var(--color-main-text);
-}
-
-.account-ledger-table__filter-field input,
-.account-ledger-table__filter-field select {
-	height: 32px;
-	padding: 4px 8px;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large, 8px);
-	font-size: var(--font-size-floor);
-}
-
-.account-ledger-table__filter-field--search {
-	flex: 1;
-	min-width: 180px;
-}
-
-.account-ledger-table__filter-clear {
-	height: 32px;
-	padding: 4px 12px;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large, 8px);
-	background-color: var(--color-main-background);
-	color: var(--color-main-text);
-	cursor: pointer;
-	font-size: var(--font-size-floor);
-}
-
-.account-ledger-table__filter-clear:hover {
-	background-color: var(--color-main-background-hover, #f5f5f5);
+	.account-ledger-table__wrap {
+		max-height: 300px;
+	}
 }
 </style>

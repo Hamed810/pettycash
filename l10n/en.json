@@ -820,7 +820,6 @@
     "financeLedger.approvedPattern": "{approvedCount} of {totalCount}",
     "financeLedger.notApplicable": "N/A",
     "financeLedger.empty": "No movements",
-    "financeLedger.sheet": "Sheet {title} ({reference})",
     "financeLedger.filter.from": "From date",
     "financeLedger.filter.to": "To date",
     "financeLedger.filter.type": "Movement type",
@@ -882,7 +881,11 @@
     "accounts.sheetLink": "Sheet: {title}",
     "accounts.balanceColumn": "Balance after",
     "financeHolders.guidance": "Select a holder to view its currency accounts, balances, and ledger.",
-    "financeAccounts.status.mixed": "Mixed"
+    "financeHolders.holdersLabel": "holders",
+    "financeAccounts.status.mixed": "Mixed",
+    "financeLedger.caption.account": "Account {currency}",
+    "financeLedger.caption.irrAccount": "IRR account",
+    "financeLedger.movementCount": "{count} movements"
   },
   "pluralForm": "nplurals=2; plural=(n != 1);"
 }

@@ -48,6 +48,36 @@ final class DbExpenseSheetRepository implements ExpenseSheetRepository
         return $row ? $this->mapRow($row) : null;
     }
 
+    /** @return array<string, ExpenseSheet> keyed by sheet public UUID */
+    public function findByPublicIds(array $publicIds): array
+    {
+        $publicIds = array_values(array_unique(array_filter(
+            $publicIds,
+            static fn (?string $id): bool => $id !== null && trim($id) !== ''
+        )));
+
+        if ($publicIds === []) {
+            return [];
+        }
+
+        $qb = $this->connection->getQueryBuilder();
+        $qb->select('*')
+            ->from('pettycash_sheets')
+            ->where($qb->expr()->in(
+                'public_id',
+                $qb->createNamedParameter($publicIds, IQueryBuilder::PARAM_STR_ARRAY)
+            ));
+        $rows = $qb->executeQuery()->fetchAllAssociative();
+
+        $sheets = [];
+        foreach ($rows as $row) {
+            $sheet = $this->mapRow($row);
+            $sheets[(string) $sheet->publicId] = $sheet;
+        }
+
+        return $sheets;
+    }
+
     /** @return list<ExpenseSheet> */
     public function findByOwnerUid(string $ownerUid, ?SheetListFilter $filter = null, int $offset = 0, int $limit = 100): array
     {

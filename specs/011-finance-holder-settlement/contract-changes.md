@@ -38,13 +38,25 @@ No existing route, schema, or authorization rule is narrowed or removed. Additio
 
 ---
 
-## P2 — Finance ledger: no schema change required
+## P2 — Finance ledger: `sheetDetailEligible` on `FinanceLedgerRow` (ratified)
 
-**Endpoint**: `GET /api/v1/accounts/{accountId}/movements` (purchaser) and `GET /api/v1/finance/accounts/{accountId}/ledger` (Finance)
+**Endpoint**: `GET /api/v1/finance/accounts/{accountId}/ledger` (Finance)
 
-**Assessment**: The aggregate movement is a normal `CONSUMPTION` row carrying a `source_revision_id` that chains (revision → transaction → sheet). `FinanceLedgerService::ledgerRow` already resolves sheet context via `ledgerContextFor` and per-sheet approved/total counts via `ledgerApprovedCountsFor`. One aggregate movement → one ledger row with `expense` = approved total and `approved` = sheet's approved/total counts. No response-schema change required.
+**Amendment (owner-approved 2026-12-01)**: each `FinanceLedgerRow` carries a non-nullable `sheetDetailEligible: boolean` field.
 
-**Invariants preserved**: exactly one of `recharge`/`expense` non-null; `balanceAfter` is the persisted value; `approved` renders `approvedCount of totalCount`; no consolidated sheet row (FR-008-021 preserved — the aggregate movement is ONE row, legacy rows each keep their own row).
+```yaml
+sheetDetailEligible:
+  type: boolean
+  description: Whether the current caller is eligible to open the completed sheet detail associated with this ledger row.
+```
+
+**Semantics**: always present, always a boolean, never null, defaults to `false` when eligibility cannot be established, `true` only for an authorized, eligible completed-sheet detail. `false` for recharge rows and for consumption rows whose sheet has not reached the completed-history scope (incomplete legacy sheets). The flag is a UI navigation hint, never a replacement for independent server-side authorization on the detail endpoint.
+
+**Required**: added to `FinanceLedgerRow.required`.
+
+**Invariants preserved**: exactly one of `recharge`/`expense` non-null; `balanceAfter` is the persisted value; `approved` renders `approvedCount of totalCount`; no consolidated sheet row (FR-008-021 preserved). Purchaser movement schemas and unrelated endpoints are unchanged. No existing field is removed or repurposed.
+
+**Status**: ratified by the product owner on December 1, 2026; the conflicting P2 "no schema change required" statement is superseded.
 
 ---
 

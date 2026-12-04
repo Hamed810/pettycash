@@ -1975,7 +1975,7 @@ components:
         totalCount: { type: integer, minimum: 0 }
     FinanceLedgerRow:
       type: object
-      required: [id, type, occurredAt, description, sheet, approved, recharge, expense, balanceAfter, sourceRevisionId]
+      required: [id, type, occurredAt, description, sheet, sheetDetailEligible, approved, recharge, expense, balanceAfter, sourceRevisionId]
       properties:
         id: { type: string, format: uuid }
         type:
@@ -2000,6 +2000,13 @@ components:
           allOf:
             - $ref: '#/components/schemas/FinanceSheetRef'
           description: The originating Cost Sheet; null for a charge
+        sheetDetailEligible:
+          type: boolean
+          description: >-
+            Whether the user is authorized to open read-only completed-sheet
+            detail for this movement's sheet. False for recharge rows and for
+            consumption rows whose sheet has not reached the completed-history
+            scope (incomplete legacy sheets).
         approved:
           nullable: true
           allOf:

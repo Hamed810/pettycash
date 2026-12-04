@@ -30,11 +30,11 @@ watch(
 	async (isOpen) => {
 		if (isOpen) {
 			opener.value = document.activeElement as HTMLElement | null
-			store.startRecharge(props.account, props.holderName)
 			await nextTick()
 			amountInput.value?.focus()
 		}
-	}
+	},
+	{ immediate: true }
 )
 
 function onAmountInput(event: Event): void {
@@ -99,6 +99,8 @@ const holderLabel = computed(() => props.holderName ?? props.account.userId)
 		size="normal"
 		:open="open"
 		:can-close="store.rechargeStatus !== 'submitting'"
+		container=".holder-account-modal__recharge-layer"
+		data-testid="recharge-dialog"
 		@update:open="(value: boolean) => !value && close()"
 	>
 		<!-- Amount entry: validation-gated, no request is sent. -->

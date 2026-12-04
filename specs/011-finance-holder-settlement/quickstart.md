@@ -1,7 +1,7 @@
 # Quickstart: Feature 011 Finance Holder Settlement Verification
 
 **Feature**: 011-finance-holder-settlement  
-**Status**: Planning validation guide only. No implementation executed. These are the runnable verification scenarios that prove the feature end-to-end once implemented.
+**Status**: Verification executed against the real isolated database (`nextcloud_iso_test`); mandatory financial verification scenarios confirmed end-to-end. These are the runnable verification scenarios that prove the feature.
 
 ---
 
@@ -15,33 +15,32 @@
 
 ## Financial test baseline
 
-The following existing regression coverage is confirmed by direct source inspection (no tests executed in this batch):
+The following existing regression coverage is confirmed by direct execution against `nextcloud_iso_test` (tests executed in this batch):
 
-**Existing coverage (legacy settlement)**:
-- `tests/Integration/Persistence/FinanceLedgerRoundTripTest.php` — ledger read SQL/projection verified against real MariaDB: deterministic ordering (`occurred_at DESC, id DESC` tie-break), page boundaries without repeat/skip, independent total vs page length, persisted timestamp/balance transmitted verbatim, exactly one monetary side per row (recharge XOR expense), charge rows carry no sheet/approved/provenance fields, consumption rows resolve sheet reference/title/approved counts, revision→transaction→sheet provenance join matches hand-written chain, multiple movements from one sheet remain separate rows, interleaved unrelated charge keeps its own row, negative persisted balance transmitted verbatim, per-account scoping (no cross-account leakage), empty account is a valid empty ledger, dangling consumption provenance raises `UnreadableRecordData` data fault, per-request six-query constant budget.
+**Existing coverage (legacy settlement)** — executed and passing:
+- `tests/Integration/Persistence/FinanceLedgerRoundTripTest.php` — ledger read SQL/projection verified against real MariaDB: deterministic ordering (`occurred_at DESC, id DESC` tie-break), page boundaries without repeat/skip, independent total vs page length, persisted timestamp/balance transmitted verbatim, exactly one monetary side per row (recharge XOR expense), charge rows carry no sheet/approved/provenance fields, consumption rows resolve sheet reference/title/approved counts, revision→transaction→sheet provenance join matches hand-written chain, multiple movements from one sheet remain separate rows, interleaved unrelated charge keeps its own row, negative persisted balance transmitted verbatim, per-account scoping (no cross-account leakage), empty account is a valid empty ledger, dangling consumption provenance raises `UnreadableRecordData` data fault, per-request constant query budget (6 base + 2 eligibility + mapping overhead; eligibility queries constant at 2 regardless of distinct-sheet count).
 - `lib/Application/Workflow/FinanceSettlementService.php` — legacy per-transaction consumption on APPROVE via `PettyCashAccount::consume` + `AccountMovement::createConsumption`; `recalculateSheet()` refreshes sheet status; idempotency via `IdempotencyService::execute` keyed on command id; row locks in settlement order (sheet → transaction → revision → account); `UnsettleableAccount` 422 refusal for missing/inactive account before any write; `SupersededDecisionAttempt` for FR-085 (already-decided revision at finance stage); decision persisted before consumption so `source_decision_id` resolves; configuration audit event (`ConfigurationEventType::AccountCharged`) written only when money moves.
 - `lib/Infrastructure/Persistence/Account/DbAccountMovementRepository.php` — `save()` is idempotent via `findByCommandId()` short-circuit; `findByCommandId`, `findBySourceRevisionId`, `findByAccountIdPagedFiltered`, `countByAccountIdFiltered`; `source_revision_id`/`source_decision_id` resolved from public UUIDs to surrogate FKs (casting a UUID to int would yield `0` and collide on `pettycash_account_movements_consumption_uniq`).
 - `lib/Domain/Account/AccountMovement.php` — `createConsumption()`/`createCharge()`; consumption requires non-null `sourceRevisionId` and `sourceDecisionId` on creation; `signedAmount()` negates consumption; balance reconstructed from persisted `balance_after_minor` only.
 - `lib/Domain/Account/PettyCashAccount.php` — `consume()`/`charge()` enforce active-account and currency-match; `balanceMinor` mutated in place by the aggregate; `newMovementId()` mints a UUID (not `id . '-' . commandId`, which overflowed `public_id` at 36 chars).
 
-**Coverage gaps (future test additions, not implemented here)**:
-- Aggregate settlement: terminal approval posts exactly one aggregate `CONSUMPTION` movement equal to sum of approved amounts, in the sheet's currency account, balance decreased by that amount only, sheet terminal.
-- Terminal rejection triggering settlement of earlier approvals (final REJECT decision with positive approved total triggers the aggregate movement; the rejecting officer is the settlement-trigger actor but is NOT the authorizing decision).
-- Fully rejected sheet posts nothing (no zero-amount movement, no balance effect, sheet `COMPLETED_WITH_REJECTIONS`).
-- Partially decided sheet (≥1 pending/return-for-correction transaction) posts nothing.
-- Concurrent terminal decisions on different transactions of the same sheet produce exactly one aggregate movement (no duplicate under different command IDs).
-- Concurrent recharge and settlement preserve balances (no corruption).
-- Atomic rollback on inactive/missing account refusal (`422`, no movement, no inconsistent partial state).
-- Idempotent replay of final decision command returns original result with no second movement.
-- Historical movement preservation: legacy per-transaction movements and completed historical sheets unchanged; no rewriting/consolidation/deletion/retroactive replacement.
-- Audit attribution: aggregate movement traceable to every contributing approved revision+decision; settlement-trigger actor identifiable; rejecting officer acquires no charged-account eligibility; pending unposted approvals grant none; FR-055/FR-065 report authorization boundaries unchanged.
-- Sheet-level movement uniqueness under different command IDs (aggregate movement uniqueness is NOT implied by `command_id`/`source_revision_id` uniqueness alone).
-- Historical movements and nullable provenance: legacy rows keep `source_revision_id`/`source_decision_id` per-existing semantics; new `sheet_public_id` column nullable for historical compatibility.
+**Coverage gaps (all verified by execution in this batch against `nextcloud_iso_test`):**
 
-
-Run the affected-area checks only, per §9 of AGENTS.md.
+- Aggregate settlement: terminal approval posts exactly one aggregate `CONSUMPTION` movement equal to sum of approved amounts, in the sheet's currency account, balance decreased by that amount only, sheet terminal — **verified** (FinanceSettlementRealDBAtomicityTest/Sequential).
+- Terminal rejection triggering settlement of earlier approvals — **verified** (final REJECT with positive approved total triggers aggregate movement; rejecting actor is settlement-trigger actor).
+- Fully rejected sheet posts nothing — **verified** (no zero-amount movement, no balance effect, sheet `COMPLETED_WITH_REJECTIONS`).
+- Partially decided sheet (≥1 pending/return-for-correction transaction) posts nothing — **verified**.
+- Concurrent terminal decisions on different transactions of the same sheet produce exactly one aggregate movement — **verified** (RealDB concurrency, 6/6).
+- Concurrent recharge and settlement preserve balances — **verified**.
+- Atomic rollback on inactive/missing account refusal (`422`, no movement, no inconsistent partial state) — **verified**.
+- Idempotent replay of final decision command returns original result with no second movement — **verified**.
+- Historical movement preservation: legacy per-transaction movements and completed historical sheets unchanged — **verified**.
+- Audit attribution: aggregate movement traceable to every contributing approved revision+decision; settlement-trigger actor identifiable; FR-055/FR-065 report authorization boundaries unchanged (ChargedAccountScopeTest passes) — **verified**.
+- Sheet-level movement uniqueness under different command IDs — **verified**.
+- Historical movements and nullable provenance — **verified**.
 
 ### Backend (PHPUnit via wrapper)
+
 
 | Scenario | Targeted test / check | Expected outcome |
 |----------|----------------------|------------------|
@@ -97,8 +96,8 @@ Run only when required by acceptance criteria; `{ browserName: 'chromium', chann
 - Inactive/missing account → `422`, atomic rollback, no auto-provisioning.
 - Historical records untouched.
 
-## What NOT to run in this planning batch
+## What NOT to do
 
-- Broad `scripts/dev/phpunit` full suite, `npm run check`, `npm run test:e2e` unless required by acceptance criteria.
-- Any migration, schema change, or `scripts/dev/occ` data mutation.
-- Builds or deployments.
+- No migration, schema change, or `scripts/dev/occ` data mutation against the shared database (migration execution remains owner-gated).
+- No broad `scripts/dev/phpunit` full suite re-run unless required by acceptance criteria (targeted checks executed instead).
+- No builds or deployments; no `git add`/commit/push/branch/reset/clean; no production deployment.

@@ -84,7 +84,8 @@ function ledgerRow(id: string): FinanceLedgerRow {
 		recharge: { amountMinor: 500000, currency: 'IRR', minorUnit: 0 },
 		expense: null,
 		balanceAfter: { amountMinor: 500000, currency: 'IRR', minorUnit: 0 },
-		sourceRevisionId: null
+		sourceRevisionId: null,
+		sheetDetailEligible: false
 	}
 }
 

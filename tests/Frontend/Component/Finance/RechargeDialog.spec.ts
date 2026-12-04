@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 
 vi.mock('@nextcloud/l10n', () => ({
@@ -88,6 +88,8 @@ async function settle(): Promise<void> {
 	await flushPromises()
 }
 
+const cards = () => document.body.querySelectorAll<HTMLElement>('.holder-account-modal__account-card')
+
 async function mountAccountList(accounts: HolderAccountSummary[]) {
 	const store = useFinanceStore()
 	store.selectedHolderUid = 'uid-1'
@@ -101,29 +103,43 @@ async function mountAccountList(accounts: HolderAccountSummary[]) {
 	})
 	const wrapper = mount(HolderAccountList, {
 		props: { holderId: 'uid-1', holderName: 'Alice' },
-		global: {}
+		global: {},
+		attachTo: document.body
 	})
 	await flushPromises()
 	return { wrapper, store }
 }
 
-function rechargeButton(wrapper: VueWrapper, cardIndex = 0) {
-	return wrapper.findAll('[data-testid="account-card"]')[cardIndex]!.find('[data-testid="account-recharge"]')
+function rechargeButton(cardIndex = 0): HTMLElement {
+	return cards()[cardIndex]!.querySelector<HTMLElement>('[data-testid="account-recharge"]')!
 }
 
-function accountRow(wrapper: VueWrapper, cardIndex = 0) {
-	return wrapper.findAll('[data-testid="account-card"]')[cardIndex]!
+function rechargeDisabled(cardIndex = 0): HTMLElement {
+	return cards()[cardIndex]!.querySelector<HTMLElement>('[data-testid="account-recharge-disabled"]')!
 }
 
-async function openAndConfirm(wrapper: VueWrapper, amount = '10.00'): Promise<void> {
-	await rechargeButton(wrapper).trigger('click')
+function el(selector: string): HTMLElement | null {
+	return document.body.querySelector<HTMLElement>(selector)
+}
+
+async function setInput(selector: string, value: string): Promise<void> {
+	const input = el(selector)! as HTMLInputElement
+	input.value = value
+	input.dispatchEvent(new Event('input', { bubbles: true }))
 	await flushPromises()
-	await wrapper.find('[data-testid="recharge-amount-input"]').setValue(amount)
+}
+
+async function click(selector: string): Promise<void> {
+	el(selector)!.click()
 	await flushPromises()
-	await wrapper.find('[data-testid="recharge-button-review"]').trigger('click')
+}
+
+async function openAndConfirm(amount = '10.00'): Promise<void> {
+	rechargeButton().click()
 	await flushPromises()
-	await wrapper.find('[data-testid="recharge-button-confirm"]').trigger('click')
-	await flushPromises()
+	await setInput('[data-testid="recharge-amount-input"]', amount)
+	await click('[data-testid="recharge-button-review"]')
+	await click('[data-testid="recharge-button-confirm"]')
 }
 
 describe('RechargeDialog via HolderAccountList (T027)', () => {
@@ -142,89 +158,75 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 	})
 
 	it('opens the recharge dialog for an active account', async () => {
-		const { wrapper } = await mountAccountList([account(), account({ id: 'acc-2', active: false })])
-		await rechargeButton(wrapper).trigger('click')
+		await mountAccountList([account(), account({ id: 'acc-2', active: false })])
+		await rechargeButton().click()
 		await flushPromises()
-		expect(wrapper.find('[data-testid="recharge-step-amount"]').exists()).toBe(true)
-		wrapper.unmount()
+		expect(el('[data-testid="recharge-step-amount"]')).not.toBeNull()
 	})
 
 	it('offers no executable recharge action for an inactive account', async () => {
-		const { wrapper } = await mountAccountList([account(), account({ id: 'acc-2', active: false })])
-		const row = accountRow(wrapper, 1)
-		expect(row.find('[data-testid="account-recharge"]').exists()).toBe(false)
-		expect(row.find('[data-testid="account-recharge-disabled"]').exists()).toBe(true)
-		expect(wrapper.find('[data-testid="recharge-step-amount"]').exists()).toBe(false)
-		wrapper.unmount()
+		await mountAccountList([account(), account({ id: 'acc-2', active: false })])
+		expect(rechargeDisabled(1)).not.toBeNull()
+		expect(el('[data-testid="recharge-step-amount"]')).toBeNull()
 	})
 
 	it('blocks review on an invalid amount and sends no POST', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
-		const { wrapper, store } = await mountAccountList([account()])
-		await rechargeButton(wrapper).trigger('click')
+		const { store } = await mountAccountList([account()])
+		await rechargeButton().click()
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('abc')
-		await flushPromises()
+		await setInput('[data-testid="recharge-amount-input"]', 'abc')
 		expect(store.rechargeValidationReason).toBe('malformed')
 		expect(store.canConfirm).toBe(false)
 		expect(store.rechargeStatus).toBe('idle')
-		await wrapper.find('[data-testid="recharge-button-review"]').trigger('click')
-		await flushPromises()
+		await click('[data-testid="recharge-button-review"]')
 		expect(store.rechargeStatus).toBe('idle')
 		expect(chargeAccountMock).not.toHaveBeenCalled()
-		wrapper.unmount()
 	})
 
 	it('reaches review with a valid amount', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
-		const { wrapper, store } = await mountAccountList([account()])
-		await rechargeButton(wrapper).trigger('click')
+		const { store } = await mountAccountList([account()])
+		await rechargeButton().click()
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
-		await flushPromises()
+		await setInput('[data-testid="recharge-amount-input"]', '10.00')
 		expect(store.rechargeAmountMinor).toBe(1000)
-		await wrapper.find('[data-testid="recharge-button-review"]').trigger('click')
+		await click('[data-testid="recharge-button-review"]')
 		await flushPromises()
-		expect(wrapper.find('[data-testid="recharge-step-review"]').exists()).toBe(true)
-		wrapper.unmount()
+		expect(el('[data-testid="recharge-step-review"]')).not.toBeNull()
 	})
 
 	it('sends no POST when entering review', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
-		const { wrapper } = await mountAccountList([account()])
-		await rechargeButton(wrapper).trigger('click')
+		await mountAccountList([account()])
+		await rechargeButton().click()
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
-		await flushPromises()
-		await wrapper.find('[data-testid="recharge-button-review"]').trigger('click')
+		await setInput('[data-testid="recharge-amount-input"]', '10.00')
+		await click('[data-testid="recharge-button-review"]')
 		await flushPromises()
 		expect(chargeAccountMock).not.toHaveBeenCalled()
-		wrapper.unmount()
 	})
 
 	it('shows account, currency, amount and balance in review', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
-		const { wrapper } = await mountAccountList([account()])
-		await rechargeButton(wrapper).trigger('click')
+		await mountAccountList([account()])
+		await rechargeButton().click()
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
+		await setInput('[data-testid="recharge-amount-input"]', '10.00')
+		await click('[data-testid="recharge-button-review"]')
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-button-review"]').trigger('click')
-		await flushPromises()
-		const review = wrapper.find('[data-testid="recharge-step-review"]')
-		expect(review.text()).toContain('acc-1')
-		expect(review.text()).toContain('IRR')
-		expect(review.text()).toContain('10.00 IRR')
-		expect(review.text()).toContain('1,500.00 IRR')
-		wrapper.unmount()
+		const review = el('[data-testid="recharge-step-review"]')!
+		expect(review.textContent).toContain('acc-1')
+		expect(review.textContent).toContain('IRR')
+		expect(review.textContent).toContain('10.00 IRR')
+		expect(review.textContent).toContain('1,500.00 IRR')
 	})
 
 	it('calls the store submission exactly once on explicit confirm', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
-		const { wrapper } = await mountAccountList([account()])
-		await openAndConfirm(wrapper)
+		await mountAccountList([account()])
+		await openAndConfirm()
 		expect(chargeAccountMock).toHaveBeenCalledTimes(1)
-		wrapper.unmount()
 	})
 
 	it('does not re-submit while submitting and reaches success', async () => {
@@ -233,128 +235,133 @@ describe('RechargeDialog via HolderAccountList (T027)', () => {
 			resolveCharge = res
 		})
 		chargeAccountMock.mockReturnValue(pending)
-		const { wrapper, store } = await mountAccountList([account()])
-		await rechargeButton(wrapper).trigger('click')
+		const { store } = await mountAccountList([account()])
+		await rechargeButton().click()
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
+		await setInput('[data-testid="recharge-amount-input"]', '10.00')
+		await click('[data-testid="recharge-button-review"]')
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-button-review"]').trigger('click')
-		await flushPromises()
-		await wrapper.find('[data-testid="recharge-button-confirm"]').trigger('click')
+		await click('[data-testid="recharge-button-confirm"]')
 		await flushPromises()
 		expect(chargeAccountMock).toHaveBeenCalledTimes(1)
 		expect(store.rechargeStatus).toBe('submitting')
-		expect(wrapper.find('[data-testid="recharge-button-confirm"]').exists()).toBe(false)
-		expect(wrapper.find('[data-testid="recharge-step-submitting"]').exists()).toBe(true)
+		expect(el('[data-testid="recharge-button-confirm"]')).toBeNull()
+		expect(el('[data-testid="recharge-step-submitting"]')).not.toBeNull()
 		resolveCharge(chargeResult())
 		await settle()
 		expect(chargeAccountMock).toHaveBeenCalledTimes(1)
 		expect(store.rechargeStatus).toBe('success')
-		wrapper.unmount()
 	})
 
 	it('shows the server-authoritative balance on success', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
-		const { wrapper, store } = await mountAccountList([account()])
-		await openAndConfirm(wrapper)
+		const { store } = await mountAccountList([account()])
+		await openAndConfirm()
 		await settle()
 		expect(store.rechargeStatus).toBe('success')
-		const success = wrapper.find('[data-testid="recharge-step-success"]')
-		expect(success.exists()).toBe(true)
-		expect(success.text()).toContain('financeRecharge.state.success')
-		expect(success.text()).toContain('6,500.00 IRR')
-		expect(success.text()).not.toContain('1,510.00 IRR')
+		const success = el('[data-testid="recharge-step-success"]')!
+		expect(success.textContent).toContain('financeRecharge.state.success')
+		expect(success.textContent).toContain('6,500.00 IRR')
+		expect(success.textContent).not.toContain('1,510.00 IRR')
 		expect(store.rechargeBalance?.amountMinor).toBe(650000)
-		wrapper.unmount()
 	})
 
 	it('refreshes holder accounts and ledger page 1 after success', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
 		fetchLedgerMock.mockResolvedValue(ledgerPage())
-		const { wrapper, store } = await mountAccountList([account()])
+		const { store } = await mountAccountList([account()])
 		store.selectedAccountId = 'acc-1'
-		await openAndConfirm(wrapper)
+		await openAndConfirm()
 		await settle()
 		expect(listHolderAccountsMock).toHaveBeenCalledTimes(2)
 		expect(fetchLedgerMock).toHaveBeenCalledWith('acc-1', { page: 1, pageSize: 25 })
-		wrapper.unmount()
 	})
 
 	it('keeps a definitive failure as error, never success', async () => {
 		chargeAccountMock.mockRejectedValue(new Error('pettycash.error.forbidden'))
-		const { wrapper, store } = await mountAccountList([account()])
-		await openAndConfirm(wrapper)
+		const { store } = await mountAccountList([account()])
+		await openAndConfirm()
 		await settle()
 		expect(store.rechargeStatus).toBe('error')
-		expect(wrapper.find('[data-testid="recharge-step-error"]').exists()).toBe(true)
-		expect(wrapper.find('[data-testid="recharge-error"]').text()).toContain('pettycash.error.forbidden')
+		expect(el('[data-testid="recharge-step-error"]')).not.toBeNull()
+		expect(el('[data-testid="recharge-error"]')!.textContent).toContain('pettycash.error.forbidden')
 		expect(store.rechargeBalance?.amountMinor).toBe(150000)
-		wrapper.unmount()
 	})
 
 	it('exposes safe retry for an unknown network result', async () => {
 		chargeAccountMock.mockRejectedValue(new ApiError(0, { code: 'NETWORK_FAILURE', message: 'pettycash.error.network' }))
-		const { wrapper, store } = await mountAccountList([account()])
-		await openAndConfirm(wrapper)
+		const { store } = await mountAccountList([account()])
+		await openAndConfirm()
 		await settle()
 		expect(store.rechargeStatus).toBe('unknown')
-		expect(wrapper.find('[data-testid="recharge-step-unknown"]').exists()).toBe(true)
-		expect(wrapper.find('[data-testid="recharge-button-retry"]').text()).toContain('financeRecharge.button.retry')
-		wrapper.unmount()
+		expect(el('[data-testid="recharge-step-unknown"]')).not.toBeNull()
+		expect(el('[data-testid="recharge-button-retry"]')!.textContent).toContain('financeRecharge.button.retry')
 	})
 
 	it('retry reuses the same command id via the store', async () => {
 		chargeAccountMock.mockRejectedValueOnce(new ApiError(0, { code: 'NETWORK_FAILURE', message: 'pettycash.error.network' }))
 		chargeAccountMock.mockResolvedValue(chargeResult())
-		const { wrapper, store } = await mountAccountList([account()])
-		await openAndConfirm(wrapper)
+		const { store } = await mountAccountList([account()])
+		await openAndConfirm()
 		await settle()
 		const firstId = chargeAccountMock.mock.calls[0]![2]?.commandId
 		expect(firstId).toBeDefined()
-		await wrapper.find('[data-testid="recharge-button-retry"]').trigger('click')
+		await click('[data-testid="recharge-button-retry"]')
 		await settle()
 		expect(chargeAccountMock).toHaveBeenCalledTimes(2)
 		expect(chargeAccountMock.mock.calls[1]![2]?.commandId).toBe(firstId)
 		expect(store.rechargeStatus).toBe('success')
-		wrapper.unmount()
 	})
 
 	it('cancel/close clears the recharge draft', async () => {
 		chargeAccountMock.mockResolvedValue(chargeResult())
-		const { wrapper, store } = await mountAccountList([account()])
-		await rechargeButton(wrapper).trigger('click')
+		const { store } = await mountAccountList([account()])
+		await rechargeButton().click()
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
-		await flushPromises()
+		await setInput('[data-testid="recharge-amount-input"]', '10.00')
 		expect(store.rechargeAccountId).toBe('acc-1')
 		expect(store.rechargeAmountMinor).toBe(1000)
-		await wrapper.find('[data-testid="recharge-button-cancel"]').trigger('click')
+		await click('[data-testid="recharge-button-cancel"]')
 		await flushPromises()
 		expect(store.rechargeAccountId).toBeNull()
 		expect(store.rechargeAmountText).toBe('')
 		expect(store.rechargeAmountMinor).toBeNull()
 		expect(store.rechargeStatus).toBe('idle')
 		expect(store.rechargeCommandId).toBeNull()
-		expect(wrapper.find('[data-testid="recharge-step-amount"]').exists()).toBe(false)
-		wrapper.unmount()
+		expect(el('[data-testid="recharge-step-amount"]')).toBeNull()
 	})
 
 	it('switching account clears the recharge draft', async () => {
-		const { wrapper, store } = await mountAccountList([
+		const { store } = await mountAccountList([
 			account(),
 			account({ id: 'acc-2', active: true, userId: 'uid-1', version: 5 })
 		])
 		fetchLedgerMock.mockResolvedValue(ledgerPage())
-		await rechargeButton(wrapper).trigger('click')
+		await rechargeButton().click()
 		await flushPromises()
-		await wrapper.find('[data-testid="recharge-amount-input"]').setValue('10.00')
-		await flushPromises()
+		await setInput('[data-testid="recharge-amount-input"]', '10.00')
 		expect(store.rechargeAccountId).toBe('acc-1')
 		expect(store.rechargeStatus).toBe('idle')
 		store.selectAccount('acc-2')
 		expect(store.rechargeAccountId).toBeNull()
 		expect(store.rechargeStatus).toBe('idle')
 		expect(store.rechargeCommandId).toBeNull()
-		wrapper.unmount()
+	})
+
+	it('finance-holder-recharge-dialog-not-opening: the recharge dialog layer mounts on Recharge and unmounts on cancel while the holder stays', async () => {
+		await mountAccountList([account(), account({ id: 'acc-2', active: false })])
+		expect(el('[data-testid="recharge-dialog"]')).toBeNull()
+		await rechargeButton().click()
+		await flushPromises()
+		// Dialog is mounted and interactive (amount step present).
+		expect(el('[data-testid="recharge-dialog"]')).not.toBeNull()
+		expect(el('[data-testid="recharge-step-amount"]')).not.toBeNull()
+		expect(el('[data-testid="recharge-amount-input"]')).not.toBeNull()
+		// Cancel closes only the recharge dialog; the holder modal / account cards remain.
+		await click('[data-testid="recharge-button-cancel"]')
+		await flushPromises()
+		expect(el('[data-testid="recharge-dialog"]')).toBeNull()
+		expect(cards().length).toBe(2)
+		expect(el('[data-testid="account-recharge"]')).not.toBeNull()
 	})
 })

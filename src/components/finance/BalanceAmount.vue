@@ -8,41 +8,57 @@ const props = withDefaults(
 	defineProps<{
 		balance: Money
 		minorUnit: number
+		/**
+		 * Finance Holder Management surfaces render the authoritative signed value
+		 * (real minus sign, red text) without the explanatory owed label. Other
+		 * surfaces keep the default owed-label presentation.
+		 */
+		signed?: boolean
 	}>(),
-	{}
+	{ signed: false }
 )
 
-/**
- * Owed-aware balance display (T032).
- *
- * Renders the authoritative `balance.amountMinor` unchanged — never clamped, never sign-flipped,
- * never client-derived. When negative, the magnitude (a Money copy with absolute minor units)
- * is shown beside the approved English owed label; Persian localization is deferred to T036.
- */
-const owed = computed(() => props.balance.amountMinor < 0)
-const owedText = computed(() => owed.value ? t('pettycash', 'financeBalance.owedLabel') : '')
-const magnitude = computed(() =>
-	owed.value ? { ...props.balance, amountMinor: Math.abs(props.balance.amountMinor) } : props.balance
-)
+const negative = computed(() => props.balance.amountMinor < 0)
 </script>
 
 <template>
 	<span
-		:data-testid="owed ? 'balance-owed' : 'balance'"
-		:class="{ 'balance--owed': owed }"
-		:aria-label="owed ? t('pettycash', 'financeBalance.owedLabel') : formatMoney(balance)"
+		v-if="props.signed"
+		:data-testid="negative ? 'balance-negative' : 'balance'"
+		:class="{ 'balance--negative': negative }"
+		:aria-label="formatMoney(balance)"
 	>
-		<template v-if="owed">
-			{{ formatMoney(magnitude) }} {{ owedText }}
+		{{ formatMoney(balance) }}
+	</span>
+	<span
+		v-else
+		:data-testid="negative ? 'balance-owed' : 'balance'"
+		:class="{ 'balance--owed': negative }"
+		:aria-label="
+			negative
+				? t('pettycash', 'financeBalance.owedLabel')
+				: formatMoney(balance)
+		"
+	>
+		<template v-if="negative">
+			{{ formatMoney({ ...props.balance, amountMinor: Math.abs(props.balance.amountMinor) }) }}
+			<span class="balance__owed-label">{{ t('pettycash', 'financeBalance.owedLabel') }}</span>
 		</template>
 		<template v-else>
-			{{ formatMoney(magnitude) }}
+			{{ formatMoney(props.balance) }}
 		</template>
 	</span>
 </template>
 
 <style scoped>
+.balance--negative,
 .balance--owed {
 	color: var(--color-error-text);
+}
+
+.balance__owed-label {
+	display: block;
+	font-size: 0.75em;
+	opacity: 0.75;
 }
 </style>

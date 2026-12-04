@@ -49,4 +49,31 @@ describe('BalanceAmount (T032)', () => {
 		const wrapper = mount(BalanceAmount, { props: { balance: money(-500000), minorUnit: 2 } })
 		expect(wrapper.props('balance').amountMinor).toBe(-500000)
 	})
+
+	it('renders a signed negative balance without the owed label in signed mode', () => {
+		const wrapper = mount(BalanceAmount, {
+			props: { balance: money(-500000), minorUnit: 2, signed: true }
+		})
+		expect(wrapper.find('[data-testid="balance-negative"]').exists()).toBe(true)
+		expect(wrapper.find('[data-testid="balance-owed"]').exists()).toBe(false)
+		expect(wrapper.text()).toContain('-5,000.00 IRR')
+		expect(wrapper.text()).not.toContain('financeBalance.owedLabel')
+	})
+
+	it('renders a positive balance without a sign in signed mode', () => {
+		const wrapper = mount(BalanceAmount, {
+			props: { balance: money(500000), minorUnit: 2, signed: true }
+		})
+		expect(wrapper.find('[data-testid="balance"]').exists()).toBe(true)
+		expect(wrapper.text()).toContain('5,000.00 IRR')
+		expect(wrapper.text()).not.toContain('financeBalance.owedLabel')
+	})
+
+	it('renders zero as zero in signed mode', () => {
+		const wrapper = mount(BalanceAmount, {
+			props: { balance: money(0), minorUnit: 2, signed: true }
+		})
+		expect(wrapper.find('[data-testid="balance"]').exists()).toBe(true)
+		expect(wrapper.text()).toContain('0.00 IRR')
+	})
 })

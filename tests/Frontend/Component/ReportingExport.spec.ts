@@ -1079,12 +1079,43 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 			expect(options.map((option) => option.value)).toEqual(['month', 'quarter', 'year', 'custom'])
 		})
 
-		it('resets without carrying any filter into the request', async () => {
-			const wrapper = mountBar({ statuses: ['COMPLETED'] })
-			await wrapper.find('[data-testid="report-filter-reset"]').trigger('click')
-			expect(wrapper.emitted('reset')).toBeTruthy()
-		})
-	})
+        it('resets without carrying any filter into the request', async () => {
+            const wrapper = mountBar({ statuses: ['COMPLETED'] })
+            await wrapper.find('[data-testid="report-filter-reset"]').trigger('click')
+            expect(wrapper.emitted('reset')).toBeTruthy()
+        })
+
+        /**
+         * Fix B: empty amount fields render blank rather than as the literal word `undefined`, a typed
+         * zero is preserved, and clearing a field drops it from the emitted filters.
+         */
+        it('renders an empty amount-min field blank rather than as `undefined`', () => {
+            const wrapper = mountBar()
+            expect((wrapper.find('[data-testid="report-filter-amount-min"]').element as HTMLInputElement).value).toBe('')
+        })
+
+        it('renders an empty amount-max field blank rather than as `undefined`', () => {
+            const wrapper = mountBar()
+            expect((wrapper.find('[data-testid="report-filter-amount-max"]').element as HTMLInputElement).value).toBe('')
+        })
+
+        it('keeps a zero amount-min instead of dropping it as empty', async () => {
+            const wrapper = mountBar()
+            await wrapper.find('[data-testid="report-filter-amount-min"]').setValue('0')
+            await wrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
+
+            expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual({ amountMinMinor: 0 })
+        })
+
+        it('drops an amount-min the user cleared from the emitted filters', async () => {
+            const wrapper = mountBar()
+            await wrapper.find('[data-testid="report-filter-amount-min"]').setValue('100')
+            await wrapper.find('[data-testid="report-filter-amount-min"]').setValue('')
+            await wrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
+
+            expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual({})
+        })
+    })
 
 	/**
 	 * FR-068's disclosure: "the application MUST disclose the resolved period, including its resolved

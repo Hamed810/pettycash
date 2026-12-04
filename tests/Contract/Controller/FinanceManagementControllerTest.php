@@ -1289,7 +1289,7 @@ final class FinanceManagementControllerTest extends TestCase
     private function assertLedgerRow(array $row, int $accountMinorUnit): void
     {
         $this->assertKeysExactly(
-            ['id', 'type', 'occurredAt', 'description', 'sheet', 'approved', 'recharge', 'expense', 'balanceAfter', 'sourceRevisionId'],
+            ['id', 'type', 'occurredAt', 'description', 'sheet', 'sheetDetailEligible', 'approved', 'recharge', 'expense', 'balanceAfter', 'sourceRevisionId'],
             $row,
             'FinanceLedgerRow'
         );
@@ -1299,6 +1299,7 @@ final class FinanceManagementControllerTest extends TestCase
         self::assertIsString($row['occurredAt']);
         self::assertIsString($row['description']);
         self::assertNotSame('', $row['description']);
+        self::assertIsBool($row['sheetDetailEligible'], 'sheetDetailEligible must always be a boolean');
         self::assertIsArray($row['balanceAfter']);
         $this->assertMoneyShape($row['balanceAfter'], $accountMinorUnit, 'FinanceLedgerRow.balanceAfter');
 

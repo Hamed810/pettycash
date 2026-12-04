@@ -143,7 +143,7 @@ describe('AccountLedgerTable (T031)', () => {
 		wrapper.unmount()
 	})
 
-	it('shows sheet title+reference for consumption description', async () => {
+	it('shows only the sheet title for an ineligible sheet-linked consumption', async () => {
 		financeApi.fetchLedger.mockResolvedValue({
 			account: { id: 'acc-1', userId: 'uid-1', currency: 'IRR', minorUnit: 2, balance: { amountMinor: 650000, currency: 'IRR', minorUnit: 2 }, active: true, version: 4, movementCount: 3, lastMovementAt: '2026-11-16T10:00:00+00:00' },
 			items: movements,
@@ -154,7 +154,50 @@ describe('AccountLedgerTable (T031)', () => {
 		const wrapper = mountLedger()
 		await flushPromises()
 		const descCell = wrapper.find('[data-testid="ledger-mv-2"] [data-testid="ledger-description"]')
-		expect(descCell.text()).toContain('financeLedger.sheet')
+		expect(descCell.text().trim()).toBe('Office supplies')
+		expect(descCell.text()).not.toContain('SHEET-001')
+		expect(descCell.find('[data-testid="ledger-sheet-link"]').exists()).toBe(false)
+		expect(descCell.find('.account-ledger-table__sheet-ref').exists()).toBe(false)
+		wrapper.unmount()
+	})
+
+	it('keeps an eligible sheet title clickable without the reference', async () => {
+		financeApi.fetchLedger.mockResolvedValue({
+			account: { id: 'acc-1', userId: 'uid-1', currency: 'IRR', minorUnit: 2, balance: { amountMinor: 650000, currency: 'IRR', minorUnit: 2 }, active: true, version: 4, movementCount: 1, lastMovementAt: '2026-11-16T10:00:00+00:00' },
+			items: [
+				{
+					id: 'mv-eligible',
+					type: 'CONSUMPTION',
+					currency: 'IRR',
+					minorUnit: 2,
+					occurredAt: '2026-11-15T09:00:00+00:00',
+					description: 'Stored description must not be used',
+					recharge: null,
+					expense: { amountMinor: 200000, currency: 'IRR', minorUnit: 2 },
+					balanceAfter: { amountMinor: 150000, currency: 'IRR', minorUnit: 2 },
+					approved: { approvedCount: 3, totalCount: 10 },
+					sheet: { id: 'sheet-1', reference: 'SHEET-001', title: 'Office supplies' },
+					sourceRevisionId: 'rev-1',
+					sheetDetailEligible: true,
+				},
+			],
+			page: 1,
+			pageSize: 25,
+			total: 1,
+		})
+		const wrapper = mountLedger()
+		await flushPromises()
+		const descCell = wrapper.find('[data-testid="ledger-mv-eligible"] [data-testid="ledger-description"]')
+		const link = descCell.find('[data-testid="ledger-sheet-link"]')
+		expect(link.exists()).toBe(true)
+		expect(link.text()).toBe('Office supplies')
+		expect(link.attributes('data-sheet-id')).toBe('sheet-1')
+		expect(descCell.text()).not.toContain('SHEET-001')
+		expect(descCell.text()).not.toContain('Stored description must not be used')
+		expect(descCell.find('.account-ledger-table__sheet-ref').exists()).toBe(false)
+
+		await link.trigger('click')
+		expect(wrapper.emitted('open-sheet-detail')).toEqual([['sheet-1']])
 		wrapper.unmount()
 	})
 
@@ -170,6 +213,28 @@ describe('AccountLedgerTable (T031)', () => {
 		await flushPromises()
 		const descCell = wrapper.find('[data-testid="ledger-mv-1"] [data-testid="ledger-description"]')
 		expect(descCell.text()).toContain('Recharge via bank transfer')
+		wrapper.unmount()
+	})
+
+	it('searches the ledger by sheet reference through the server-side filter', async () => {
+		financeApi.fetchLedger.mockResolvedValue({
+			account: { id: 'acc-1', userId: 'uid-1', currency: 'IRR', minorUnit: 2, balance: { amountMinor: 650000, currency: 'IRR', minorUnit: 2 }, active: true, version: 4, movementCount: 3, lastMovementAt: '2026-11-16T10:00:00+00:00' },
+			items: movements,
+			page: 1,
+			pageSize: 25,
+			total: 3,
+		})
+		const wrapper = mountLedger()
+		await flushPromises()
+		financeApi.fetchLedger.mockClear()
+
+		await wrapper.find('input[type="search"]').setValue('SHEET-001')
+		await flushPromises()
+
+		expect(financeApi.fetchLedger).toHaveBeenCalledWith(
+			'acc-1',
+			expect.objectContaining({ search: 'SHEET-001' })
+		)
 		wrapper.unmount()
 	})
 
@@ -277,6 +342,69 @@ describe('AccountLedgerTable (T031)', () => {
 		const wrapper = mountLedger()
 		await flushPromises()
 		expect(wrapper.find('[data-testid="ledger-pagination"]').exists()).toBe(false)
+		wrapper.unmount()
+	})
+
+	it('wraps a long funding description within its own cell', async () => {
+		financeApi.fetchLedger.mockResolvedValue({
+			account: { id: 'acc-1', userId: 'uid-1', currency: 'EUR', minorUnit: 2, balance: { amountMinor: 650000, currency: 'EUR', minorUnit: 2 }, active: true, version: 4, movementCount: 1, lastMovementAt: '2026-11-16T10:00:00+00:00' },
+			items: [
+				{
+					id: 'mv-long',
+					type: 'CHARGE',
+					currency: 'EUR',
+					minorUnit: 2,
+					occurredAt: '2026-11-16T10:00:00+00:00',
+					description: 'Quarterly office supplies and equipment funding for the finance department including toner cartridges printers and ergonomic chairs',
+					recharge: { amountMinor: 500000, currency: 'EUR', minorUnit: 2 },
+					expense: null,
+					balanceAfter: { amountMinor: 650000, currency: 'EUR', minorUnit: 2 },
+					approved: null,
+					sheet: null,
+					sourceRevisionId: null,
+				},
+			],
+			page: 1,
+			pageSize: 25,
+			total: 1,
+		})
+		const wrapper = mountLedger()
+		await flushPromises()
+		const descCell = wrapper.find('[data-testid="ledger-mv-long"] [data-testid="ledger-description"]')
+		expect(descCell.exists()).toBe(true)
+		expect(descCell.text()).toContain('Quarterly office supplies and equipment funding')
+		wrapper.unmount()
+	})
+
+	it('does not render a long sheet reference in the Description column', async () => {
+		financeApi.fetchLedger.mockResolvedValue({
+			account: { id: 'acc-1', userId: 'uid-1', currency: 'IRR', minorUnit: 2, balance: { amountMinor: 650000, currency: 'IRR', minorUnit: 2 }, active: true, version: 4, movementCount: 1, lastMovementAt: '2026-11-16T10:00:00+00:00' },
+			items: [
+				{
+					id: 'mv-ref',
+					type: 'CONSUMPTION',
+					currency: 'IRR',
+					minorUnit: 2,
+					occurredAt: '2026-11-15T09:00:00+00:00',
+					description: '',
+					recharge: null,
+					expense: { amountMinor: 200000, currency: 'IRR', minorUnit: 2 },
+					balanceAfter: { amountMinor: 350000, currency: 'IRR', minorUnit: 2 },
+					approved: { approvedCount: 3, totalCount: 10 },
+					sheet: { id: 'sheet-long', reference: 'SHEET-ABCDEFGHIJKLMNOPQRSTUVWXYZ-001', title: 'Travel expenses Q4' },
+					sourceRevisionId: null,
+					sheetDetailEligible: true,
+				},
+			],
+			page: 1,
+			pageSize: 25,
+			total: 1,
+		})
+		const wrapper = mountLedger()
+		await flushPromises()
+		const descCell = wrapper.find('[data-testid="ledger-mv-ref"] [data-testid="ledger-description"]')
+		expect(descCell.text().trim()).toBe('Travel expenses Q4')
+		expect(descCell.text()).not.toContain('SHEET-ABCDEFGHIJKLMNOPQRSTUVWXYZ-001')
 		wrapper.unmount()
 	})
 })

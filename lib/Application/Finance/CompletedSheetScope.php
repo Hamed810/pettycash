@@ -111,4 +111,113 @@ final readonly class CompletedSheetScope
 
         return true;
     }
+
+    /**
+     * Whether a Cost Sheet identified by its public UUID is exposed by Feature 008 completed history.
+     *
+     * Loads one transaction of the sheet and delegates to `isExposedByCompletedHistory()`, which
+     * checks the transaction's terminality and that every sibling transaction of the same sheet is
+     * also terminal. Returns `false` when the sheet does not exist or has no transactions.
+     */
+    public function isSheetExposedByCompletedHistory(string $sheetPublicId): bool
+    {
+        $sheet = $this->sheets->findByPublicId($sheetPublicId);
+        if ($sheet === null) {
+            return false;
+        }
+        $sheetDbId = $sheet->dbId;
+        if ($sheetDbId === null) {
+            return false;
+        }
+        $transactions = $this->transactions->findBySheetId($sheetDbId);
+        if ($transactions === []) {
+            return false;
+        }
+        return $this->isExposedByCompletedHistory($transactions[0]);
+    }
+
+    /**
+     * Whether each Cost Sheet identified by its public UUIDs is exposed by Feature 008 completed
+     * history, in one bounded set-based read.
+     *
+     * Returns a map of sheet public UUID to eligibility. A sheet is eligible when it exists, has a
+     * terminal completed status, and every transaction belonging to it is terminal at the final
+     * stage — the same predicate as `isSheetExposedByCompletedHistory()`, evaluated once per sheet
+     * regardless of how many sheets are requested.
+     *
+     * @param list<string> $sheetPublicIds
+     * @return array<string, bool> keyed by sheet public UUID
+     */
+    public function isSheetsExposedByCompletedHistory(array $sheetPublicIds): array
+    {
+        $sheetPublicIds = array_values(array_unique(array_filter(
+            $sheetPublicIds,
+            static fn (?string $id): bool => $id !== null && trim($id) !== ''
+        )));
+
+        if ($sheetPublicIds === []) {
+            return [];
+        }
+
+        $sheets = $this->sheets->findByPublicIds($sheetPublicIds);
+        if ($sheets === []) {
+            return [];
+        }
+
+        $sheetDbIds = [];
+        foreach ($sheets as $sheet) {
+            if ($sheet->dbId !== null) {
+                $sheetDbIds[] = (int) $sheet->dbId;
+            }
+        }
+
+        if ($sheetDbIds === []) {
+            return array_combine($sheetPublicIds, array_fill(0, count($sheetPublicIds), false));
+        }
+
+        $transactions = $this->transactions->findBySheetIds($sheetDbIds);
+
+        /** @var array<int, list<ExpenseTransaction>> $bySheet */
+        $bySheet = [];
+        foreach ($transactions as $transaction) {
+            $sheetDbId = (int) $transaction->sheetId;
+            $bySheet[$sheetDbId][] = $transaction;
+        }
+
+        $eligibility = array_combine($sheetPublicIds, array_fill(0, count($sheetPublicIds), false));
+        foreach ($sheets as $sheetPublicId => $sheet) {
+            if ($sheet->dbId === null) {
+                continue;
+            }
+            $sheetDbId = (int) $sheet->dbId;
+            if (!in_array(
+                $sheet->status,
+                [SheetStatus::Completed, SheetStatus::CompletedWithRejections],
+                true
+            )) {
+                continue;
+            }
+            $siblings = $bySheet[$sheetDbId] ?? [];
+            $allTerminal = true;
+            foreach ($siblings as $sibling) {
+                if ($sibling->stage !== WorkflowStage::Final) {
+                    $allTerminal = false;
+                    break;
+                }
+                if (!in_array(
+                    $sibling->status,
+                    [TransactionStatus::CompletedApproved, TransactionStatus::CompletedRejected],
+                    true
+                )) {
+                    $allTerminal = false;
+                    break;
+                }
+            }
+            if ($allTerminal && $siblings !== []) {
+                $eligibility[$sheetPublicId] = true;
+            }
+        }
+
+        return $eligibility;
+    }
 }

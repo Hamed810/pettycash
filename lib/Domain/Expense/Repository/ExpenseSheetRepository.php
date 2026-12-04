@@ -13,6 +13,19 @@ interface ExpenseSheetRepository
 {
     public function findById(int $id): ?ExpenseSheet;
     public function findByPublicId(string $publicId): ?ExpenseSheet;
+
+    /**
+     * One sheet per given public UUID, keyed by public UUID, in one bounded read.
+     *
+     * Sheets the caller does not own or that do not exist are simply absent from the map; the caller
+     * must not invent entries for missing keys. An empty input returns an empty map without issuing
+     * a query. Used by `CompletedSheetScope` to evaluate completed-history eligibility for a whole
+     * ledger page without one query per sheet.
+     *
+     * @param list<string> $publicIds
+     * @return array<string, ExpenseSheet> keyed by sheet public UUID
+     */
+    public function findByPublicIds(array $publicIds): array;
     /** @return list<ExpenseSheet> */
     public function findByOwnerUid(string $ownerUid, ?SheetListFilter $filter = null, int $offset = 0, int $limit = 100): array;
     /**
