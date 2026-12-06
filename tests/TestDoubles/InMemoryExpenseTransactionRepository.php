@@ -248,6 +248,7 @@ final class InMemoryExpenseTransactionRepository implements \OCA\PettyCash\Domai
             $awaitingSenior = 0;
             $decidedBySenior = 0;
             $returnedByThisSenior = false;
+            $correctedAwaitingSenior = 0;
             $activityCreated = null;
             $activityUpdated = null;
             $activityDecided = null;
@@ -261,6 +262,10 @@ final class InMemoryExpenseTransactionRepository implements \OCA\PettyCash\Domai
                         continue;
                     }
                     $awaitingSenior++;
+                    // B01: corrected (active revision number > 1) AND awaiting a senior decision.
+                    if ($transaction->revision()->number() > 1) {
+                        $correctedAwaitingSenior++;
+                    }
                     $activityCreated = $this->maxInstant($activityCreated, $transaction->createdAt);
                     $activityUpdated = $this->maxInstant($activityUpdated, $transaction->updatedAt);
                 } else {
@@ -293,6 +298,7 @@ final class InMemoryExpenseTransactionRepository implements \OCA\PettyCash\Domai
                 'awaitingSenior' => $awaitingSenior,
                 'decidedBySenior' => $decidedBySenior,
                 'returnedByThisSenior' => $returnedByThisSenior,
+                'correctedAwaitingSenior' => $correctedAwaitingSenior,
                 'ccGateUnresolved' => $ccGateUnresolved,
                 'activityCreated' => $activityCreated,
                 'activityUpdated' => $activityUpdated,
@@ -359,6 +365,7 @@ final class InMemoryExpenseTransactionRepository implements \OCA\PettyCash\Domai
             $awaitingFinance = 0;
             $decidedByFinance = 0;
             $returnedForCorrection = 0;
+            $correctedAwaitingFinance = 0;
             $hasHistoricalFinanceDecision = false;
             $hasHistoricalFinanceReturn = false;
             $hasUnresolvedFinanceReturn = false;
@@ -376,6 +383,11 @@ final class InMemoryExpenseTransactionRepository implements \OCA\PettyCash\Domai
 
                 if ($currentlyEligible) {
                     $awaitingFinance++;
+                    // B01: corrected (active revision number > 1) AND currently awaiting a Finance
+                    // decision on the active revision.
+                    if ($transaction->revision()->number() > 1) {
+                        $correctedAwaitingFinance++;
+                    }
                     $activityCreated = $this->maxInstant($activityCreated, $transaction->createdAt);
                     $activityUpdated = $this->maxInstant($activityUpdated, $transaction->updatedAt);
                 }
@@ -420,6 +432,7 @@ final class InMemoryExpenseTransactionRepository implements \OCA\PettyCash\Domai
                 'awaitingFinance' => $awaitingFinance,
                 'decidedByFinance' => $decidedByFinance,
                 'returnedForCorrection' => $returnedForCorrection,
+                'correctedAwaitingFinance' => $correctedAwaitingFinance,
                 'hasHistoricalFinanceDecision' => $hasHistoricalFinanceDecision,
                 'hasHistoricalFinanceReturn' => $hasHistoricalFinanceReturn,
                 'hasUnresolvedFinanceReturn' => $hasUnresolvedFinanceReturn,

@@ -85,6 +85,7 @@ export function adaptSeniorSheetListRows(rows: readonly SeniorSheetListRow[]): S
 		purchaser: row.ownerDisplayName,
 		reviewStatus: row.reviewStatus,
 		submittedAt: row.submittedAt,
+		correctedAwaitingDecisionCount: row.correctedAwaitingDecisionCount,
 	}))
 }
 
@@ -125,6 +126,9 @@ export function buildSeniorSheetQueue(items: readonly TransactionSummary[]): Sen
 		totals: sheet.totals,
 		latestActivityAt: sheet.latestActivityAt,
 		costCenters: collectSeniorCostCenters(sheet.transactions),
+		// Legacy transaction-derived rows carry no server count; the authoritative count arrives on
+		// a list row (`adaptSeniorSheetListRows`).
+		correctedAwaitingDecisionCount: 0,
 	}))
 }
 

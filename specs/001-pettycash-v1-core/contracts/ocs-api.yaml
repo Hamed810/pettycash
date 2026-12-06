@@ -2474,12 +2474,27 @@ components:
                 This manager's cost-centre decision on the transaction's current revision, present
                 only for `DECIDED_BY_MANAGER` and `RETURNED_FOR_CORRECTION`. It is not the
                 transaction's `latestDecision`, which may belong to a later stage.
+    # B01 (`manager-returned-count-scope`): the number of corrected/resubmitted transactions on the
+    # active revision that currently require the decision of the reviewer represented by the
+    # respective authorized queue (FR-012-041, FR-012-054, FR-006-057, FR-007-064, FR-009-034).
+    # One canonical server-side calculation; numeric values differ per queue because reviewer
+    # eligibility is stage-specific. Independent of which reviewer returned the transaction, and
+    # distinct from `financeReturnedCount` (transactions returned for correction, awaiting the
+    # purchaser). Additive and backward-compatible.
+    CorrectedAwaitingDecisionCount:
+      type: integer
+      minimum: 0
+      description: >
+        Corrected/resubmitted transactions on the active revision that currently require a decision
+        from the reviewer represented by this queue. Excludes transactions awaiting purchaser
+        correction, transactions not yet eligible for this reviewer, and superseded revisions.
     ManagerSheetReview:
       type: object
-      required: [sheet, progress, transactions]
+      required: [sheet, progress, correctedAwaitingDecisionCount, transactions]
       properties:
         sheet: { $ref: '#/components/schemas/ManagerSheetSummary' }
         progress: { $ref: '#/components/schemas/ManagerSheetProgress' }
+        correctedAwaitingDecisionCount: { $ref: '#/components/schemas/CorrectedAwaitingDecisionCount' }
         transactions:
           type: array
           items: { $ref: '#/components/schemas/ManagerTransactionSummary' }
@@ -2571,7 +2586,7 @@ components:
                 `TransactionSummary`/`TransactionDetail` and is never rolled up here.
     SeniorManagerSheetReview:
       type: object
-      required: [sheet, progress, transactions]
+      required: [sheet, progress, correctedAwaitingDecisionCount, transactions]
       properties:
         # Owner decision (2026-11-20): the per-sheet read's sheet summary requires the whole-sheet
         # `stageApprovedTotals` aggregate. `SeniorSheetSummary` is deliberately left without the
@@ -2587,6 +2602,7 @@ components:
               properties:
                 stageApprovedTotals: { $ref: '#/components/schemas/StageApprovedTotals' }
         progress: { $ref: '#/components/schemas/SeniorSheetProgress' }
+        correctedAwaitingDecisionCount: { $ref: '#/components/schemas/CorrectedAwaitingDecisionCount' }
         transactions:
           type: array
           items: { $ref: '#/components/schemas/SeniorTransactionSummary' }
@@ -2597,9 +2613,10 @@ components:
       allOf:
         - $ref: '#/components/schemas/SeniorSheetSummary'
         - type: object
-          required: [progress, latestActivityAt]
+          required: [progress, correctedAwaitingDecisionCount, latestActivityAt]
           properties:
             progress: { $ref: '#/components/schemas/SeniorSheetProgress' }
+            correctedAwaitingDecisionCount: { $ref: '#/components/schemas/CorrectedAwaitingDecisionCount' }
             latestActivityAt:
               type: string
               format: date-time
@@ -2616,9 +2633,10 @@ components:
       allOf:
         - $ref: '#/components/schemas/FinanceSheetSummary'
         - type: object
-          required: [progress, latestActivityAt]
+          required: [progress, correctedAwaitingDecisionCount, latestActivityAt]
           properties:
             progress: { $ref: '#/components/schemas/FinanceSheetProgress' }
+            correctedAwaitingDecisionCount: { $ref: '#/components/schemas/CorrectedAwaitingDecisionCount' }
             latestActivityAt:
               type: string
               format: date-time
@@ -2696,7 +2714,7 @@ components:
           description: Sum of the three Finance-scoped counts; not the sheet's transaction count.
     FinanceSheetReview:
       type: object
-      required: [sheet, progress, transactions]
+      required: [sheet, progress, correctedAwaitingDecisionCount, transactions]
       properties:
         # One Finance-visible Cost Sheet as the acting Finance manager may read it. Carries the
         # whole-sheet `stageApprovedTotals` aggregate (required on this per-sheet read, optional
@@ -2710,6 +2728,7 @@ components:
               properties:
                 stageApprovedTotals: { $ref: '#/components/schemas/StageApprovedTotals' }
         progress: { $ref: '#/components/schemas/FinanceSheetProgress' }
+        correctedAwaitingDecisionCount: { $ref: '#/components/schemas/CorrectedAwaitingDecisionCount' }
         transactions:
           type: array
           items: { $ref: '#/components/schemas/TransactionSummary' }

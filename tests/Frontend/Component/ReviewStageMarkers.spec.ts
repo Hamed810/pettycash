@@ -96,6 +96,30 @@ describe('Stage identity + state marker row (UXC-V2-02)', () => {
 		}
 	})
 
+	it('marks an undelivered projection as the distinct "Decision status unavailable" state (FR-094 follow-up)', () => {
+		const wrapper = mountMarkers({
+			decisions: {
+				costCenter: 'unavailable',
+				senior: null,
+				finance: decision('FINANCE', 'APPROVE'),
+			},
+		})
+		const unknown = wrapper.find('[data-testid="review-stage-marker-costCenter"]')
+		expect(unknown.classes()).toContain('review-stage-markers__stage--unknown')
+		expect(unknown.find('.review-stage-markers__marker').text()).toBe('?')
+		expect(unknown.attributes('aria-label'))
+			.toBe('reviews.decisionStage.costCenter — reviews.decisionStage.unavailable')
+		// The delivered empty stage stays "No decision yet"; the effective decision still renders.
+		expect(wrapper.find('[data-testid="review-stage-marker-senior"]').classes())
+			.toContain('review-stage-markers__stage--none')
+		expect(wrapper.find('[data-testid="review-stage-marker-finance"]').classes())
+			.toContain('review-stage-markers__stage--approve')
+		// The unknown state never implies approval, rejection, return, or absence of a decision.
+		expect(unknown.classes()).not.toContain('review-stage-markers__stage--approve')
+		expect(unknown.classes()).not.toContain('review-stage-markers__stage--reject')
+		expect(unknown.classes()).not.toContain('review-stage-markers__stage--none')
+	})
+
 	it('renders every stage as undecided when no decisions were supplied', () => {
 		const wrapper = mountMarkers()
 		const markers = wrapper.findAll('.review-stage-markers__marker')
@@ -195,6 +219,20 @@ describe('Marker presentation constraints (source-level, jsdom has no layout)', 
 		const returnRule = source.match(/__stage--return \.review-stage-markers__marker\s*\{[^}]+\}/s)?.[0] ?? ''
 		expect(returnRule).toContain('var(--color-warning)')
 		expect(returnRule).not.toContain('--pettycash-review')
+	})
+})
+
+describe('Decision-status labels (en / fa)', () => {
+	it('uses the approved English and Persian unavailable labels, distinct from "No decision yet"', () => {
+		const en = (JSON.parse(readFileSync('l10n/en.json', 'utf8')) as { translations: Record<string, string> }).translations
+		const fa = (JSON.parse(readFileSync('l10n/fa.json', 'utf8')) as { translations: Record<string, string> }).translations
+		expect(en['reviews.decisionStage.unavailable']).toBe('Decision status unavailable')
+		expect(fa['reviews.decisionStage.unavailable']).toBe('وضعیت تصمیم هنوز دریافت نشده است')
+		// The existing no-decision label is unchanged in both languages.
+		expect(en['reviews.decisionStage.noDecision']).toBe('No decision yet')
+		expect(fa['reviews.decisionStage.noDecision']).toBe('هنوز تصمیمی ثبت نشده است')
+		// The two states are distinct labels.
+		expect(en['reviews.decisionStage.unavailable']).not.toBe(en['reviews.decisionStage.noDecision'])
 	})
 })
 

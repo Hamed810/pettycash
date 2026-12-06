@@ -49,11 +49,19 @@ import type { Decision } from '@/types/api'
 export type ReviewStageKey = 'costCenter' | 'senior' | 'finance'
 
 /**
- * One stage's previous decision as the caller supplies it. `null` (or an absent key) means the
- * stage has no recorded decision for the transaction's current revision — the marker then reads
- * "No decision yet"; the row never guesses a decision it was not given.
+ * One stage's previous decision as the caller supplies it:
+ * - a `Decision` — the effective current-revision decision (APPROVE/REJECT);
+ * - `null` — the effective-decision projection was delivered and this stage has no effective
+ *   decision; the marker reads "No decision yet";
+ * - `'unavailable'` — the effective-decision projection was **not** delivered (FR-094 `undefined`);
+ *   the decision status is unknown and the marker reads "Decision status unavailable".
+ *
+ * The row never guesses a decision it was not given: `'unavailable'` is a distinct state, never
+ * rendered as an approval, a rejection, or an absence of a decision.
  */
-export type ReviewStageDecisions = Partial<Record<ReviewStageKey, Decision | null>>
+export type ReviewStageDecisionValue = Decision | null | 'unavailable'
+
+export type ReviewStageDecisions = Partial<Record<ReviewStageKey, ReviewStageDecisionValue>>
 
 interface Props {
 	/** Per-stage previous decisions, in the component's canonical order. */
@@ -70,7 +78,7 @@ const props = withDefaults(defineProps<Props>(), {
 	testIdPrefix: 'review-stage-marker',
 })
 
-type StateClass = 'approve' | 'reject' | 'return' | 'none'
+type StateClass = 'approve' | 'reject' | 'return' | 'none' | 'unknown'
 
 interface StageMarker {
 	key: ReviewStageKey
@@ -84,9 +92,13 @@ interface StageMarker {
 
 /**
  * The glyph, state wording and semantic class of one stage's decision. The undecided state is a
- * status like the decided ones — the neutral marker, not an absence.
+ * status like the decided ones — the neutral marker, not an absence. An undelivered projection is a
+ * distinct "unknown" status, never an approval, rejection, or absence.
  */
-function presentationFor(decision: Decision | null): { stateGlyph: string; stateLabelKey: string; stateClass: StateClass } {
+function presentationFor(decision: ReviewStageDecisionValue): { stateGlyph: string; stateLabelKey: string; stateClass: StateClass } {
+	if (decision === 'unavailable') {
+		return { stateGlyph: '?', stateLabelKey: 'reviews.decisionStage.unavailable', stateClass: 'unknown' }
+	}
 	switch (decision?.decision) {
 	case 'APPROVE':
 		return { stateGlyph: '✓', stateLabelKey: 'reviews.outcome.approved', stateClass: 'approve' }
@@ -200,6 +212,17 @@ const markers = computed<StageMarker[]>(() => {
 	color: var(--color-text-maxcontrast);
 }
 
+/*
+ * The "unavailable" state (FR-094 undelivered projection): a dashed, unfilled marker — a distinct
+ * shape, not a colour-only difference — so it reads as "status unknown", never as an approval, a
+ * rejection, or an absence of a decision.
+ */
+.review-stage-markers__stage--unknown .review-stage-markers__marker {
+	border: 1px dashed var(--color-text-maxcontrast);
+	background-color: transparent;
+	color: var(--color-text-maxcontrast);
+}
+
 /* Forced-colors mode: state meaning must survive a forced palette. The border carries the hue so
    the marker remains distinguishable even when background colours are forced away. */
 @media (forced-colors: active) {
@@ -218,6 +241,12 @@ const markers = computed<StageMarker[]>(() => {
 
 	.review-stage-markers__stage--none .review-stage-markers__marker {
 		border: 1px solid CanvasText;
+		background-color: Canvas;
+		color: CanvasText;
+	}
+
+	.review-stage-markers__stage--unknown .review-stage-markers__marker {
+		border: 1px dashed CanvasText;
 		background-color: Canvas;
 		color: CanvasText;
 	}

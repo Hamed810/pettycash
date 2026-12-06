@@ -97,6 +97,10 @@ final class SeniorManagerReviewControllerTest extends TestCase
             ['awaitingSenior' => 1, 'decidedBySenior' => 0, 'total' => 1],
             $data['progress']
         );
+        // B01: the additive canonical corrected-awaiting count is present and non-negative; the
+        // fixture transaction is on its first revision, so nothing is corrected-awaiting.
+        self::assertArrayHasKey('correctedAwaitingDecisionCount', $data);
+        self::assertSame(0, $data['correctedAwaitingDecisionCount']);
 
         self::assertCount(1, $data['transactions']);
         $transaction = $data['transactions'][0];
@@ -239,6 +243,9 @@ final class SeniorManagerReviewControllerTest extends TestCase
         self::assertTrue($row['allTransactionsCostCenterDecided']);
         self::assertSame(['awaitingSenior' => 1, 'decidedBySenior' => 0, 'total' => 1], $row['progress']);
         self::assertArrayHasKey('latestActivityAt', $row);
+        // B01: the list row carries the same additive canonical count as the per-sheet read.
+        self::assertArrayHasKey('correctedAwaitingDecisionCount', $row);
+        self::assertSame(0, $row['correctedAwaitingDecisionCount']);
         self::assertArrayNotHasKey('transactions', $row, 'a list row is a summary, never a transaction set');
         self::assertArrayNotHasKey('allowedActions', $row, 'a completed list row must expose no decision capability');
 

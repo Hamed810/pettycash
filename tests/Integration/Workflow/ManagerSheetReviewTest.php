@@ -318,6 +318,187 @@ final class ManagerSheetReviewTest extends TestCase
         self::assertSame($submittedAt, $review['sheet']->firstSubmittedAt);
     }
 
+    /**
+     * B01 (FR-012-041/054): `correctedAwaitingDecisionCount` counts only corrected/resubmitted
+     * transactions whose **active** revision currently requires this manager's decision. A
+     * transaction awaiting purchaser correction, and a first-revision transaction never returned,
+     * are both excluded (FR-012-050).
+     */
+    public function testB01CorrectedAwaitingDecisionCountCountsOnlyCorrectedTransactionsAwaitingThisManager(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('manager-1', 101);
+
+        $sheet = $this->openSheet('sheet-b01-cc', 'purchaser-1', 'B01 CC');
+        $returned = $this->addTransaction($sheet, 'tx-b01-cc-a', 101, 'CC-100', 50000, 1);
+        $sibling = $this->addTransaction($sheet, 'tx-b01-cc-b', 101, 'CC-100', 60000, 1);
+        $this->submit($sheet);
+
+        $this->actAs('manager-1');
+
+        // Neither transaction has been corrected yet: the corrected-awaiting count is zero.
+        $before = $this->review()->getCostCenterSheetForManager($sheet->publicId);
+        self::assertNotNull($before);
+        self::assertSame(0, $before['correctedAwaitingDecisionCount']);
+
+        // The manager returns the first transaction; it moves to purchaser correction and is
+        // retained with the `ReturnedForCorrection` state, but is not counted (FR-012-050).
+        $this->review()->recordDecision(
+            $returned->id,
+            WorkflowStage::CostCenter,
+            Decision::Return,
+            'Needs fixing',
+            'cmd-b01-cc-' . Uuid::random(),
+            0
+        );
+
+        $awaitingCorrection = $this->review()->getCostCenterSheetForManager($sheet->publicId);
+        self::assertNotNull($awaitingCorrection);
+        $returnedState = null;
+        foreach ($awaitingCorrection['transactions'] as $item) {
+            if ($item['transaction']->id === $returned->id) {
+                $returnedState = $item['state'];
+                break;
+            }
+        }
+        self::assertSame(
+            ManagerTransactionState::ReturnedForCorrection,
+            $returnedState,
+            'The returned transaction is retained for visibility, not counted'
+        );
+        self::assertSame(0, $awaitingCorrection['correctedAwaitingDecisionCount']);
+
+        // The purchaser corrects and resubmits: a new active revision restarts at Cost Center.
+        $revision = TransactionRevision::draft(
+            'tx-b01-cc-a-rev-2',
+            2,
+            new DateTimeImmutable('2026-09-21', new DateTimeZone('UTC')),
+            Money::positive(50000, CurrencyCode::fromString('IRR'))
+        );
+        $revision->complete('Corrected', 'CC-100', 'CC-100', 'CC-100 name', 101, 'Office Supplies', 1, true);
+        $returned->activate($revision);
+        $this->container->query(ExpenseTransactionRepository::class)->save($returned);
+
+        $after = $this->review()->getCostCenterSheetForManager($sheet->publicId);
+        self::assertNotNull($after);
+        // Exactly one corrected transaction now awaits this manager; the never-returned sibling is not counted.
+        self::assertSame(1, $after['correctedAwaitingDecisionCount']);
+        // The preserved historical-returner count keeps its own `AWAITING_CORRECTION` meaning (0 after correction).
+        self::assertSame(0, $after['progress']['returnedForCorrection']);
+        self::assertSame(1, $sibling->revision()->number(), 'the sibling is still on its first revision');
+    }
+
+    /**
+     * B01 (FR-012-041): the count is independent of the reviewer role that returned the
+     * transaction. A transaction returned by **Senior**, once corrected and back at Cost Center,
+     * is counted for the Cost Center manager.
+     */
+    public function testB01CorrectedAwaitingDecisionCountIsIndependentOfTheReturningStage(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('manager-1', 101);
+        $this->assignSenior('senior-1', 101);
+
+        $sheet = $this->openSheet('sheet-b01-returner', 'purchaser-1', 'B01 Returner');
+        $transaction = $this->addTransaction($sheet, 'tx-b01-returner', 101, 'CC-100', 50000, 1);
+        $this->submit($sheet);
+
+        // Cost Center approves (as the CC manager), then Senior returns the first revision.
+        $this->actAs('manager-1');
+        $this->review()->recordDecision(
+            $transaction->id,
+            WorkflowStage::CostCenter,
+            Decision::Approve,
+            'Approved',
+            'cmd-b01-cc-appr-' . Uuid::random(),
+            0
+        );
+        $this->actAs('senior-1');
+        $this->review()->recordDecision(
+            $transaction->id,
+            WorkflowStage::Senior,
+            Decision::Return,
+            'Returned by Senior',
+            'cmd-b01-senior-ret-' . Uuid::random(),
+            $transaction->lockVersion
+        );
+
+        // The purchaser corrects; the new active revision restarts at Cost Center.
+        $revision = TransactionRevision::draft(
+            'tx-b01-returner-rev-2',
+            2,
+            new DateTimeImmutable('2026-09-21', new DateTimeZone('UTC')),
+            Money::positive(50000, CurrencyCode::fromString('IRR'))
+        );
+        $revision->complete('Corrected', 'CC-100', 'CC-100', 'CC-100 name', 101, 'Office Supplies', 1, true);
+        $transaction->activate($revision);
+        $this->container->query(ExpenseTransactionRepository::class)->save($transaction);
+
+        $this->actAs('manager-1');
+        $review = $this->review()->getCostCenterSheetForManager($sheet->publicId);
+
+        self::assertNotNull($review);
+        self::assertSame(1, $review['correctedAwaitingDecisionCount']);
+    }
+
+    /**
+     * B01 (FR-012-041): multiple return/correction cycles and superseded revisions never
+     * double-count a transaction — the active revision is counted exactly once.
+     */
+    public function testB01CorrectedAwaitingDecisionCountCountsOnceAcrossMultipleCorrectionCycles(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('manager-1', 101);
+        $this->actAs('manager-1');
+
+        $sheet = $this->openSheet('sheet-b01-cycles', 'purchaser-1', 'B01 Cycles');
+        $transaction = $this->addTransaction($sheet, 'tx-b01-cycles', 101, 'CC-100', 50000, 1);
+        $this->submit($sheet);
+
+        $this->review()->recordDecision(
+            $transaction->id,
+            WorkflowStage::CostCenter,
+            Decision::Return,
+            'First return',
+            'cmd-b01-c1-' . Uuid::random(),
+            $transaction->lockVersion
+        );
+
+        $revision2 = TransactionRevision::draft(
+            'tx-b01-cycles-rev-2',
+            2,
+            new DateTimeImmutable('2026-09-21', new DateTimeZone('UTC')),
+            Money::positive(50000, CurrencyCode::fromString('IRR'))
+        );
+        $revision2->complete('Corrected once', 'CC-100', 'CC-100', 'CC-100 name', 101, 'Office Supplies', 1, true);
+        $transaction->activate($revision2);
+        $this->container->query(ExpenseTransactionRepository::class)->save($transaction);
+
+        $this->review()->recordDecision(
+            $transaction->id,
+            WorkflowStage::CostCenter,
+            Decision::Return,
+            'Second return',
+            'cmd-b01-c2-' . Uuid::random(),
+            $transaction->lockVersion
+        );
+
+        $revision3 = TransactionRevision::draft(
+            'tx-b01-cycles-rev-3',
+            3,
+            new DateTimeImmutable('2026-09-22', new DateTimeZone('UTC')),
+            Money::positive(50000, CurrencyCode::fromString('IRR'))
+        );
+        $revision3->complete('Corrected twice', 'CC-100', 'CC-100', 'CC-100 name', 101, 'Office Supplies', 1, true);
+        $transaction->activate($revision3);
+        $this->container->query(ExpenseTransactionRepository::class)->save($transaction);
+
+        $review = $this->review()->getCostCenterSheetForManager($sheet->publicId);
+
+        self::assertNotNull($review);
+        self::assertSame(1, $review['correctedAwaitingDecisionCount'], 'the active revision is counted once, not once per cycle');
+    }
+
     private function openSheet(string $publicId, string $ownerUid, string $title): ExpenseSheet
     {
         $sheet = ExpenseSheet::open(
@@ -391,6 +572,19 @@ final class ManagerSheetReviewTest extends TestCase
             RoleAssignment::create(
                 $uid,
                 Role::CostCenterManager,
+                $costCenterId,
+                new DateTimeImmutable('2026-01-01', new DateTimeZone('UTC')),
+                null
+            )
+        );
+    }
+
+    private function assignSenior(string $uid, int $costCenterId): void
+    {
+        $this->container->query(RoleAssignmentRepository::class)->save(
+            RoleAssignment::create(
+                $uid,
+                Role::SeniorManager,
                 $costCenterId,
                 new DateTimeImmutable('2026-01-01', new DateTimeZone('UTC')),
                 null

@@ -840,12 +840,9 @@ function sheetCell(sheet: SeniorSheetQueueItem, column: SheetColumn): VNode | st
 }
 
 function spanReturnedIndicator(sheet: SeniorSheetQueueItem): VNode | null {
-	let count = 0
-	for (const tx of sheet.transactions) {
-		const detail = transactionDetail(tx.id)
-		if (!detail) continue
-		if (detail.decisions?.some((d) => d.stage === 'SENIOR' && d.decision === 'RETURN')) count += 1
-	}
+	// B01: the authoritative, current-revision, returner-independent count from the server's
+	// sheet list row (FR-012-041/054). No client-side `decisions[]` filtering.
+	const count = sheet.correctedAwaitingDecisionCount
 	if (count === 0) return null
 	return h('span', { class: 'sheet-row__returned' }, count === 1
 		? t('pettycash', 'reviews.sheetQueue.returnedTransactionOne')
@@ -1186,50 +1183,30 @@ const progressLabel = computed<string | null>(() => {
 })
 
 /**
- * FR-007-004 / FR-034: the Cost Center decision is advisory at transaction level only — read from the
- * current revision's own Cost Center decision, never from `latestDecision` (which is simply the last
- * decision and may belong to a later stage — a completed sheet's `latestDecision` is the Senior or
- * Finance decision). When there is no Cost Center decision yet no value is fabricated: a Senior or
- * Finance decision is never labelled as if it were the Cost Center advisory.
- */
-function latestCostCenterDecision(transaction: TransactionSummary): Decision | null {
-	const sources: ReadonlyArray<readonly Decision[] | undefined> = [
-		(transaction as TransactionSummary & { decisions?: readonly Decision[] }).decisions,
-		transactionDetail(transaction.id)?.decisions,
-	]
-	for (const decisions of sources) {
-		if (!Array.isArray(decisions)) continue
-		if (decisions.length === 0) continue
-		const cc = decisions.filter((item) => item.stage === 'COST_CENTER')
-		return cc[cc.length - 1] ?? null
-	}
-	const latest = transaction.latestDecision
-	return latest?.stage === 'COST_CENTER' ? latest : null
-}
-
-/**
- * Per-stage previous decisions for the shared card's indicator row (UXC-8-03), derived only from
- * authoritative data — mirrors the Finance view's helper: the guarded detail read's (or patched
- * result's) `decisions[]`, the per-sheet read's own `seniorDecision` for the acting stage, and the
- * summary's `latestDecision` for its own stage. A stage with no known decision stays `null` — the
- * indicator then reads "No decision yet"; nothing is ever guessed.
+ * Per-stage previous decisions for the shared card's indicator row (UXC-8-03).
+ *
+ * FR-012-046 / FR-094: the indicator is the **effective** current-revision decision, sourced
+ * exclusively from the server-computed `effectiveDecisions` projection (active revision only;
+ * RETURN excluded). The full `decisions[]` history and `latestDecision` are never used to infer
+ * effectiveness — a superseded-revision decision must not present as current. An absent projection
+ * (`undefined`) is "not yet delivered": every stage renders the distinct "Decision status
+ * unavailable" marker, never a synthesized decision; an empty array is a real "No decision yet"
+ * answer. The post-decision `result.transaction` (patched entry) carries its own
+ * `effectiveDecisions`, so a freshly recorded decision still renders.
  */
 function stageDecisionsFor(entry: ModalTransactionEntry): TransactionReviewCardStageDecisions {
 	const transaction = entry.transaction
-	const decisions = (transaction as TransactionSummary & { decisions?: readonly Decision[] }).decisions
-		?? transactionDetail(transaction.id)?.decisions
-		?? []
-	const latest = transaction.latestDecision ?? null
-	const fallbackForStage = (stage: Decision['stage']): Decision | null =>
-		latest?.stage === stage ? latest : null
-	const latestForStage = (stage: Decision['stage']): Decision | null => {
-		const matches = decisions.filter((decision) => decision.stage === stage)
-		return matches.length > 0 ? matches[matches.length - 1]! : null
+	const effective = transactionDetail(transaction.id)?.effectiveDecisions
+		?? (transaction as TransactionDetail).effectiveDecisions
+	if (effective === undefined) {
+		return { costCenter: 'unavailable', senior: 'unavailable', finance: 'unavailable' }
 	}
+	const effectiveForStage = (stage: Decision['stage']): Decision | null =>
+		effective.find((decision) => decision.stage === stage) ?? null
 	return {
-		costCenter: latestCostCenterDecision(transaction),
-		senior: entry.seniorDecision ?? latestForStage('SENIOR') ?? fallbackForStage('SENIOR'),
-		finance: latestForStage('FINANCE') ?? fallbackForStage('FINANCE'),
+		costCenter: effectiveForStage('COST_CENTER'),
+		senior: effectiveForStage('SENIOR'),
+		finance: effectiveForStage('FINANCE'),
 	}
 }
 

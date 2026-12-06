@@ -138,6 +138,7 @@ class ReviewController extends OCSController
             return new DataResponse([
                 'sheet' => $sheetPayload,
                 'progress' => $review['progress'],
+                'correctedAwaitingDecisionCount' => $review['correctedAwaitingDecisionCount'],
                 'transactions' => array_map(
                     fn (array $item): array => $this->formatManagerTransaction($item),
                     $review['transactions']
@@ -176,6 +177,7 @@ class ReviewController extends OCSController
                 // not carry the aggregate. Aggregate disclosure only.
                 'sheet' => $this->seniorSheetPayload($review),
                 'progress' => $review['progress'],
+                'correctedAwaitingDecisionCount' => $review['correctedAwaitingDecisionCount'],
                 'transactions' => array_map(
                     fn (array $item): array => $this->formatSeniorTransaction($item),
                     $review['transactions']
@@ -213,7 +215,8 @@ class ReviewController extends OCSController
                         $item['allTransactionsCostCenterDecided'],
                         $item['reviewStatus'],
                         $item['progress'],
-                        $item['latestActivityAt']
+                        $item['latestActivityAt'],
+                        $item['correctedAwaitingDecisionCount']
                     ),
                     $result['items']
                 ),
@@ -256,6 +259,7 @@ class ReviewController extends OCSController
             return new DataResponse([
                 'sheet' => $sheetPayload,
                 'progress' => $review['progress'],
+                'correctedAwaitingDecisionCount' => $review['correctedAwaitingDecisionCount'],
                 'transactions' => array_map(
                     fn (ExpenseTransaction $transaction): array => $this->payloadFormatter->summary($transaction),
                     $review['transactions']
@@ -664,6 +668,7 @@ class ReviewController extends OCSController
             'financeReturnedCount' => (int) ($item['progress']['returnedForCorrection'] ?? 0),
             'progress' => $item['progress'],
             'latestActivityAt' => $item['latestActivityAt'] ?? null,
+            'correctedAwaitingDecisionCount' => (int) ($item['correctedAwaitingDecisionCount'] ?? 0),
         ]);
     }
 

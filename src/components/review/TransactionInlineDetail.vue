@@ -133,22 +133,44 @@
 						decision yet" — never collapsed into one generic approval status and never merged
 						with the sheet-level Approvals aggregate.
 					-->
-					<section class="transaction-inline-detail__section" data-testid="inline-section-decisions">
-						<h3 class="transaction-inline-detail__section-title">{{ t('pettycash', 'reviews.priorDecisions') }}</h3>
-						<div
-							v-for="group in stageDecisionGroups"
-							:key="group.stage"
-							class="transaction-inline-detail__decision-group"
-							:data-testid="`inline-decisions-${group.key}`"
+				<section class="transaction-inline-detail__section" data-testid="inline-section-decisions">
+					<h3 class="transaction-inline-detail__section-title">{{ t('pettycash', 'reviews.priorDecisions') }}</h3>
+					<!--
+						FR-094 honest unavailable: the server omitted the effective-decision projection, so
+						the current effective status is unknown. This is never synthesized from `decisions[]`.
+					-->
+					<p
+						v-if="effectiveProjectionUnknown"
+						class="transaction-inline-detail__effective-unknown"
+						data-testid="inline-effective-unknown"
+					>
+						{{ t('pettycash', 'reviews.sheetQueue.unavailableField') }}
+					</p>
+					<div
+						v-for="group in stageDecisionGroups"
+						:key="group.stage"
+						class="transaction-inline-detail__decision-group"
+						:data-testid="`inline-decisions-${group.key}`"
+					>
+						<!--
+							FR-012-046: the effective current-revision decision is stated explicitly so it is
+							distinguishable from the historical decisions listed below it.
+						-->
+						<p
+							v-if="effectiveOutcomeKey(group.stage) !== null"
+							class="transaction-inline-detail__effective"
+							:data-testid="`inline-effective-${group.key}`"
 						>
-							<PriorDecisionHistory
-								variant="compact"
-								:decisions="group.decisions"
-								:heading="t('pettycash', group.stageLabelKey)"
-								:empty-text="t('pettycash', 'reviews.decisionStage.noDecision')"
-							/>
-						</div>
-					</section>
+							{{ t('pettycash', 'sheets.latestEffectiveOutcome') }}: {{ t('pettycash', effectiveOutcomeKey(group.stage)!) }}
+						</p>
+						<PriorDecisionHistory
+							variant="compact"
+							:decisions="group.decisions"
+							:heading="t('pettycash', group.stageLabelKey)"
+							:empty-text="t('pettycash', 'reviews.decisionStage.noDecision')"
+						/>
+					</div>
+				</section>
 				</div>
 			</div>
 
@@ -295,6 +317,31 @@ interface StageDecisionGroup {
 	stage: Decision['stage']
 	stageLabelKey: string
 	decisions: Decision[]
+}
+
+/**
+ * FR-012-046 / FR-094: the server-computed effective-decision projection is the authoritative
+ * active-revision source. `undefined` means the projection was not delivered (a pre-delivery
+ * server) and MUST NOT be synthesized from `decisions[]`; an empty array is a real "no effective
+ * decision" answer. The full `decisions[]` history stays available below for the historical
+ * presentation and is never deleted.
+ */
+const effectiveDecisions = computed<Decision[] | undefined>(() => props.transaction?.effectiveDecisions)
+
+/** True only when the transaction exists but the server omitted the projection. */
+const effectiveProjectionUnknown = computed<boolean>(() =>
+	props.transaction != null && effectiveDecisions.value === undefined)
+
+/** The effective decision recorded for one stage, or `null` when none is effective. */
+function effectiveForStage(stage: Decision['stage']): Decision | null {
+	return effectiveDecisions.value?.find((decision) => decision.stage === stage) ?? null
+}
+
+/** The outcome catalogue key for a stage's effective decision (effective decisions are APPROVE/REJECT). */
+function effectiveOutcomeKey(stage: Decision['stage']): string | null {
+	const decision = effectiveForStage(stage)
+	if (decision === null) return null
+	return decision.decision === 'REJECT' ? 'reviews.outcome.rejected' : 'reviews.outcome.approved'
 }
 
 /** The three workflow stages in canonical order, each with the decisions its stage recorded. */
@@ -551,6 +598,22 @@ function formatFileSize(bytes: number): string {
 	margin-block-start: 12px;
 	padding-block-start: 12px;
 	border-block-start: 1px solid var(--color-border);
+}
+
+/* FR-012-046: the effective current-revision decision, stated above the stage's history. */
+.transaction-inline-detail__effective {
+	margin: 0 0 6px;
+	font-size: var(--font-size-floor);
+	font-weight: 600;
+	color: var(--color-success-text);
+}
+
+/* FR-094: the effective-decision projection was not delivered — an honest unknown, never guessed. */
+.transaction-inline-detail__effective-unknown {
+	margin: 0 0 8px;
+	font-size: var(--font-size-floor);
+	color: var(--color-text-maxcontrast);
+	font-style: italic;
 }
 
 .transaction-inline-detail__actions {

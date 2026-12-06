@@ -153,6 +153,10 @@ final class ManagementReviewControllerTest extends TestCase
         self::assertSame(0, $data['progress']['returnedForCorrection']);
         self::assertSame(1, $data['progress']['total']);
         self::assertFalse($data['progress']['managerComplete']);
+        // B01: the additive canonical count is present and non-negative; the fixture is on its
+        // first revision, so nothing is corrected-awaiting.
+        self::assertArrayHasKey('correctedAwaitingDecisionCount', $data);
+        self::assertSame(0, $data['correctedAwaitingDecisionCount']);
 
         self::assertCount(1, $data['transactions']);
         self::assertSame(ContractFixtures::transactionId(), $data['transactions'][0]['id']);

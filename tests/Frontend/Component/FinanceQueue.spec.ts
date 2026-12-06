@@ -88,6 +88,7 @@ function sheetItem(sheetId: string, overrides: {
 	financeStatus?: FinanceSheetQueueItem['financeStatus']
 	financePendingCount?: number
 	financeReturnedCount?: number
+	correctedAwaitingDecisionCount?: number
 	title?: string
 	ownerDisplayName?: string
 	submittedAt?: string | null
@@ -106,6 +107,7 @@ function sheetItem(sheetId: string, overrides: {
 		financeStatus: overrides.financeStatus ?? 'AWAITING_DECISION',
 		financePendingCount: overrides.financePendingCount ?? 1,
 		financeReturnedCount: overrides.financeReturnedCount ?? 0,
+		correctedAwaitingDecisionCount: overrides.correctedAwaitingDecisionCount ?? 0,
 		latestActivityAt: '2026-09-20T10:00:00Z',
 		progress: {
 			awaitingFinance: overrides.financePendingCount ?? 1,
@@ -513,17 +515,41 @@ describe('FinanceQueueView (Phase C)', () => {
 		expect(document.body.textContent).toContain('Review Completed')
 	})
 
-	/** Defect B: returned indicator shows financeReturnedCount. */
+	/** B01: returned indicator shows the server's correctedAwaitingDecisionCount, not financeReturnedCount. */
 	it('shows the returned-transaction indicator for correction sheets', async () => {
 		mount(FinanceQueueView, {
 			global: { plugins: [pinia], stubs: ['RouterLink'] },
 			attachTo: document.body,
 		})
 		setSheets(reviewsStore, [
-			sheetItem('sheet-1', { financeStatus: 'AWAITING_CORRECTION', financePendingCount: 0, financeReturnedCount: 2 }),
+			sheetItem('sheet-1', {
+				financeStatus: 'AWAITING_CORRECTION',
+				financePendingCount: 0,
+				financeReturnedCount: 2,
+				correctedAwaitingDecisionCount: 2,
+			}),
 		])
 		await flushPromises()
 
 		expect(document.body.textContent).toContain('2 returned transactions')
+	})
+
+	/** B01: financeReturnedCount alone must not drive the indicator; only correctedAwaitingDecisionCount does. */
+	it('does not show the returned indicator from financeReturnedCount alone', async () => {
+		mount(FinanceQueueView, {
+			global: { plugins: [pinia], stubs: ['RouterLink'] },
+			attachTo: document.body,
+		})
+		setSheets(reviewsStore, [
+			sheetItem('sheet-1', {
+				financeStatus: 'AWAITING_CORRECTION',
+				financePendingCount: 0,
+				financeReturnedCount: 2,
+				correctedAwaitingDecisionCount: 0,
+			}),
+		])
+		await flushPromises()
+
+		expect(document.body.textContent).not.toContain('returned transaction')
 	})
 })

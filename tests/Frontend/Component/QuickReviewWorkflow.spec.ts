@@ -91,6 +91,8 @@ function transactionDetail(_version = 4, allowedActions: Record<string, boolean>
 		...queueItem('tx-1'),
 		allowedActions,
 		decisions: [] as unknown[],
+		// FR-094: the effective (active-revision) projection is authoritative and separate.
+		effectiveDecisions: [] as unknown[],
 		evidence: [evidence('ev-1', 'receipt.png'), evidence('ev-2', 'invoice.pdf')]
 	}
 }
@@ -167,6 +169,8 @@ function installServer(detail: Record<string, unknown>) {
 				actor: { userId: 'manager1', displayName: 'Manager One', role: 'COST_CENTER_MANAGER' },
 				decidedAt: '2026-09-21T10:30:00Z'
 			}]
+			// FR-094: the just-recorded APPROVE/REJECT is the active revision's effective decision.
+			current.effectiveDecisions = current.decisions
 			return Promise.resolve(ocsEnvelope({ decision: payload.decision, transaction: current }))
 		}
 		const detailMatch = url.match(/\/transactions\/([^/?]+)$/)

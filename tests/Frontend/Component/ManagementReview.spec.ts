@@ -155,6 +155,18 @@ function createTestRouter(): Router {
   })
 }
 
+/**
+ * FR-094 test helper: derive the effective (active-revision) projection from a fixture's full
+ * decision history — the last decision per stage, keeping only APPROVE/REJECT (a stage whose last
+ * decision is RETURN contributes nothing, mirroring "a return concludes the revision").
+ */
+function deriveEffective(decisions: unknown[]): unknown[] {
+	const list = decisions as Array<{ stage: string; decision: string }>
+	const lastByStage = new Map<string, { stage: string; decision: string }>()
+	for (const decision of list) lastByStage.set(decision.stage, decision)
+	return [...lastByStage.values()].filter((d) => d.decision === 'APPROVE' || d.decision === 'REJECT')
+}
+
 describe('Management Review - Vue Component Tests (RED: behavior not implemented)', () => {
   let pinia: Pinia
   let router: Router
@@ -336,17 +348,21 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
 
     /** Seeds the guarded per-transaction detail cache so cards and the drawer render decisions. */
     function seedTransactionDetails(
-      entries: Array<{ id: string; decisions?: unknown[] }>
+      entries: Array<{ id: string; decisions?: unknown[]; effectiveDecisions?: unknown[] }>
     ) {
       const reviewsStore = useReviewsStore()
       const details: Record<string, unknown> = {}
       const reads: Record<string, string> = {}
       for (const entry of entries) {
         const base = queueItem(entry.id)
+        const decisions = entry.decisions ?? []
         details[entry.id] = {
           ...base,
           allowedActions: { canApprove: true, canReject: true, canReturn: true },
-          decisions: entry.decisions ?? [],
+          decisions,
+          // FR-094: the effective projection is authoritative and separate from the full history.
+          // Legacy fixtures derive it from their (single-revision) decisions; new cases override it.
+          effectiveDecisions: entry.effectiveDecisions ?? deriveEffective(decisions),
           evidence: [{
             id: `ev-${entry.id}`, transactionId: entry.id, revisionId: `rev-${entry.id}`,
             name: `receipt-${entry.id}.png`, mediaType: 'image/png', sizeBytes: 100,
@@ -429,7 +445,10 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
       expect(approvedCard.querySelector('[data-testid="transaction-card-decide-approve"]')).toBeNull()
 
       const returnedCard = document.body.querySelector('[data-testid="sheet-transaction-tx-2"]')!
-      expect(returnedCard.querySelector('[data-testid="transaction-card-decision-costCenter"]')?.textContent).toContain('reviews.quickReview.card.returned')
+      // FR-094: a revision whose review concluded in a RETURN presents no *effective* decision, so the
+      // card's effective stage indicator reads "No decision yet"; the RETURN itself stays in the
+      // transaction's history (asserted below via the inline Cost Center group).
+      expect(returnedCard.querySelector('[data-testid="transaction-card-decision-costCenter"]')?.textContent).toContain('reviews.decisionStage.noDecision')
 
       // The decision explanations live in the expanded transaction's Cost Center previous-decisions
       // group (UXC-V2-09: the drawer path is retired in favour of the inline expansion).
@@ -458,6 +477,119 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
       await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
       await flushPromises()
       expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
+    })
+
+    it('shows only effective current-revision Cost Center decisions as stage indicators (FR-012-046 / FR-094)', async () => {
+      const ccApprove = {
+        id: 'd-cc', stage: 'COST_CENTER', decision: 'APPROVE', explanation: 'Looks right',
+        actor: { userId: 'manager1', displayName: 'Manager One', role: 'COST_CENTER_MANAGER' },
+        decidedAt: '2026-09-22T10:00:00Z',
+      }
+      const wrapper = await mountQueue(
+        [queueItem('tx-1'), queueItem('tx-2'), queueItem('tx-3')],
+        { total: 3, page: 1, pageSize: 500 },
+      )
+      seedTransactionDetails([
+        // tx-1: an effective current-revision Cost Center approval.
+        { id: 'tx-1', decisions: [ccApprove], effectiveDecisions: [ccApprove] },
+        // tx-2: a superseded Cost Center approval (history only) — no effective decision.
+        { id: 'tx-2', decisions: [ccApprove], effectiveDecisions: [] },
+        // tx-3: no decisions; `latestDecision` (from queueItem) must NOT be treated as effective.
+        { id: 'tx-3', decisions: [] },
+      ])
+      await wrapper.find('[data-testid="sheet-row-sheet-1"] [data-testid="sheet-title"]').trigger('click')
+      await flushPromises()
+
+      const indicator = (id: string) =>
+        document.body.querySelector(`[data-testid="sheet-transaction-${id}"] [data-testid="transaction-card-decision-costCenter"]`)?.textContent ?? ''
+      expect(indicator('tx-1')).toContain('reviews.outcome.approved')
+      expect(indicator('tx-2')).toContain('reviews.decisionStage.noDecision')
+      expect(indicator('tx-3')).toContain('reviews.decisionStage.noDecision')
+
+      await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
+    })
+
+    it('renders unavailable, no-decision, approved and rejected compact indicators distinctly (FR-094 follow-up)', async () => {
+      const ccApprove = {
+        id: 'd-a', stage: 'COST_CENTER', decision: 'APPROVE',
+        actor: { userId: 'manager1', displayName: 'Manager One', role: 'COST_CENTER_MANAGER' },
+        decidedAt: '2026-09-22T10:00:00Z',
+      }
+      const ccReject = {
+        id: 'd-r', stage: 'COST_CENTER', decision: 'REJECT',
+        actor: { userId: 'manager1', displayName: 'Manager One', role: 'COST_CENTER_MANAGER' },
+        decidedAt: '2026-09-22T10:00:00Z',
+      }
+      const wrapper = await mountQueue(
+        [queueItem('tx-1'), queueItem('tx-2'), queueItem('tx-3'), queueItem('tx-4')],
+        { total: 4, page: 1, pageSize: 500 },
+      )
+      seedTransactionDetails([
+        { id: 'tx-1', decisions: [ccApprove], effectiveDecisions: [ccApprove] },
+        { id: 'tx-2', decisions: [ccReject], effectiveDecisions: [ccReject] },
+        { id: 'tx-3', decisions: [], effectiveDecisions: [] },
+        { id: 'tx-4', decisions: [] },
+      ])
+      // tx-4: the server did not deliver the projection (undefined) — status unknown, never a decision.
+      useReviewsStore().managerTransactionDetails['tx-4']!.effectiveDecisions = undefined
+      await wrapper.find('[data-testid="sheet-row-sheet-1"] [data-testid="sheet-title"]').trigger('click')
+      await flushPromises()
+
+      const indicator = (id: string) =>
+        document.body.querySelector(`[data-testid="sheet-transaction-${id}"] [data-testid="transaction-card-decision-costCenter"]`)?.textContent ?? ''
+      expect(indicator('tx-1')).toContain('reviews.outcome.approved')
+      expect(indicator('tx-2')).toContain('reviews.outcome.rejected')
+      expect(indicator('tx-3')).toContain('reviews.decisionStage.noDecision')
+      expect(indicator('tx-4')).toContain('reviews.decisionStage.unavailable')
+      // No decision is fabricated for the undelivered projection.
+      expect(indicator('tx-4')).not.toContain('reviews.decisionStage.noDecision')
+      expect(indicator('tx-4')).not.toContain('reviews.outcome.approved')
+
+      await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
+    })
+
+    it('shows the returned-transaction indicator from the server correctedAwaitingDecisionCount with no historical RETURN (B01, FR-012-041/054)', async () => {
+      const ccApprove = {
+        id: 'd-cc', stage: 'COST_CENTER', decision: 'APPROVE',
+        actor: { userId: 'manager1', displayName: 'Manager One', role: 'COST_CENTER_MANAGER' },
+        decidedAt: '2026-09-22T10:00:00Z',
+      }
+      const wrapper = await mountQueue(
+        [queueItem('tx-1')],
+        { total: 1, page: 1, pageSize: 500 },
+        'ok',
+        () => ({ correctedAwaitingDecisionCount: 1 }),
+      )
+      // The transaction history carries no COST_CENTER RETURN: the indicator is driven solely by the
+      // server's current-revision projection, never by client-side `decisions[]` filtering.
+      seedTransactionDetails([{ id: 'tx-1', decisions: [ccApprove] }])
+
+      const indicator = wrapper.find('[data-testid="sheet-row-sheet-1"] .sheet-row__returned')
+      expect(indicator.exists()).toBe(true)
+      expect(indicator.text()).toContain('reviews.sheetQueue.returnedTransactionOne')
+    })
+
+    it('does not show the returned-transaction indicator from a historical RETURN when the server count is zero (B01, FR-012-041/054)', async () => {
+      const ccReturn = {
+        id: 'd-cc-return', stage: 'COST_CENTER', decision: 'RETURN',
+        actor: { userId: 'manager1', displayName: 'Manager One', role: 'COST_CENTER_MANAGER' },
+        decidedAt: '2026-09-22T10:00:00Z',
+      }
+      const wrapper = await mountQueue(
+        [queueItem('tx-1')],
+        { total: 1, page: 1, pageSize: 500 },
+        'ok',
+        () => ({ correctedAwaitingDecisionCount: 0 }),
+      )
+      // A historical COST_CENTER RETURN is present in `decisions[]`, but the server's authoritative
+      // current-revision count is 0, so the indicator must not appear.
+      seedTransactionDetails([{ id: 'tx-1', decisions: [ccReturn] }])
+
+      expect(wrapper.find('[data-testid="sheet-row-sheet-1"] .sheet-row__returned').exists()).toBe(false)
     })
 
     it('should expose only the supported summary stats and queue tabs', async () => {
@@ -1332,6 +1464,8 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
         id: 'tx-1', sheetId: 'sheet-1', stage: 'SENIOR', status: 'AWAITING_SENIOR_REVIEW',
         finalOutcome: null, evidenceRequired: false, evidenceCount: 1, version: 0,
         latestDecision: COST_CENTER_APPROVAL,
+        // FR-094: the effective (active-revision) projection the card indicator reads.
+        effectiveDecisions: [COST_CENTER_APPROVAL],
         seniorState: 'AWAITING_SENIOR_DECISION', seniorDecision: null,
         activeRevision: {
           id: 'rev-1', number: 1, expenseDate: '2026-09-20',

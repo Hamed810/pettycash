@@ -122,6 +122,7 @@ describe('adaptSeniorSheetListRows', () => {
 			reviewStatus: 'PENDING_REVIEW',
 			latestActivityAt: '2026-10-02T10:00:00Z',
 			progress: { awaitingSenior: 2, decidedBySenior: 1, total: 3 },
+			correctedAwaitingDecisionCount: 0,
 			...overrides,
 		}
 	}
@@ -231,7 +232,15 @@ describe('buildSeniorSheetQueue', () => {
 		// The derived row exposes exactly the approved presentation fields — never a backend-gate
 		// fact, a sheet verdict, or a fabricated completed status at the group level.
 		expect(Object.keys(first).sort()).toEqual(
-			['costCenters', 'latestActivityAt', 'sheetId', 'totals', 'transactionCount', 'transactions'].sort()
+			[
+				'correctedAwaitingDecisionCount',
+				'costCenters',
+				'latestActivityAt',
+				'sheetId',
+				'totals',
+				'transactionCount',
+				'transactions',
+			].sort()
 		)
 		expect(first).not.toHaveProperty('allTransactionsCostCenterDecided')
 		expect(first).not.toHaveProperty('reviewStatus')

@@ -78,6 +78,16 @@ function seniorDecision(kind: DecisionValue): Decision {
 	}
 }
 
+/**
+ * FR-094 test helper: derive the effective (active-revision) projection from a fixture's full
+ * decision history — the last decision per stage, keeping only APPROVE/REJECT.
+ */
+function deriveEffective(decisions: readonly Decision[]): Decision[] {
+	const lastByStage = new Map<string, Decision>()
+	for (const decision of decisions) lastByStage.set(decision.stage, decision)
+	return [...lastByStage.values()].filter((d) => d.decision === 'APPROVE' || d.decision === 'REJECT')
+}
+
 function revision(id: string) {
 	return {
 		id, number: 1, expenseDate: '2026-09-20',
@@ -117,10 +127,13 @@ function summary(id: string, overrides: {
 }
 
 function detail(id: string, overrides: Record<string, unknown> = {}): TransactionDetail {
+	const decisions = (overrides.decisions as Decision[] | undefined) ?? [COST_CENTER_APPROVAL]
 	return {
 		...summary(id),
 		allowedActions: { canApprove: true, canReject: true, canReturn: true },
-		decisions: [COST_CENTER_APPROVAL],
+		decisions,
+		// FR-094: the effective projection is authoritative and separate from the full history.
+		effectiveDecisions: (overrides.effectiveDecisions as Decision[] | undefined) ?? deriveEffective(decisions),
 		evidence: [{
 			id: `ev-${id}`, transactionId: id, revisionId: `rev-${id}`, name: `receipt-${id}.png`,
 			mediaType: 'image/png', sizeBytes: 100, active: true, uploadedBy: 'user1',
@@ -160,6 +173,7 @@ function seniorSheetRow(id: string, overrides: Partial<SeniorSheetListRow> = {})
 		reviewStatus: 'PENDING_REVIEW',
 		latestActivityAt: '2026-09-20T10:00:00Z',
 		progress: { awaitingSenior: 1, decidedBySenior: 0, total: 1 },
+		correctedAwaitingDecisionCount: 0,
 		...overrides,
 	}
 }
@@ -392,7 +406,7 @@ describe('Senior sheet modal over the shared shell (US2)', () => {
 	})
 
 	it('keeps a completed sheet read-only through its server-supplied decided transactions', async () => {
-		seedDetails(['tx-1'])
+		seedDetails(['tx-1'], { decisions: [COST_CENTER_APPROVAL, seniorDecision('APPROVE')] })
 		await mountModal(
 			{ reviewStatus: 'REVIEW_COMPLETED' },
 			[modalRow('tx-1', {}, 'DECIDED_BY_SENIOR')],
@@ -407,6 +421,28 @@ describe('Senior sheet modal over the shared shell (US2)', () => {
 		expect(document.body.querySelector('[data-testid="transaction-review-card-tx-1"] [data-testid="transaction-card-decide-approve"]')).toBeNull()
 		expect(document.body.querySelector('[data-testid="transaction-review-card-tx-1"] [data-testid="transaction-card-decide-reject"]')).toBeNull()
 		expect(document.body.querySelector('[data-testid="transaction-review-card-tx-1"] [data-testid="transaction-card-decide-return"]')).toBeNull()
+	})
+
+	it('does not present a superseded or latestDecision Senior approval as effective (FR-012-046 / FR-094)', async () => {
+		const seniorApprove = seniorDecision('APPROVE')
+		// The Senior approval exists only in history / latestDecision; the effective projection is empty.
+		seedDetails(['tx-1'], { decisions: [seniorApprove], latestDecision: seniorApprove, effectiveDecisions: [] })
+		await mountModal({}, [modalRow('tx-1')])
+
+		const seniorIndicator = document.body.querySelector('[data-testid="transaction-card-decision-senior"]')
+		expect(seniorIndicator?.textContent ?? '').toContain('reviews.decisionStage.noDecision')
+	})
+
+	it('renders the unavailable compact indicator when the effective projection is missing (FR-094 follow-up)', async () => {
+		seedDetails(['tx-1'])
+		// The server did not deliver the projection (undefined) — status unknown, never a decision.
+		useReviewsStore().managerTransactionDetails['tx-1']!.effectiveDecisions = undefined
+		await mountModal({}, [modalRow('tx-1')])
+
+		const seniorIndicator = document.body.querySelector('[data-testid="transaction-card-decision-senior"]')
+		expect(seniorIndicator?.textContent ?? '').toContain('reviews.decisionStage.unavailable')
+		expect(seniorIndicator?.textContent ?? '').not.toContain('reviews.decisionStage.noDecision')
+		expect(seniorIndicator?.textContent ?? '').not.toContain('reviews.outcome.approved')
 	})
 
 	it('renders the sheet transactions as decisions-ready cards with the CC advisory at transaction level only', async () => {

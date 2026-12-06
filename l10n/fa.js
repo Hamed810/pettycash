@@ -229,6 +229,7 @@ OC.L10N.register(
 		"reviews.decisionStage.senior": "مدیر ارشد",
 		"reviews.decisionStage.finance": "مدیر مالی",
 		"reviews.decisionStage.noDecision": "هنوز تصمیمی ثبت نشده است",
+		"reviews.decisionStage.unavailable": "وضعیت تصمیم هنوز دریافت نشده است",
 		"reviews.description": "شرح",
 		"reviews.evidence": "مدارک",
 		"reviews.expenseDate": "تاریخ هزینه",

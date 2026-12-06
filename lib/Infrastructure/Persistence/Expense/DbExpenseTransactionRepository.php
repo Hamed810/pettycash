@@ -186,6 +186,7 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
      *   awaitingSenior: int,
      *   decidedBySenior: int,
      *   returnedByThisSenior: bool,
+     *   correctedAwaitingSenior: int,
      *   ccGateUnresolved: int,
      *   activityCreated: ?DateTimeImmutable,
      *   activityUpdated: ?DateTimeImmutable,
@@ -221,6 +222,11 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
             ->selectAlias($qb->createFunction('SUM(CASE WHEN t.current_stage = ' . $seniorParam . ' AND ds.id IS NULL THEN 1 ELSE 0 END)'), 'awaiting_senior')
             ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.actor_uid = ' . $actor . ' THEN 1 ELSE 0 END)'), 'decided_by_senior')
             ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.actor_uid = ' . $actor . ' AND ds.decision = ' . $returnParam . ' THEN 1 ELSE 0 END)'), 'returned_by_senior')
+            // B01: the set-based form of `ManagementReviewService::correctedAwaitingDecisionCount()`
+            // for the Senior stage — corrected (active revision number > 1) AND awaiting a senior
+            // decision on the active revision. Kept identical to the PHP predicate; no per-sheet
+            // read follows this projection (the N+1 the projection replaced).
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN t.current_stage = ' . $seniorParam . ' AND ds.id IS NULL AND r.revision_number > 1 THEN 1 ELSE 0 END)'), 'corrected_awaiting_senior')
             ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN t.created_at END)'), 'activity_created')
             ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN t.updated_at END)'), 'activity_updated')
             ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN ds.decided_at END)'), 'activity_decided')
@@ -247,6 +253,7 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
                 'awaitingSenior' => (int) ($row['awaiting_senior'] ?? 0),
                 'decidedBySenior' => (int) ($row['decided_by_senior'] ?? 0),
                 'returnedByThisSenior' => ((int) ($row['returned_by_senior'] ?? 0)) > 0,
+                'correctedAwaitingSenior' => (int) ($row['corrected_awaiting_senior'] ?? 0),
                 // Filled from the gate query below; defaults to "decided" only if the sheet somehow
                 // misses that query, which the candidate join makes impossible.
                 'ccGateUnresolved' => 0,
@@ -322,6 +329,7 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
      *   awaitingFinance: int,
      *   decidedByFinance: int,
      *   returnedForCorrection: int,
+     *   correctedAwaitingFinance: int,
      *   hasHistoricalFinanceDecision: bool,
      *   hasHistoricalFinanceReturn: bool,
      *   activityCreated: ?\DateTimeImmutable,
@@ -354,6 +362,15 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
             ->selectAlias($qb->createFunction('SUM(' . $financeEligible . ')'), 'awaiting_finance')
             ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL THEN 1 ELSE 0 END)'), 'decided_by_finance')
             ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.decision = ' . $returnParam . ' THEN 1 ELSE 0 END)'), 'returned_for_correction')
+            // B01: the set-based form of `ManagementReviewService::correctedAwaitingDecisionCount()`
+            // for the Finance stage — corrected (active revision number > 1) AND currently finance-
+            // eligible (stage Finance, senior-approved/rejected) with no Finance decision on the
+            // active revision. Kept identical to the PHP predicate; no per-sheet read follows.
+            ->selectAlias($qb->createFunction(
+                'SUM(CASE WHEN t.current_stage = ' . $stageParam
+                . ' AND t.current_status IN (' . $approvedParam . ', ' . $rejectedParam . ')'
+                . ' AND ds.id IS NULL AND r.revision_number > 1 THEN 1 ELSE 0 END)'
+            ), 'corrected_awaiting_finance')
             ->selectAlias($qb->createFunction('MAX(t.created_at)'), 'activity_created')
             ->selectAlias($qb->createFunction('MAX(t.updated_at)'), 'activity_updated')
             ->selectAlias($qb->createFunction('MAX(ds.decided_at)'), 'activity_decided')
@@ -385,6 +402,7 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
                 'awaitingFinance' => (int) ($row['awaiting_finance'] ?? 0),
                 'decidedByFinance' => (int) ($row['decided_by_finance'] ?? 0),
                 'returnedForCorrection' => (int) ($row['returned_for_correction'] ?? 0),
+                'correctedAwaitingFinance' => (int) ($row['corrected_awaiting_finance'] ?? 0),
                 'hasHistoricalFinanceDecision' => false,
                 'hasHistoricalFinanceReturn' => false,
                 'hasUnresolvedFinanceReturn' => false,
@@ -434,6 +452,7 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
                     'awaitingFinance' => 0,
                     'decidedByFinance' => 0,
                     'returnedForCorrection' => 0,
+                    'correctedAwaitingFinance' => 0,
                     'hasHistoricalFinanceDecision' => ((int) ($row['has_fin_decision'] ?? 0)) > 0,
                     'hasHistoricalFinanceReturn' => ((int) ($row['has_historical_finance_return'] ?? 0)) > 0,
                     'hasUnresolvedFinanceReturn' => false,

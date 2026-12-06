@@ -969,14 +969,9 @@ function sheetStatusLabel(sheet: SheetQueueItem): string {
 }
 
 function sheetReturnedCount(sheet: SheetQueueItem): number {
-	let count = 0
-	for (const tx of panelTransactions(sheet)) {
-		if (tx.managerState !== 'AWAITING_MANAGER_DECISION') continue
-		const detail = transactionDetail(tx.id)
-		if (!detail) continue
-		if (detail.decisions?.some((d) => d.stage === 'COST_CENTER' && d.decision === 'RETURN')) count += 1
-	}
-	return count
+	// B01: the authoritative, current-revision, returner-independent count from the server's
+	// per-sheet read (FR-012-041/054). No client-side `decisions[]` filtering.
+	return sheetReview(sheet)?.correctedAwaitingDecisionCount ?? 0
 }
 
 /**
@@ -1208,25 +1203,27 @@ const costCenterAdapter = computed<SheetDetailsModalAdapter>(() => {
 })
 
 /**
- * Per-stage previous decisions for the card's indicators, derived only from authoritative data:
- * the transaction's decisions (detail read), falling back to this manager's own decision for the
- * Cost Center stage and the summary's `latestDecision` for its stage. A stage with no known
- * decision stays `null` — the indicator then reads "No decision yet".
+ * Per-stage previous decisions for the card's indicator row.
+ *
+ * FR-012-046 / FR-094: the indicator is the **effective** current-revision decision, sourced
+ * exclusively from the server-computed `effectiveDecisions` projection (at most one APPROVE/REJECT
+ * per stage, active revision only; RETURN excluded). `latestDecision` and the full `decisions[]`
+ * history are never used to infer effectiveness — a superseded-revision decision must not present
+ * as current. An absent projection (`undefined`) is "not yet delivered": every stage renders the
+ * distinct "Decision status unavailable" marker, never a synthesized decision; an empty array is a
+ * real "no effective decision" answer ("No decision yet").
  */
 function stageDecisionsFor(transaction: ManagerTransactionSummary): TransactionReviewCardStageDecisions {
-	const decisions = transactionDetail(transaction.id)?.decisions ?? []
-	const latestForStage = (stage: Decision['stage']): Decision | null => {
-		const matches = decisions.filter((decision) => decision.stage === stage)
-		return matches.length > 0 ? matches[matches.length - 1]! : null
+	const effective = transactionDetail(transaction.id)?.effectiveDecisions
+	if (effective === undefined) {
+		return { costCenter: 'unavailable', senior: 'unavailable', finance: 'unavailable' }
 	}
-	const fallbackForStage = (stage: Decision['stage']): Decision | null => {
-		if (stage === 'COST_CENTER' && transaction.managerDecision) return transaction.managerDecision
-		return transaction.latestDecision?.stage === stage ? transaction.latestDecision : null
-	}
+	const effectiveForStage = (stage: Decision['stage']): Decision | null =>
+		effective.find((decision) => decision.stage === stage) ?? null
 	return {
-		costCenter: latestForStage('COST_CENTER') ?? fallbackForStage('COST_CENTER'),
-		senior: latestForStage('SENIOR') ?? fallbackForStage('SENIOR'),
-		finance: latestForStage('FINANCE') ?? fallbackForStage('FINANCE'),
+		costCenter: effectiveForStage('COST_CENTER'),
+		senior: effectiveForStage('SENIOR'),
+		finance: effectiveForStage('FINANCE'),
 	}
 }
 

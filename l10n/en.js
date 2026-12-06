@@ -262,6 +262,7 @@ OC.L10N.register(
 		"reviews.decisionStage.senior": "Senior Manager",
 		"reviews.decisionStage.finance": "Finance Manager",
 		"reviews.decisionStage.noDecision": "No decision yet",
+		"reviews.decisionStage.unavailable": "Decision status unavailable",
 		"reviews.description": "Description",
 		"reviews.evidence": "Evidence",
 		"reviews.expenseDate": "Expense date",

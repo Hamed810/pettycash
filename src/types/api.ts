@@ -321,6 +321,12 @@ export interface ManagerTransactionSummary extends TransactionSummary {
 export interface ManagerSheetReview {
 	sheet: ManagerSheetSummary
 	progress: ManagerSheetProgress
+	/**
+	 * Corrected/resubmitted transactions on the active revision that currently require this
+	 * reviewer's decision (B01, FR-012-041/054). One canonical server-side calculation; excludes
+	 * transactions awaiting purchaser correction and superseded revisions.
+	 */
+	correctedAwaitingDecisionCount: number
 	transactions: ManagerTransactionSummary[]
 }
 
@@ -406,6 +412,11 @@ export interface SeniorSheetListRow extends SeniorSheetSummary {
 	latestActivityAt: string | null
 	/** This senior's scoped progress; `total` is the sum of `awaitingSenior` + `decidedBySenior`. */
 	progress: SeniorSheetProgress
+	/**
+	 * Corrected/resubmitted transactions on the active revision that currently require this
+	 * senior's decision (B01, FR-012-041/054). Same canonical calculation as the other roles.
+	 */
+	correctedAwaitingDecisionCount: number
 }
 
 /**
@@ -482,6 +493,12 @@ export interface FinanceSheetQueueItem extends FinanceSheetSummary {
 	latestActivityAt: string | null
 	/** Finance-scoped progress; `total` is `awaitingFinance + decidedByFinance + returnedForCorrection`. */
 	progress: FinanceSheetProgress
+	/**
+	 * Corrected/resubmitted transactions on the active revision that currently require a Finance
+	 * decision (B01, FR-012-041/054). Independent of `financeReturnedCount`, which counts
+	 * transactions returned from Finance and awaiting the purchaser.
+	 */
+	correctedAwaitingDecisionCount: number
 }
 
 /**
@@ -497,6 +514,8 @@ export interface FinanceSheetQueueItem extends FinanceSheetSummary {
 export interface FinanceSheetReview {
 	sheet: FinanceSheetSummary & { stageApprovedTotals: StageApprovedTotals }
 	progress: FinanceSheetProgress
+	/** Corrected/resubmitted transactions on the active revision currently requiring a Finance decision (B01, FR-012-041/054). */
+	correctedAwaitingDecisionCount: number
 	transactions: TransactionSummary[]
 }
 
@@ -510,6 +529,8 @@ export interface SeniorManagerSheetReview {
 	 */
 	sheet: SeniorSheetSummary & { stageApprovedTotals: StageApprovedTotals }
 	progress: SeniorSheetProgress
+	/** Corrected/resubmitted transactions on the active revision currently requiring this senior's decision (B01, FR-012-041/054). */
+	correctedAwaitingDecisionCount: number
 	transactions: Array<TransactionSummary & {
 		seniorState: SeniorManagerTransactionState
 		/** This manager's current-revision Senior decision; absent while awaiting. */
@@ -585,6 +606,12 @@ export interface SeniorSheetQueueItem {
 	reviewStatus?: 'PENDING_REVIEW' | 'REVIEW_COMPLETED'
 	/** The genuine first-submission instant the list row supplied, or absent. */
 	submittedAt?: string | null
+	/**
+	 * Corrected/resubmitted transactions on the active revision that currently require this
+	 * senior's decision (B01, FR-012-041/054), carried from the server list row. `0` for a legacy
+	 * transaction-derived row that carried no server count.
+	 */
+	correctedAwaitingDecisionCount: number
 }
 
 export interface Revision {

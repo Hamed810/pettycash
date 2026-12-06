@@ -85,6 +85,7 @@ function seniorSheetRow(id: string, overrides: Partial<SeniorSheetListRow> = {})
 		reviewStatus: 'PENDING_REVIEW',
 		latestActivityAt: '2026-09-20T10:00:00Z',
 		progress: { awaitingSenior: 1, decidedBySenior: 0, total: 1 },
+		correctedAwaitingDecisionCount: 0,
 		...overrides,
 	}
 }
@@ -266,6 +267,36 @@ describe('SeniorQueueView (US1)', () => {
 		expect(wrapper.text().toLowerCase()).not.toContain('waiting for cost center review')
 		// The manager's scope is the queue's own data: no transaction row for any other scope appears.
 		expect(wrapper.findAll('[data-testid^="queue-row-"]')).toHaveLength(0)
+	})
+
+	it('shows the returned-transaction indicator from the server correctedAwaitingDecisionCount with no historical RETURN (B01, FR-012-041/054)', async () => {
+		seedSeniorQueue([
+			seniorSheetRow('sheet-1', { correctedAwaitingDecisionCount: 1 }),
+		])
+		const wrapper = await mountLocalQueue()
+
+		const indicator = wrapper.find('[data-testid="sheet-row-sheet-1"] .sheet-row__returned')
+		expect(indicator.exists()).toBe(true)
+		expect(indicator.text()).toContain('reviews.sheetQueue.returnedTransactionOne')
+	})
+
+	it('does not show the returned-transaction indicator from a historical RETURN when the server count is zero (B01, FR-012-041/054)', async () => {
+		const seniorReturn: Decision = {
+			id: 'd-senior-return', stage: 'SENIOR', decision: 'RETURN',
+			actor: { userId: 'mgr1', displayName: 'Manager 1', role: 'SENIOR_MANAGER' },
+			decidedAt: '2026-09-22T10:00:00Z',
+		}
+		seedSeniorQueue([
+			seniorSheetRow('sheet-1', { correctedAwaitingDecisionCount: 0 }),
+		])
+		// A historical SENIOR RETURN is present in the per-transaction detail the view reads, but the
+		// server's authoritative current-revision count is 0, so the indicator must not appear.
+		useReviewsStore().managerTransactionDetails = {
+			'tx-1': { ...seniorTransaction('tx-1'), decisions: [seniorReturn], effectiveDecisions: [] },
+		} as never
+		const wrapper = await mountLocalQueue()
+
+		expect(wrapper.find('[data-testid="sheet-row-sheet-1"] .sheet-row__returned').exists()).toBe(false)
 	})
 
 	it('renders an honest unavailable state with a retry when the set cannot be proven complete (owner D8)', async () => {

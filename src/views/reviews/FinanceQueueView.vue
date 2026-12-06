@@ -606,7 +606,10 @@ function sheetCell(sheet: FinanceSheetQueueItem, column: SheetColumn): VNode | s
 }
 
 function spanReturnedIndicator(sheet: FinanceSheetQueueItem): VNode | null {
-	const count = sheet.financeReturnedCount ?? 0
+	// B01: the authoritative, current-revision, returner-independent count from the server's
+	// sheet list row (FR-012-041/054). Independent of `financeReturnedCount`, which counts
+	// transactions returned from Finance and awaiting the purchaser.
+	const count = sheet.correctedAwaitingDecisionCount
 	if (count === 0) return null
 	return h('span', { class: 'sheet-row__returned' }, count === 1
 		? t('pettycash', 'reviews.sheetQueue.returnedTransactionOne')
@@ -716,41 +719,47 @@ function allowedActionsFor(transactionId: string) {
 }
 
 /**
- * Per-stage previous decisions for the card's indicators, derived only from authoritative data:
- * the transaction's decisions (detail read or the patched post-decision result), falling back to
- * the summary's single `latestDecision` for its own stage. A stage with no known decision stays
- * `null` — the indicator then reads "No decision yet" once the read lands.
+ * Per-stage previous decisions for the card's indicator row.
+ *
+ * FR-012-046 / FR-094: the indicator is the **effective** current-revision decision, sourced
+ * exclusively from the server-computed `effectiveDecisions` projection (active revision only;
+ * RETURN excluded). The full `decisions[]` history and `latestDecision` are never used to infer
+ * effectiveness — a superseded-revision decision must not present as current. An absent projection
+ * (`undefined`) is "not yet delivered": every stage renders the distinct "Decision status
+ * unavailable" marker, never a synthesized decision; an empty array is a real "No decision yet"
+ * answer. The post-decision `result.transaction` (patched entry) carries its own
+ * `effectiveDecisions`, so a freshly recorded decision still renders.
  */
 function stageDecisionsFor(entry: TransactionSummary): TransactionReviewCardStageDecisions {
-	const decisions = transactionDetail(entry.id)?.decisions
-		?? (entry as TransactionDetail).decisions
-		?? []
-	const latest = entry.latestDecision ?? null
-	const fallbackForStage = (stage: Decision['stage']): Decision | null =>
-		latest?.stage === stage ? latest : null
-	const latestForStage = (stage: Decision['stage']): Decision | null => {
-		const matches = decisions.filter((decision) => decision.stage === stage)
-		return matches.length > 0 ? matches[matches.length - 1]! : null
+	const effective = transactionDetail(entry.id)?.effectiveDecisions
+		?? (entry as TransactionDetail).effectiveDecisions
+	if (effective === undefined) {
+		return { costCenter: 'unavailable', senior: 'unavailable', finance: 'unavailable' }
 	}
-	if (decisions.length > 0) {
-		return {
-			costCenter: latestForStage('COST_CENTER') ?? fallbackForStage('COST_CENTER'),
-			senior: latestForStage('SENIOR') ?? fallbackForStage('SENIOR'),
-			finance: latestForStage('FINANCE') ?? fallbackForStage('FINANCE'),
-		}
-	}
+	const effectiveForStage = (stage: Decision['stage']): Decision | null =>
+		effective.find((decision) => decision.stage === stage) ?? null
 	return {
-		costCenter: fallbackForStage('COST_CENTER'),
-		senior: fallbackForStage('SENIOR'),
-		finance: fallbackForStage('FINANCE'),
+		costCenter: effectiveForStage('COST_CENTER'),
+		senior: effectiveForStage('SENIOR'),
+		finance: effectiveForStage('FINANCE'),
 	}
 }
 
-/** Whether Finance has already decided this transaction (read-only thereafter). */
+/**
+ * FR-009-043 / FR-012-047: a Finance decision belonging to a **superseded** revision MUST NOT
+ * suppress review of the active revision. The card counts as decided only when the current session
+ * recorded a Finance decision (`decidedTransactionIds`, the optimistic patch) or the server's
+ * active-revision `effectiveDecisions` projection contains a Finance entry. `latestDecision` and the
+ * full `decisions[]` history are never used — a historical Finance decision must not mark the active
+ * revision decided. An absent projection (`undefined`) is "not yet delivered" and is not a Finance
+ * decision. The server's `allowedActions` remains the authority for which actions may actually be
+ * performed; sheet-level `financeStatus`, awaiting-correction visibility, and retention are untouched.
+ */
 function financeCardDecided(entry: TransactionSummary): boolean {
 	if (decidedTransactionIds.value.has(entry.id)) return true
-	if (entry.latestDecision?.stage === 'FINANCE') return true
-	return transactionDetail(entry.id)?.decisions?.some((decision) => decision.stage === 'FINANCE') ?? false
+	const effective = transactionDetail(entry.id)?.effectiveDecisions
+		?? (entry as TransactionDetail).effectiveDecisions
+	return effective?.some((decision) => decision.stage === 'FINANCE') ?? false
 }
 
 /**

@@ -431,7 +431,8 @@ final readonly class ManagementReviewService
      *     returnedForCorrection: int,
      *     total: int,
      *     managerComplete: bool
-     *   }
+     *   },
+     *   correctedAwaitingDecisionCount: int
      * }|null
      */
     public function getCostCenterSheetForManager(string $sheetPublicId): ?array
@@ -517,6 +518,10 @@ final readonly class ManagementReviewService
             'sheet' => $sheet,
             'transactions' => $transactions,
             'progress' => $progress,
+            'correctedAwaitingDecisionCount' => $this->correctedAwaitingDecisionCount(
+                array_map(static fn (array $item): ExpenseTransaction => $item['transaction'], $transactions),
+                WorkflowStage::CostCenter
+            ),
         ];
     }
 
@@ -566,7 +571,8 @@ final readonly class ManagementReviewService
      *     total: int
      *   },
      *   allTransactionsCostCenterDecided: bool,
-     *   reviewStatus: 'PENDING_REVIEW'|'REVIEW_COMPLETED'
+     *   reviewStatus: 'PENDING_REVIEW'|'REVIEW_COMPLETED',
+     *   correctedAwaitingDecisionCount: int
      * }|null
      */
     public function getSeniorSheetForManager(string $sheetPublicId): ?array
@@ -604,17 +610,8 @@ final readonly class ManagementReviewService
         ];
 
         foreach ($sheetTransactions as $transaction) {
-            $revision = $transaction->revision();
-            $costCenterDbId = $revision->costCenterDbId;
-
-            if ($costCenterDbId === null || !isset($managedCostCenterIds[$costCenterDbId])) {
-                $code = $revision->costCenterCode;
-                if (($code === null || $code === '') && $costCenterDbId !== null) {
-                    $code = $this->costCenterRepository->findById($costCenterDbId)?->code();
-                }
-                if ($code === null || $code === '' || !isset($managedCostCenterCodes[$code])) {
-                    continue;
-                }
+            if (!$this->inManagedCostCenterScope($transaction, $managedCostCenterIds, $managedCostCenterCodes)) {
+                continue;
             }
 
             $decision = $this->currentSeniorDecision($transaction);
@@ -667,6 +664,10 @@ final readonly class ManagementReviewService
             'progress' => $progress,
             'allTransactionsCostCenterDecided' => $allTransactionsCostCenterDecided,
             'reviewStatus' => $reviewStatus,
+            'correctedAwaitingDecisionCount' => $this->correctedAwaitingDecisionCount(
+                array_map(static fn (array $item): ExpenseTransaction => $item['transaction'], $transactions),
+                WorkflowStage::Senior
+            ),
         ];
     }
 
@@ -705,7 +706,8 @@ final readonly class ManagementReviewService
      *     progress: array{awaitingSenior: int, decidedBySenior: int, total: int},
      *     allTransactionsCostCenterDecided: bool,
      *     reviewStatus: 'PENDING_REVIEW'|'REVIEW_COMPLETED',
-     *     latestActivityAt: ?string
+     *     latestActivityAt: ?string,
+     *     correctedAwaitingDecisionCount: int
      *   }>,
      *   total: int
      * }
@@ -758,6 +760,7 @@ final readonly class ManagementReviewService
                 'sheetDbId' => $sheetDbId,
                 'awaitingSenior' => $awaitingSenior,
                 'decidedBySenior' => $decidedBySenior,
+                'correctedAwaitingSenior' => (int) ($row['correctedAwaitingSenior'] ?? 0),
                 'allTransactionsCostCenterDecided' => $row['ccGateUnresolved'] === 0,
                 'reviewStatus' => $reviewStatus,
                 'latestActivityAt' => $this->foldLatestActivity($row),
@@ -797,6 +800,7 @@ final readonly class ManagementReviewService
                 'allTransactionsCostCenterDecided' => $aggregate['allTransactionsCostCenterDecided'],
                 'reviewStatus' => $aggregate['reviewStatus'],
                 'latestActivityAt' => $aggregate['latestActivityAt'],
+                'correctedAwaitingDecisionCount' => $aggregate['correctedAwaitingSenior'],
             ];
         }
 
@@ -975,6 +979,34 @@ final readonly class ManagementReviewService
     }
 
     /**
+     * Whether the transaction's active revision is in the manager's cost-centre scope.
+     *
+     * The single scope predicate used by {@see getSeniorSheetForManager()} to project the acting
+     * senior's own transaction set. The revision's submission-time cost-centre snapshot is
+     * authoritative; the numeric join key is the fallback when the snapshot code is missing.
+     *
+     * @param array<int, true> $managedIds
+     * @param array<string, true> $managedCodes
+     */
+    private function inManagedCostCenterScope(ExpenseTransaction $transaction, array $managedIds, array $managedCodes): bool
+    {
+        $revision = $transaction->revision();
+        $costCenterDbId = $revision->costCenterDbId;
+
+        if ($costCenterDbId === null || !isset($managedIds[$costCenterDbId])) {
+            $code = $revision->costCenterCode;
+            if (($code === null || $code === '') && $costCenterDbId !== null) {
+                $code = $this->costCenterRepository->findById($costCenterDbId)?->code();
+            }
+            if ($code === null || $code === '' || !isset($managedCodes[$code])) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * The cost-centre decision recorded against this transaction's **current** revision.
      *
      * The repository answers every revision of the transaction, so the decision has to be narrowed
@@ -1004,6 +1036,72 @@ final readonly class ManagementReviewService
         }
 
         return $current;
+    }
+
+    /**
+     * The number of corrected/resubmitted transactions on the active revision that currently
+     * require a decision from the reviewer represented by `$stage` (FR-012-041, FR-012-054,
+     * FR-006-057, FR-007-064, FR-009-034).
+     *
+     * This is the single canonical calculation shared by all three reviewer queues. A transaction
+     * is counted only when **both** hold on its **active** revision:
+     *
+     * 1. it is corrected/resubmitted — the active revision's number is greater than one (a
+     *    correction creates a new revision; superseded revisions are never the active one, so no
+     *    revision is double-counted across correction cycles);
+     * 2. it currently requires a decision at `$stage` — the stage-specific, current-revision
+     *    eligibility rule in {@see requiresDecisionAt()} is satisfied and no decision for that
+     *    stage exists on the active revision yet.
+     *
+     * The returning reviewer's role is never consulted: a transaction returned by any stage is
+     * counted here only when it is the active revision currently awaiting *this* stage's decision.
+     * A transaction awaiting purchaser correction, or not yet eligible for this stage, is excluded
+     * (FR-012-050). The numeric value is queue-context-specific; only the rule is shared.
+     *
+     * @param iterable<ExpenseTransaction> $transactions the caller's authorized, already-scoped set
+     */
+    private function correctedAwaitingDecisionCount(iterable $transactions, WorkflowStage $stage): int
+    {
+        $count = 0;
+
+        foreach ($transactions as $transaction) {
+            if ($transaction->revision()->number() <= 1) {
+                continue;
+            }
+
+            if (!$this->requiresDecisionAt($transaction, $stage)) {
+                continue;
+            }
+
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Whether `$transaction` currently requires a decision from the reviewer at `$stage` on its
+     * **active** revision.
+     *
+     * Each branch is the same current-revision eligibility rule the corresponding queue read
+     * already applies (see {@see getCostCenterSheetForManager()}, {@see getSeniorSheetForManager()},
+     * {@see getFinanceSheet()}); it is extracted here so the returned-count projection and the
+     * queue state can never disagree. A decision on a superseded revision never satisfies the
+     * current revision's requirement (FR-009-043, FR-012-047).
+     */
+    private function requiresDecisionAt(ExpenseTransaction $transaction, WorkflowStage $stage): bool
+    {
+        return match ($stage) {
+            WorkflowStage::CostCenter => $transaction->stage === WorkflowStage::CostCenter
+                && $transaction->status === TransactionStatus::AwaitingCostCenterReview
+                && $this->currentCostCenterDecision($transaction) === null,
+            WorkflowStage::Senior => $transaction->stage === WorkflowStage::Senior
+                && $this->currentSeniorDecision($transaction) === null,
+            WorkflowStage::Finance => $transaction->stage === WorkflowStage::Finance
+                && in_array($transaction->status, [TransactionStatus::SeniorApproved, TransactionStatus::SeniorRejected], true)
+                && $this->currentFinanceDecision($transaction) === null,
+            default => false,
+        };
     }
 
     /**
@@ -1186,7 +1284,8 @@ final readonly class ManagementReviewService
      *     sheet: \OCA\PettyCash\Domain\Expense\ExpenseSheet,
      *     progress: array{awaitingFinance: int, decidedByFinance: int, returnedForCorrection: int, total: int},
      *     financeStatus: 'AWAITING_DECISION'|'AWAITING_CORRECTION'|'REVIEW_COMPLETED',
-     *     latestActivityAt: ?string
+     *     latestActivityAt: ?string,
+     *     correctedAwaitingDecisionCount: int
      *   }>,
      *   total: int
      * }
@@ -1242,6 +1341,7 @@ final readonly class ManagementReviewService
                 'awaitingFinance' => $awaitingFinance,
                 'decidedByFinance' => $decidedByFinance,
                 'returnedForCorrection' => $returnedForCorrection,
+                'correctedAwaitingFinance' => (int) ($row['correctedAwaitingFinance'] ?? 0),
                 'financeStatus' => $financeStatus,
                 'latestActivityAt' => $this->foldLatestActivity($row),
             ];
@@ -1279,6 +1379,7 @@ final readonly class ManagementReviewService
                 ],
                 'financeStatus' => $aggregate['financeStatus'],
                 'latestActivityAt' => $aggregate['latestActivityAt'],
+                'correctedAwaitingDecisionCount' => $aggregate['correctedAwaitingFinance'],
             ];
         }
 
@@ -1393,6 +1494,7 @@ final readonly class ManagementReviewService
             'financeStatus' => $financeStatus,
             'latestActivityAt' => $latestActivityAt?->format(\DateTimeInterface::ATOM),
             'transactions' => $sheetTransactions,
+            'correctedAwaitingDecisionCount' => $this->correctedAwaitingDecisionCount($sheetTransactions, WorkflowStage::Finance),
         ];
     }
 

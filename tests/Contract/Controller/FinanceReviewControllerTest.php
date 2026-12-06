@@ -333,6 +333,11 @@ final class FinanceReviewControllerTest extends TestCase
                 "sheet $sheet reports one current finance-pending transaction"
             );
             $this->assertSame(0, $bySheet[$sheet]['financeReturnedCount'] ?? null);
+            // B01: `financeReturnedCount` above is unchanged (AWAITING_CORRECTION meaning); the
+            // additive canonical corrected-awaiting count is present and non-negative (fixtures are
+            // on their first revision, so zero).
+            $this->assertArrayHasKey('correctedAwaitingDecisionCount', $bySheet[$sheet]);
+            $this->assertSame(0, $bySheet[$sheet]['correctedAwaitingDecisionCount']);
             $this->assertSame(1, $bySheet[$sheet]['progress']['awaitingFinance'] ?? null);
             $this->assertSame(0, $bySheet[$sheet]['progress']['decidedByFinance'] ?? null);
         }

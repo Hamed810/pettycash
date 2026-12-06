@@ -308,6 +308,76 @@ describe('Previous Decisions section (UXC-V2-08)', () => {
 	})
 })
 
+describe('Effective vs historical decisions (FR-012-046 / FR-094)', () => {
+	it('shows an honest unknown when the effective projection is absent, and never synthesizes it', () => {
+		const wrapper = mountDetail({ transaction: detail({
+			decisions: [decision('COST_CENTER', 'APPROVE')],
+			// effectiveDecisions intentionally omitted (pre-delivery server).
+		}) })
+		expect(wrapper.find('[data-testid="inline-effective-unknown"]').exists()).toBe(true)
+		// No per-stage effective line is fabricated from decisions[].
+		expect(wrapper.find('[data-testid="inline-effective-cost-center"]').exists()).toBe(false)
+		// The full history is still available.
+		expect(wrapper.find('[data-testid="inline-decisions-cost-center"] [data-testid="decision-item-decision-cost_center"]').exists()).toBe(true)
+		wrapper.unmount()
+	})
+
+	it('distinguishes an empty projection (no effective decision) from an absent one', () => {
+		const wrapper = mountDetail({ transaction: detail({
+			decisions: [decision('COST_CENTER', 'APPROVE')],
+			effectiveDecisions: [],
+		}) })
+		// Delivered empty projection: no unknown note, no effective line — but history stays.
+		expect(wrapper.find('[data-testid="inline-effective-unknown"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="inline-effective-cost-center"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="inline-decisions-cost-center"] [data-testid="decision-item-decision-cost_center"]').exists()).toBe(true)
+		wrapper.unmount()
+	})
+
+	it('states the effective current-revision decision per stage and keeps history visible', () => {
+		const cc = decision('COST_CENTER', 'APPROVE')
+		const senior = decision('SENIOR', 'APPROVE', { id: 'decision-senior' })
+		const wrapper = mountDetail({ transaction: detail({
+			decisions: [cc, senior],
+			effectiveDecisions: [cc, senior],
+		}) })
+		expect(wrapper.find('[data-testid="inline-effective-cost-center"]').text()).toContain('reviews.outcome.approved')
+		expect(wrapper.find('[data-testid="inline-effective-senior"]').text()).toContain('reviews.outcome.approved')
+		expect(wrapper.find('[data-testid="inline-effective-finance"]').exists()).toBe(false)
+		// History is not removed.
+		expect(wrapper.find('[data-testid="inline-decisions-cost-center"] [data-testid="decision-item-decision-cost_center"]').exists()).toBe(true)
+		expect(wrapper.find('[data-testid="inline-decisions-senior"] [data-testid="decision-item-decision-senior"]').exists()).toBe(true)
+		wrapper.unmount()
+	})
+
+	it('does not present a superseded-revision approval as the effective current decision', () => {
+		const superseded = decision('COST_CENTER', 'APPROVE')
+		const wrapper = mountDetail({ transaction: detail({
+			decisions: [superseded],
+			effectiveDecisions: [],
+		}) })
+		expect(wrapper.find('[data-testid="inline-effective-cost-center"]').exists()).toBe(false)
+		// The superseded approval remains visible as history.
+		expect(wrapper.find('[data-testid="inline-decisions-cost-center"] [data-testid="decision-item-decision-cost_center"]').exists()).toBe(true)
+		wrapper.unmount()
+	})
+
+	it('does not resurrect a returned revision\'s earlier approvals as effective', () => {
+		const earlierApproval = decision('COST_CENTER', 'APPROVE')
+		const returnDecision = decision('SENIOR', 'RETURN', { id: 'decision-senior' })
+		const wrapper = mountDetail({ transaction: detail({
+			decisions: [earlierApproval, returnDecision],
+			effectiveDecisions: [],
+		}) })
+		expect(wrapper.find('[data-testid="inline-effective-cost-center"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="inline-effective-senior"]').exists()).toBe(false)
+		// Both the earlier approval and the return stay in history.
+		expect(wrapper.find('[data-testid="inline-decisions-cost-center"] [data-testid="decision-item-decision-cost_center"]').exists()).toBe(true)
+		expect(wrapper.find('[data-testid="inline-decisions-senior"] [data-testid="decision-item-decision-senior"]').exists()).toBe(true)
+		wrapper.unmount()
+	})
+})
+
 describe('Current Stage Actions (UXC-V2-05/07)', () => {
 	it('renders the stage adapter\'s offered actions as the decide surface', () => {
 		const wrapper = mountDetail({ stage: STAGE_ACTIONS })

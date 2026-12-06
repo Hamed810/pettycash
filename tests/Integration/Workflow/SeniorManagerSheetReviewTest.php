@@ -689,6 +689,93 @@ final class SeniorManagerSheetReviewTest extends TestCase
         );
     }
 
+    // ===== B01: corrected-awaiting-decision count (FR-012-041/054) =====
+
+    /**
+     * B01: a transaction returned by Senior, once corrected and re-approved at Cost Center, is
+     * counted for the senior on its active revision. The per-sheet read and the list row carry the
+     * same canonical count.
+     */
+    public function testB01SeniorCorrectedAwaitingDecisionCountCountsCorrectedTransactionAwaitingSenior(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('senior-1', 101);
+        $this->assignSeniorManager('senior-1', 101);
+
+        $sheet = $this->openSheet('sheet-b01-senior', 'purchaser-1', 'B01 Senior');
+        $transaction = $this->addTransaction($sheet, 'tx-b01-senior', 101, 'CC-100', 50000);
+        $this->submit($sheet);
+
+        $this->actAs('senior-1');
+        $this->decide('senior-1', $transaction->id, WorkflowStage::CostCenter, Decision::Approve, 'Approved at CC');
+        $this->decide('senior-1', $transaction->id, WorkflowStage::Senior, Decision::Return, 'Missing receipt');
+
+        // The purchaser corrects and resubmits; Cost Center re-approves the new revision.
+        $correctionRevision = $transaction->revision()->correction('tx-b01-senior-rev-2');
+        $correctionRevision->complete('Corrected', 'CC-100', 'CC-100', 'CC-100', 101, 'Office Supplies', 1, true);
+        $correctionRevision->activate();
+        $transaction->activate($correctionRevision);
+        $this->container->query(ExpenseTransactionRepository::class)->save($transaction);
+        $this->decide('senior-1', $transaction->id, WorkflowStage::CostCenter, Decision::Approve, 'Re-approved after correction');
+
+        $review = $this->review()->getSeniorSheetForManager($sheet->publicId);
+        self::assertNotNull($review);
+        self::assertSame('AWAITING_SENIOR_DECISION', $review['transactions'][0]['state']);
+        self::assertSame(1, $review['correctedAwaitingDecisionCount']);
+
+        // The list row carries the same canonical count (set-based aggregate, no per-sheet read).
+        $list = $this->review()->getSeniorSheetsForManager(1, 25);
+        $item = $this->findListItem($list['items'], $sheet->publicId);
+        self::assertNotNull($item);
+        self::assertSame(1, $item['correctedAwaitingDecisionCount']);
+    }
+
+    /**
+     * B01 (FR-012-050): a corrected transaction that is not yet eligible for the senior (still
+     * awaiting Cost Center) is excluded; only the corrected transaction currently awaiting the
+     * senior is counted.
+     */
+    public function testB01SeniorCorrectedAwaitingDecisionCountExcludesTransactionNotYetEligibleForSenior(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('senior-1', 101);
+        $this->assignSeniorManager('senior-1', 101);
+
+        $sheet = $this->openSheet('sheet-b01-senior-mixed', 'purchaser-1', 'B01 Senior Mixed');
+        $awaitingSenior = $this->addTransaction($sheet, 'tx-b01-senior-a', 101, 'CC-100', 50000);
+        $awaitingCostCenter = $this->addTransaction($sheet, 'tx-b01-senior-b', 101, 'CC-100', 60000);
+        $this->submit($sheet);
+
+        $this->actAs('senior-1');
+
+        // tx-a reaches the senior, is returned, corrected, and re-approved at Cost Center.
+        $this->decide('senior-1', $awaitingSenior->id, WorkflowStage::CostCenter, Decision::Approve, 'Approved at CC');
+        $this->decide('senior-1', $awaitingSenior->id, WorkflowStage::Senior, Decision::Return, 'Missing receipt');
+        $revisionA = $awaitingSenior->revision()->correction('tx-b01-senior-a-rev-2');
+        $revisionA->complete('Corrected', 'CC-100', 'CC-100', 'CC-100', 101, 'Office Supplies', 1, true);
+        $revisionA->activate();
+        $awaitingSenior->activate($revisionA);
+        $this->container->query(ExpenseTransactionRepository::class)->save($awaitingSenior);
+        $this->decide('senior-1', $awaitingSenior->id, WorkflowStage::CostCenter, Decision::Approve, 'Re-approved after correction');
+
+        // tx-b is returned at Cost Center and corrected, but not yet re-approved — it still awaits
+        // Cost Center and is not eligible for the senior.
+        $this->decide('senior-1', $awaitingCostCenter->id, WorkflowStage::CostCenter, Decision::Return, 'Needs fixing');
+        $revisionB = $awaitingCostCenter->revision()->correction('tx-b01-senior-b-rev-2');
+        $revisionB->complete('Corrected', 'CC-100', 'CC-100', 'CC-100', 101, 'Office Supplies', 1, true);
+        $revisionB->activate();
+        $awaitingCostCenter->activate($revisionB);
+        $this->container->query(ExpenseTransactionRepository::class)->save($awaitingCostCenter);
+
+        $review = $this->review()->getSeniorSheetForManager($sheet->publicId);
+        self::assertNotNull($review);
+        self::assertSame(
+            1,
+            $review['correctedAwaitingDecisionCount'],
+            'Only the corrected transaction currently awaiting the senior is counted'
+        );
+    }
+
     // ===== helpers =====
 
     private function openSheet(string $publicId, string $ownerUid, string $title): ExpenseSheet

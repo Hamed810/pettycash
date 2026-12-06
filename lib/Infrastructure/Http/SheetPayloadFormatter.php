@@ -264,6 +264,9 @@ final readonly class SheetPayloadFormatter
      *   sheet — its created/first-submitted/completed instants and the transaction or decision
      *   instants of this manager's scoped projection. `null` only when the backend holds none of
      *   those.
+     * - `correctedAwaitingDecisionCount`: the backend's canonical count of corrected/resubmitted
+     *   transactions on the active revision that currently require this senior's decision
+     *   (FR-012-041/054); computed by the service, never derived client-side.
      *
      * @param array{awaitingSenior: int, decidedBySenior: int, total: int} $progress
      * @return array<string, mixed>
@@ -273,11 +276,13 @@ final readonly class SheetPayloadFormatter
         bool $allTransactionsCostCenterDecided,
         string $reviewStatus,
         array $progress,
-        ?string $latestActivityAt
+        ?string $latestActivityAt,
+        int $correctedAwaitingDecisionCount
     ): array {
         $row = $this->seniorSummary($sheet, $allTransactionsCostCenterDecided, $reviewStatus);
         $row['progress'] = $progress;
         $row['latestActivityAt'] = $latestActivityAt;
+        $row['correctedAwaitingDecisionCount'] = $correctedAwaitingDecisionCount;
 
         return $row;
     }

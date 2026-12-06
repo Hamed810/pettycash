@@ -171,6 +171,16 @@ function financeDecision(kind: DecisionValue): Decision {
 	}
 }
 
+/**
+ * FR-094 test helper: derive the effective (active-revision) projection from a fixture's full
+ * decision history — the last decision per stage, keeping only APPROVE/REJECT.
+ */
+function deriveEffective(decisions: readonly Decision[]): Decision[] {
+	const lastByStage = new Map<string, Decision>()
+	for (const decision of decisions) lastByStage.set(decision.stage, decision)
+	return [...lastByStage.values()].filter((d) => d.decision === 'APPROVE' || d.decision === 'REJECT')
+}
+
 function summary(id: string, overrides: {
 	sheetId?: string
 	amountMinor?: number
@@ -203,16 +213,19 @@ function summary(id: string, overrides: {
 }
 
 function detail(id: string, overrides: Record<string, unknown> = {}): TransactionDetail {
+	const decisions = (overrides.decisions as Decision[] | undefined) ?? [COST_CENTER_APPROVAL, SENIOR_APPROVAL]
 	return {
 		...summary(id),
 		allowedActions: { canApprove: true, canReject: true, canReturn: true },
-		decisions: [COST_CENTER_APPROVAL, SENIOR_APPROVAL],
+		decisions,
+		// FR-094: the effective projection is authoritative and separate from the full history.
+		effectiveDecisions: (overrides.effectiveDecisions as Decision[] | undefined) ?? deriveEffective(decisions),
 		evidence: [{
 			id: `ev-${id}`, transactionId: id, revisionId: `rev-${id}`, name: `receipt-${id}.png`,
 			mediaType: 'image/png', sizeBytes: 100, active: true, uploadedBy: 'user1',
 			uploadedAt: '2026-09-20T10:00:00Z',
 		}],
-		...overrides,
+		...overrides
 	} as TransactionDetail
 }
 
@@ -253,6 +266,7 @@ function sheetItem(sheetId: string, transactions: TransactionDetail[], withMetad
 			returnedForCorrection: 0,
 			total: transactions.length,
 		},
+		correctedAwaitingDecisionCount: 0,
 		stageApprovedTotals: null,
 		transactions,
 		transactionCount: transactions.length,
@@ -395,12 +409,79 @@ describe('Finance shared Sheet review — content (Phase D retargeted)', () => {
 		seedDetails(['a'])
 		const store = useReviewsStore()
 		store.managerTransactionDetails['a']!.latestDecision = financeDecision('APPROVE')
+		store.managerTransactionDetails['a']!.decisions = [COST_CENTER_APPROVAL, SENIOR_APPROVAL, financeDecision('APPROVE')]
+		store.managerTransactionDetails['a']!.effectiveDecisions = [COST_CENTER_APPROVAL, SENIOR_APPROVAL, financeDecision('APPROVE')]
 		await mountModal(sheetItem('sheet-1', [summary('a', { latestDecisionStage: 'FINANCE' })]))
 		await flushPromises()
 
 		const financeIndicator = document.body.querySelector('[data-testid="transaction-card-decision-finance"]')
 		expect(financeIndicator?.textContent).toContain('Approved')
 		expect(document.body.querySelector('[data-testid="transaction-card-decide-approve"]')).toBeNull()
+	})
+
+	it('does not present a superseded or latestDecision Finance approval as the effective indicator (FR-012-046 / FR-094)', async () => {
+		seedDetails(['a'])
+		const store = useReviewsStore()
+		// A Finance approval exists only in history / latestDecision; the effective projection has none.
+		store.managerTransactionDetails['a']!.decisions = [COST_CENTER_APPROVAL, SENIOR_APPROVAL, financeDecision('APPROVE')]
+		store.managerTransactionDetails['a']!.latestDecision = financeDecision('APPROVE')
+		store.managerTransactionDetails['a']!.effectiveDecisions = [COST_CENTER_APPROVAL, SENIOR_APPROVAL]
+		await mountModal(sheetItem('sheet-1', [summary('a', { latestDecisionStage: 'FINANCE' })]))
+		await flushPromises()
+
+		const financeIndicator = document.body.querySelector('[data-testid="transaction-card-decision-finance"]')
+		expect(financeIndicator?.textContent).toContain('No decision yet')
+	})
+
+	it('renders the unavailable compact indicator when the effective projection is missing (FR-094 follow-up)', async () => {
+		seedDetails(['a'])
+		// The server did not deliver the projection (undefined) — status unknown, never a decision.
+		useReviewsStore().managerTransactionDetails['a']!.effectiveDecisions = undefined
+		await mountModal(sheetItem('sheet-1', [summary('a')]))
+		await flushPromises()
+
+		const financeIndicator = document.body.querySelector('[data-testid="transaction-card-decision-finance"]')
+		expect(financeIndicator?.textContent).toContain('reviews.decisionStage.unavailable')
+		expect(financeIndicator?.textContent ?? '').not.toContain('reviews.decisionStage.noDecision')
+		expect(financeIndicator?.textContent ?? '').not.toContain('reviews.outcome.approved')
+	})
+
+	describe('Finance decision gating (FR-009-043 / FR-012-047)', () => {
+		it('does not let a superseded Finance approval suppress active-revision review', async () => {
+			seedDetails(['a'])
+			const store = useReviewsStore()
+			// A Finance approval exists only in history / latestDecision; the active revision has none.
+			store.managerTransactionDetails['a']!.decisions = [COST_CENTER_APPROVAL, SENIOR_APPROVAL, financeDecision('APPROVE')]
+			store.managerTransactionDetails['a']!.latestDecision = financeDecision('APPROVE')
+			store.managerTransactionDetails['a']!.effectiveDecisions = [COST_CENTER_APPROVAL, SENIOR_APPROVAL]
+			await mountModal(sheetItem('sheet-1', [summary('a', { latestDecisionStage: 'FINANCE' })]))
+			await flushPromises()
+
+			expect(document.body.querySelector('[data-testid="sheet-transaction-a"] [data-testid="transaction-card-decide-approve"]')).not.toBeNull()
+			expect(document.body.querySelector('[data-testid="sheet-transaction-a"] [data-testid="transaction-card-decide-reject"]')).not.toBeNull()
+		})
+
+		it('suppresses repeated Finance decision actions once the active revision has an effective Finance decision', async () => {
+			seedDetails(['a'])
+			const store = useReviewsStore()
+			store.managerTransactionDetails['a']!.effectiveDecisions = [COST_CENTER_APPROVAL, SENIOR_APPROVAL, financeDecision('APPROVE')]
+			await mountModal(sheetItem('sheet-1', [summary('a', { latestDecisionStage: 'FINANCE' })]))
+			await flushPromises()
+
+			expect(document.body.querySelector('[data-testid="sheet-transaction-a"] [data-testid^="transaction-card-decide-"]')).toBeNull()
+		})
+
+		it('does not treat a missing effective projection as an existing Finance decision', async () => {
+			seedDetails(['a'])
+			const store = useReviewsStore()
+			// The server omitted the projection (undefined) — never read as "Finance decided".
+			store.managerTransactionDetails['a']!.effectiveDecisions = undefined
+			store.managerTransactionDetails['a']!.decisions = [COST_CENTER_APPROVAL, SENIOR_APPROVAL, financeDecision('APPROVE')]
+			await mountModal(sheetItem('sheet-1', [summary('a')]))
+			await flushPromises()
+
+			expect(document.body.querySelector('[data-testid="sheet-transaction-a"] [data-testid="transaction-card-decide-approve"]')).not.toBeNull()
+		})
 	})
 
 	it('keeps evidence associated with the correct transaction', async () => {
