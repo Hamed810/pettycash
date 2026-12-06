@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UX-012-03 — Reviewer Re-review — Minimal Additive Revision (012 US3)</title>
+<!--
+  UX-012-03 Round 3 (minimal-additive).
+  DESIGN DELIVERABLE ONLY — not application implementation, not planning.
+  The existing manager interfaces (queue page shell, sheet table, Sheet Details Modal geometry,
+  four modal tabs, transaction card architecture, decision bar, evidence preview, role layouts)
+  are APPROVED AND UNCHANGED. This prototype isolates the existing transaction card + inline
+  expansion and shows ONLY the two additive elements the owner authorized:
+    A. a compact corrected/resubmitted badge + active revision number on the existing card;
+    B. a compact return-information section inside the existing inline expansion.
+  The sheet-level returned count (B01) and effective-vs-historical decisions (B02/B03) are shown
+  as already-shipped context, not re-designed. All fixtures are fictional and local.
+-->
+<style>
+:root{
+  --blue:#00679b;--blue-dark:#00557f;--blue-soft:#eaf4f9;
+  --bg:#f8fafb;--surface:#fff;--border:#e1e6ea;--border-strong:#d3dbe0;
+  --text:#222a30;--muted:#66717c;--faint:#8a949c;
+  --green:#24734b;--green-bg:#edf5ee;
+  --red:#a23e3e;--red-bg:#fbefef;
+  --amber:#8a5a10;--amber-bg:#fff6e5;
+  --review:#6b4a8a;--review-bg:#f3eef8;
+  --add:#0b6b3a;--add-bg:#e7f6ec;--add-line:#9ed4ae;
+  --shadow:0 18px 60px rgba(20,39,52,.22);--radius:10px;--focus:#0082c9;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;line-height:1.5}
+button,input,select{font:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
+bdi,.num{font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+
+.topbar{height:52px;background:var(--blue);color:#fff;display:flex;align-items:center;gap:18px;padding:0 20px}
+.brandmark{font-weight:800;font-size:22px;letter-spacing:-2px}
+.top-actions{margin-inline-start:auto;display:flex;align-items:center;gap:10px}
+.lang-btn{border:1px solid #ffffff70;background:#ffffff15;color:#fff;border-radius:6px;padding:6px 12px;font-weight:600}
+.lang-btn:hover{background:#ffffff2a}
+
+main{min-width:0;width:100%;max-width:1040px;margin:0 auto;padding:22px 22px 48px}
+.breadcrumb{font-size:12px;color:var(--muted);margin-bottom:12px}
+h1{font-size:22px;line-height:1.35;margin:0 0 4px;font-weight:750}
+.subtitle{color:var(--muted);font-size:13px;margin:0 0 14px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:16px}
+.legend .k{display:inline-flex;align-items:center;gap:6px}
+.legend .sw{width:14px;height:14px;border-radius:4px;border:1px solid var(--border-strong)}
+.legend .sw.add{background:var(--add-bg);border-color:var(--add-line)}
+.legend .sw.keep{background:#fff}
+
+.demo-bar{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;background:#fff;border:1px dashed var(--border-strong);border-radius:var(--radius);padding:12px 16px;margin-bottom:18px}
+.demo-bar .field{min-width:200px}
+.demo-bar label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px;font-weight:600}
+.demo-bar select{width:100%;padding:7px 9px;border:1px solid var(--border-strong);border-radius:7px;background:#fff;color:var(--text)}
+.demo-title{font-weight:700;font-size:13px}
+.demo-hint{color:var(--muted);font-size:12px;flex:1 1 220px;min-width:180px}
+
+/* existing sheet row (B01 context, unchanged shape) */
+.sheet-strip{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin-bottom:16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.sheet-strip .sheet-title{font-weight:700}
+.sheet-strip .sheet-ref{color:var(--muted);font-size:12px}
+.sheet-strip .sheet-status{display:inline-flex;align-items:center;gap:8px}
+.badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:650;border:1px solid transparent}
+.badge.warn{background:var(--amber-bg);color:var(--amber);border-color:#f0dcae}
+.badge.ok{background:var(--green-bg);color:var(--green);border-color:#cfe6d6}
+.badge.review{background:var(--review-bg);color:var(--review);border-color:#e0d3ee}
+.sheet-row__returned{color:var(--review);font-size:12px;font-weight:650}
+
+/* existing modal frame (geometry unchanged) */
+.modal-frame{background:#fff;border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.modal-head{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.modal-head .mh-title{font-weight:750;font-size:16px}
+.modal-head .mh-sub{color:var(--muted);font-size:12px}
+.modal-tabs{display:flex;gap:4px;padding:8px 12px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.modal-tab{border:none;background:transparent;padding:8px 12px;font-weight:650;color:var(--muted);border-bottom:2px solid transparent}
+.modal-tab.active{color:var(--blue);border-bottom-color:var(--blue)}
+.modal-body{padding:14px 16px}
+.filter-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.filter-bar .fb-label{font-size:12px;color:var(--muted);font-weight:650}
+.chip{border:1px solid var(--border-strong);background:#fff;color:#244657;border-radius:999px;padding:5px 12px;font-weight:600;font-size:12px}
+.chip.active{background:var(--blue);border-color:var(--blue);color:#fff}
+.filter-count{margin-inline-start:auto;color:var(--muted);font-size:12px}
+
+/* existing transaction card (anatomy preserved) */
+.tx-card{border:1px solid var(--border);border-radius:var(--radius);padding:14px 15px;background:#fff;display:flex;flex-direction:column;gap:10px;overflow-wrap:anywhere;margin-bottom:12px}
+.tx-card__top{display:flex;align-items:flex-start;gap:12px}
+.tx-card__icon{width:34px;height:34px;border-radius:8px;background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;font-size:17px;flex:0 0 auto}
+.tx-card__title{font-weight:700}
+.tx-card__date{color:var(--muted);font-size:12px}
+.tx-card__meta{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.tx-card__amount{margin-inline-start:auto;font-weight:750;font-size:15px;white-space:nowrap}
+.tx-card__status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tx-card__stages{display:flex;gap:8px;flex-wrap:wrap}
+.stage-marker{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.stage-marker .g{font-weight:800}
+.stage-marker.approve .g{color:var(--green)}
+.stage-marker.reject .g{color:var(--red)}
+.stage-marker.return .g{color:var(--amber)}
+.stage-marker.none .g{color:var(--faint)}
+.tx-card__docs{display:flex;gap:8px;flex-wrap:wrap}
+.doc-tile{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:7px;padding:5px 9px;font-size:12px;color:#48535b;background:#fbfcfd}
+.decide-bar{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px}
+.btn{border:1px solid var(--border-strong);background:#fff;color:#244657;border-radius:7px;padding:7px 12px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:#f0f7fa}
+.btn-primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn-primary:hover{background:var(--blue-dark)}
+.btn-warn{border-color:#e3c98a;color:var(--amber)}
+.btn-danger{border-color:#e2b4b4;color:var(--red)}
+.btn-quiet{border-color:transparent;background:transparent;color:var(--blue)}
+
+/* ADDITIVE (A): corrected/resubmitted badge + revision chip */
+.add-badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:var(--add-bg);color:var(--add);border:1px solid var(--add-line)}
+.rev-chip{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:650;background:var(--review-bg);color:var(--review);border:1px solid #e0d3ee}
+.add-note{font-size:11px;color:var(--add);font-weight:650}
+
+/* inline expansion (existing) */
+.tx-expand{border-top:1px dashed var(--border-strong);padding-top:12px;margin-top:2px}
+.tx-expand__toggle{border:none;background:transparent;color:var(--blue);font-weight:650;padding:0;display:inline-flex;align-items:center;gap:6px}
+.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;margin:10px 0}
+.detail-grid .k{color:var(--muted);font-size:12px}
+.detail-grid .v{font-weight:600}
+.section{margin-top:12px}
+.section__title{font-weight:700;font-size:13px;margin-bottom:6px}
+/* ADDITIVE (B): compact return-information section */
+.return-panel{background:var(--add-bg);border:1px solid var(--add-line);border-radius:8px;padding:10px 12px;margin-top:10px}
+.return-panel .rp-title{font-weight:750;font-size:12px;color:var(--add);margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.return-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}
+.return-grid .k{color:#3f6b52;font-size:12px}
+.return-grid .v{font-weight:650}
+.unavail{color:var(--faint);font-style:italic;font-weight:600}
+.dec-group{border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.dec-group .dg-head{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;margin-bottom:4px}
+.tag{font-size:11px;font-weight:750;border-radius:5px;padding:1px 6px}
+.tag.eff{background:var(--green-bg);color:var(--green)}
+.tag.his{background:#eef1f3;color:#5b666e}
+.eff-line{font-size:12px;color:var(--green);font-weight:650;margin-bottom:4px}
+.unknown-note{font-size:12px;color:var(--amber);font-weight:650}
+.dec-row{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:#48535b;padding:2px 0}
+.dec-row .who{font-weight:650;color:var(--text)}
+.muted{color:var(--muted)}
+
+@media (max-width:640px){
+  main{padding:16px 14px 40px}
+  .detail-grid,.return-grid{grid-template-columns:1fr}
+  .tx-card__amount{margin-inline-start:0;width:100%}
+  .filter-count{margin-inline-start:0;width:100%}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <span class="brandmark">P</span><span class="brandname">Pettycash</span>
+  <div class="top-actions">
+    <button class="lang-btn" id="langBtn" type="button">English</button>
+  </div>
+</header>
+
+<main>
+  <div class="breadcrumb"><span data-i18n="crumb">Reviews</span></div>
+  <h1 data-i18n="h1">Reviewer re-review — minimal additive revision</h1>
+  <p class="subtitle" data-i18n="sub">Design delta only: the existing manager card + inline expansion, with the two owner-authorized additive elements. Queue shell, sheet table, modal geometry, tabs, decision bar and evidence preview are unchanged.</p>
+
+  <div class="legend">
+    <span class="k"><span class="sw keep"></span><span data-i18n="lgKeep">Existing (unchanged)</span></span>
+    <span class="k"><span class="sw add"></span><span data-i18n="lgAdd">Additive (this revision)</span></span>
+  </div>
+
+  <div class="demo-bar">
+    <div class="field">
+      <label for="roleSel" data-i18n="demoRole">Current reviewer (demo)</label>
+      <select id="roleSel">
+        <option value="cc" data-i18n="roleCC">Cost Center Manager</option>
+        <option value="senior" data-i18n="roleSenior">Senior Manager</option>
+        <option value="finance" data-i18n="roleFinance">Finance Manager</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="stateSel" data-i18n="demoState">Demonstration state</label>
+      <select id="stateSel">
+        <option value="mixed" data-i18n="stMixed">Mixed sheet (initial + corrected)</option>
+        <option value="crossstage" data-i18n="stCross">Corrected, returned by another stage</option>
+        <option value="superseded" data-i18n="stSuper">Historical approval on superseded revision</option>
+        <option value="restricted" data-i18n="stRestricted">Restricted return information</option>
+        <option value="zero" data-i18n="stZero">Zero corrected awaiting a decision</option>
+      </select>
+    </div>
+    <div class="demo-hint" data-i18n="demoHint">Demonstration controls (not part of the product). All data is local and fictional.</div>
+  </div>
+
+  <!-- Existing sheet row (B01 secondary count, unchanged shape) -->
+  <div class="sheet-strip">
+    <span class="sheet-title" data-i18n="sheetTitle">Sheet S-1001 · Office Supplies</span>
+    <span class="sheet-ref num" data-i18n="sheetRef">Sheet sheet-1001</span>
+    <span class="sheet-status">
+      <span class="badge warn" id="sheetPrimary" data-i18n="awaiting">Awaiting your decision</span>
+      <span class="sheet-row__returned" id="sheetReturned">2 returned transactions</span>
+    </span>
+  </div>
+
+  <!-- Existing modal frame (geometry unchanged) -->
+  <div class="modal-frame">
+    <div class="modal-head">
+      <span class="mh-title" data-i18n="modalTitle">Sheet details</span>
+      <span class="mh-sub" data-i18n="modalSub">Cost Sheet · S-1001</span>
+    </div>
+    <div class="modal-tabs">
+      <button class="modal-tab active" type="button" data-i18n="tabTx">Transactions</button>
+      <button class="modal-tab" type="button" data-i18n="tabAppr">Approvals</button>
+      <button class="modal-tab" type="button" data-i18n="tabOverview">Overview</button>
+      <button class="modal-tab" type="button" data-i18n="tabHistory">History</button>
+    </div>
+    <div class="modal-body">
+      <!-- Existing three filters (target per FR-012-045) -->
+      <div class="filter-bar">
+        <span class="fb-label" data-i18n="filterLabel">Show</span>
+        <button class="chip active" type="button" data-filter="all" data-i18n="fAll">All transactions</button>
+        <button class="chip" type="button" data-filter="initial" data-i18n="fInitial">Initial submissions</button>
+        <button class="chip" type="button" data-filter="corrected" data-i18n="fCorrected">Corrected and resubmitted</button>
+        <span class="filter-count" id="filterCount">2 of 2</span>
+      </div>
+
+      <div id="txList"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const I18N = {
+  fa: {
+    crumb:"بازبینی‌ها", h1:"بازبینی مجدد مدیر — تجدیدنظر حداقلی افزایشی",
+    sub:"فقط تفاوت طراحی: کارت موجود مدیر + بسط درون‌خطی، با دو عنصر افزایشیِ مجاز. پوستهٔ صف، جدول شیت، هندسهٔ مودال، تب‌ها، نوار تصمیم و پیش‌نمایش مدرک بدون تغییر است.",
+    lgKeep:"موجود (بدون تغییر)", lgAdd:"افزایشی (این تجدیدنظر)",
+    demoRole:"بازبین فعلی (نمایشی)", demoState:"حالت نمایشی",
+    roleCC:"مدیر مرکز هزینه", roleSenior:"مدیر ارشد", roleFinance:"مدیر مالی",
+    stMixed:"شیت ترکیبی (اولیه + اصلاح‌شده)", stCross:"اصلاح‌شده، برگشتی از مرحلهٔ دیگر",
+    stSuper:"تأیید تاریخی روی نسخهٔ منسوخ", stRestricted:"اطلاعات برگشتی محدود", stZero:"صفر مورد اصلاح‌شده در انتظار تصمیم",
+    demoHint:"کنترل‌های نمایشی (بخشی از محصول نیست). همهٔ داده‌ها محلی و ساختگی است.",
+    sheetTitle:"شیت S-1001 · لوازم اداری", sheetRef:"شیت sheet-1001",
+    awaiting:"در انتظار تصمیم شما", returned2:"۲ مورد برگشتی", returned1:"۱ مورد برگشتی", returned0:"",
+    modalTitle:"جزئیات شیت", modalSub:"شیت هزینه · S-1001",
+    tabTx:"تراکنش‌ها", tabAppr:"تأییدها", tabOverview:"نمای کلی", tabHistory:"تاریخچه",
+    filterLabel:"نمایش", fAll:"همهٔ تراکنش‌ها", fInitial:"ارسال‌های اولیه", fCorrected:"اصلاح‌شده و ارسال مجدد",
+    of2:"۲ از ۲", of1:"۱ از ۲",
+    corrected:"اصلاح‌شده", rev:"نسخه", correctedBadge:"اصلاح‌شده / ارسال مجدد",
+    txTitle:"هزینهٔ سفر", txDate:"تاریخ هزینه: ۱۴۰۵/۰۶/۲۰", cc:"مرکز هزینه: CC-100", etype:"نوع هزینه: سفر",
+    statusAwait:"در انتظار تصمیم", statusAwaitCC:"در انتظار بازبینی مرکز هزینه",
+    approve:"تأیید", reject:"رد", ret:"بازگشت", none:"—",
+    doc1:"رسید-۱.png", more:"+۱ مورد بیشتر",
+    decideApprove:"تأیید", decideReturn:"بازگشت برای اصلاح", decideReject:"رد", noAction:"هیچ اقدام تصمیمی در دسترس نیست",
+    expand:"جزئیات بیشتر", collapse:"بستن جزئیات",
+    kDesc:"شرح", kAmount:"مبلغ", kCC:"مرکز هزینه", kType:"نوع هزینه", kStatus:"وضعیت",
+    rpTitle:"اطلاعات برگشت", rpStage:"مرحلهٔ برگشت", rpReviewer:"بازبین برگشت", rpRole:"نقش بازبین", rpReason:"دلیل برگشت", rpTime:"زمان برگشت", rpRev:"نسخهٔ برگشتی",
+    unavail:"غیرقابل دسترس",
+    secDecisions:"تصمیم‌ها", effTag:"مؤثر", hisTag:"تاریخی", noDecision:"هنوز تصمیمی ثبت نشده است", unknown:"وضعیت تصمیم هنوز دریافت نشده است",
+    effLine:"آخرین نتیجهٔ مؤثر",
+    reasonMissing:"رسید مفقود است", reviewerName:"سارا احمدی", roleCCName:"مدیر مرکز هزینه", roleSeniorName:"مدیر ارشد", roleFinanceName:"مدیر مالی",
+    dateFa:"۱۴۰۵/۰۶/۲۲", amountFa:"۵۰٬۰۰۰ IRR",
+    initialTag:"اولیه", correctedTag:"اصلاح‌شده"
+  },
+  en: {
+    crumb:"Reviews", h1:"Reviewer re-review — minimal additive revision",
+    sub:"Design delta only: the existing manager card + inline expansion, with the two owner-authorized additive elements. Queue shell, sheet table, modal geometry, tabs, decision bar and evidence preview are unchanged.",
+    lgKeep:"Existing (unchanged)", lgAdd:"Additive (this revision)",
+    demoRole:"Current reviewer (demo)", demoState:"Demonstration state",
+    roleCC:"Cost Center Manager", roleSenior:"Senior Manager", roleFinance:"Finance Manager",
+    stMixed:"Mixed sheet (initial + corrected)", stCross:"Corrected, returned by another stage",
+    stSuper:"Historical approval on superseded revision", stRestricted:"Restricted return information", stZero:"Zero corrected awaiting a decision",
+    demoHint:"Demonstration controls (not part of the product). All data is local and fictional.",
+    sheetTitle:"Sheet S-1001 · Office Supplies", sheetRef:"Sheet sheet-1001",
+    awaiting:"Awaiting your decision", returned2:"2 returned transactions", returned1:"1 returned transaction", returned0:"",
+    modalTitle:"Sheet details", modalSub:"Cost Sheet · S-1001",
+    tabTx:"Transactions", tabAppr:"Approvals", tabOverview:"Overview", tabHistory:"History",
+    filterLabel:"Show", fAll:"All transactions", fInitial:"Initial submissions", fCorrected:"Corrected and resubmitted",
+    of2:"2 of 2", of1:"1 of 2",
+    corrected:"corrected", rev:"rev", correctedBadge:"Corrected / resubmitted",
+    txTitle:"Travel expense", txDate:"Expense date: 2026-09-20", cc:"Cost center: CC-100", etype:"Expense type: Travel",
+    statusAwait:"Awaiting decision", statusAwaitCC:"Awaiting Cost Center review",
+    approve:"Approve", reject:"Reject", ret:"Return", none:"—",
+    doc1:"receipt-1.png", more:"+1 more",
+    decideApprove:"Approve", decideReturn:"Return for correction", decideReject:"Reject", noAction:"No decision action is available",
+    expand:"Show details", collapse:"Hide details",
+    kDesc:"Description", kAmount:"Amount", kCC:"Cost center", kType:"Expense type", kStatus:"Status",
+    rpTitle:"Return information", rpStage:"Returning stage", rpReviewer:"Returning reviewer", rpRole:"Reviewer role", rpReason:"Return reason", rpTime:"Return time", rpRev:"Returned revision",
+    unavail:"Unavailable",
+    secDecisions:"Decisions", effTag:"Effective", hisTag:"Historical", noDecision:"No decision yet", unknown:"Decision status unavailable",
+    effLine:"Latest effective outcome",
+    reasonMissing:"Receipt is missing", reviewerName:"Sara Ahmadi", roleCCName:"Cost Center Manager", roleSeniorName:"Senior Manager", roleFinanceName:"Finance Manager",
+    dateFa:"2026-09-22", amountFa:"50,000 IRR",
+    initialTag:"Initial", correctedTag:"Corrected"
+  }
+};
+let LANG = 'fa';
+const $ = (s,r=document)=>r.querySelector(s);
+const t = (k)=> (I18N[LANG][k] ?? k);
+const fmtN = (n)=> LANG==='fa' ? String(n).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]) : String(n);
+
+function applyStatic(){
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG==='fa' ? 'rtl' : 'ltr';
+  document.querySelectorAll('[data-i18n]').forEach(el=>{ el.textContent = t(el.getAttribute('data-i18n')); });
+  $('#langBtn').textContent = LANG==='fa' ? 'English' : 'فارسی';
+  render();
+}
+
+/* ---- fictional fixtures (local, not production data) ---- */
+function txModel(){
+  const role = $('#roleSel').value;
+  const state = $('#stateSel').value;
+  const isCorrected = state!=='zero';
+  const restricted = state==='restricted';
+  const superseded = state==='superseded';
+  const returnStage = state==='crossstage' ? (role==='cc'?'FINANCE': role==='senior'?'COST_CENTER':'SENIOR') : 'COST_CENTER';
+  return {
+    role, state, isCorrected, restricted, superseded, returnStage,
+    statusAwait: role==='cc' ? 'statusAwaitCC' : 'statusAwait',
+    effective: superseded ? [] : (state==='zero' ? [] : null),
+    effectiveUnknown: false,
+    historical: superseded
+      ? [{stage:'COST_CENTER',decision:'APPROVE',who:'Sara Ahmadi',role:'roleCCName',when:'dateFa'}]
+      : [{stage:returnStage,decision:'RETURN',who:'Sara Ahmadi',role:'roleCCName',when:'dateFa',reason:true}],
+    returnInfo: { stage:returnStage, who: restricted?null:'reviewerName', role: restricted?null:'roleCCName', reason: restricted?null:'reasonMissing', when: restricted?null:'dateFa', rev: restricted?null:'2' }
+  };
+}
+
+function stageMarkers(m){
+  const mk = (cls,g,label)=>`<span class="stage-marker ${cls}"><span class="g">${g}</span>${label}</span>`;
+  return `<div class="tx-card__stages" data-testid="transaction-card-decision-indicators">
+    ${mk(m.effective?'approve':'none', m.effective?'✓':'•', t('approve'))}
+    ${mk('none','•', t('ret'))}
+    ${mk('none','•', t('reject'))}
+  </div>`;
+}
+
+function card(m, idx){
+  const correctedBadge = m.isCorrected
+    ? `<span class="add-badge" data-testid="transaction-card-corrected">↺ ${t('correctedBadge')}</span>
+       <span class="rev-chip" data-testid="transaction-card-revision">${t('rev')} ${fmtN(2)}</span>
+       <span class="add-note" data-i18n="lgAdd">${t('lgAdd')}</span>`
+    : `<span class="badge review" data-testid="transaction-card-initial">${t('initialTag')}</span>`;
+  const decide = m.isCorrected
+    ? `<div class="decide-bar">
+         <button class="btn btn-primary" type="button">${t('decideApprove')}</button>
+         <button class="btn btn-warn" type="button">${t('decideReturn')}</button>
+         <button class="btn btn-danger" type="button">${t('decideReject')}</button>
+       </div>`
+    : `<div class="decide-bar"><span class="muted">${t('noAction')}</span></div>`;
+  return `<article class="tx-card" data-testid="transaction-card">
+    <div class="tx-card__top">
+      <div class="tx-card__icon">🧾</div>
+      <div>
+        <div class="tx-card__title" data-testid="transaction-card-title">${t('txTitle')}</div>
+        <div class="tx-card__date">${t('txDate')}</div>
+        <div class="tx-card__meta"><span>${t('cc')}</span><span>${t('etype')}</span></div>
+      </div>
+      <div class="tx-card__amount num">${t('amountFa')}</div>
+    </div>
+    <div class="tx-card__status">
+      <span class="badge warn" data-testid="transaction-card-status">${t(m.statusAwait)}</span>
+      ${correctedBadge}
+    </div>
+    ${stageMarkers(m)}
+    <div class="tx-card__docs">
+      <span class="doc-tile">📎 ${t('doc1')}</span>
+      <span class="doc-tile">${t('more')}</span>
+    </div>
+    ${decide}
+    <div class="tx-expand">
+      <button class="tx-expand__toggle" type="button" aria-expanded="false" data-testid="transaction-card-expand">▸ ${t('expand')}</button>
+      <div class="tx-expand__body" hidden>
+        <div class="detail-grid">
+          <div><div class="k">${t('kDesc')}</div><div class="v">${t('txTitle')}</div></div>
+          <div><div class="k">${t('kAmount')}</div><div class="v num">${t('amountFa')}</div></div>
+        </div>
+        ${returnPanel(m)}
+        ${decisionsBlock(m)}
+      </div>
+    </div>
+  </article>`;
+}
+
+function returnPanel(m){
+  if(!m.isCorrected) return '';
+  const r = m.returnInfo;
+  const cell = (k,v)=> `<div><div class="k">${t(k)}</div><div class="v">${ v==null ? `<span class="unavail">${t('unavail')}</span>` : v }</div></div>`;
+  const stageLabel = r.stage==='COST_CENTER'?t('roleCC'): r.stage==='SENIOR'?t('roleSenior'):t('roleFinance');
+  const roleLabel = r.role? t(r.role) : null;
+  const who = r.who? t(r.who) : null;
+  const reason = r.reason? t(r.reason) : null;
+  const when = r.when? t(r.when) : null;
+  const rev = r.rev? fmtN(Number(r.rev)) : null;
+  return `<div class="return-panel" data-testid="inline-return-info">
+    <div class="rp-title">↩ ${t('rpTitle')} <span class="add-note">(${t('lgAdd')})</span></div>
+    <div class="return-grid">
+      ${cell('rpStage', stageLabel)}
+      ${cell('rpReviewer', who)}
+      ${cell('rpRole', roleLabel)}
+      ${cell('rpReason', reason)}
+      ${cell('rpTime', when)}
+      ${cell('rpRev', rev)}
+    </div>
+  </div>`;
+}
+
+function decisionsBlock(m){
+  const eff = m.effectiveUnknown
+    ? `<div class="unknown-note" data-testid="inline-effective-unknown">${t('unknown')}</div>`
+    : (m.effective && m.effective.length>0
+        ? `<div class="eff-line" data-testid="inline-effective">${t('effLine')}: ${t('approve')}</div>`
+        : `<div class="muted" data-testid="inline-effective-empty">${t('noDecision')}</div>`);
+  const hist = m.historical.map(d=>`<div class="dec-row"><span class="who">${t(d.who)}</span><span>· ${d.stage==='COST_CENTER'?t('roleCC'):d.stage==='SENIOR'?t('roleSenior'):t('roleFinance')}</span><span>· ${t(d.decision==='APPROVE'?'approve':d.decision==='REJECT'?'reject':'ret')}</span><span class="muted">· ${t(d.when)}</span></div>`).join('');
+  return `<div class="section" data-testid="inline-section-decisions">
+    <div class="section__title">${t('secDecisions')}</div>
+    <div class="dec-group">
+      <div class="dg-head"><span class="tag eff">${t('effTag')}</span></div>
+      ${eff}
+    </div>
+    <div class="dec-group">
+      <div class="dg-head"><span class="tag his">${t('hisTag')}</span></div>
+      ${hist || `<div class="muted">${t('noDecision')}</div>`}
+    </div>
+  </div>`;
+}
+
+function render(){
+  const m = txModel();
+  // sheet-level returned count (B01)
+  const n = m.state==='zero' ? 0 : 2;
+  const sr = $('#sheetReturned');
+  sr.textContent = n===0 ? '' : (n===1 ? t('returned1') : t('returned2').replace(/\d+/, fmtN(n)));
+  sr.hidden = n===0;
+  // list
+  const list = $('#txList');
+  list.innerHTML = card(m,0) + (m.state==='mixed' ? card({...m, isCorrected:true, statusAwait:'statusAwait'},1) : '');
+  wireExpand();
+}
+
+function wireExpand(){
+  document.querySelectorAll('.tx-expand__toggle').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const body = btn.parentElement.querySelector('.tx-expand__body');
+      const open = btn.getAttribute('aria-expanded')==='true';
+      btn.setAttribute('aria-expanded', String(!open));
+      body.hidden = open;
+      btn.textContent = (open?'▸ ':'▾ ') + t(open?'expand':'collapse');
+    });
+  });
+}
+
+$('#roleSel').addEventListener('change', render);
+$('#stateSel').addEventListener('change', render);
+$('#langBtn').addEventListener('click', ()=>{ LANG = LANG==='fa'?'en':'fa'; applyStatic(); });
+document.querySelectorAll('.chip[data-filter]').forEach(c=>{
+  c.addEventListener('click',()=>{
+    document.querySelectorAll('.chip[data-filter]').forEach(x=>x.classList.remove('active'));
+    c.classList.add('active');
+    // demo only: initial vs corrected filtering is illustrative
+    const f = c.getAttribute('data-filter');
+    const cards = document.querySelectorAll('#txList .tx-card');
+    cards.forEach((el,i)=>{ el.hidden = (f==='initial' && i===1) || (f==='corrected' && i===0 && cards.length>1); });
+  });
+});
+
+applyStatic();
+</script>
+</body>
+</html>

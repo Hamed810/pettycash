@@ -516,3 +516,65 @@ was set, rendering was allowed to stabilize, and the screenshot was captured. No
 occurred. The prototype HTML was not modified. Round 2 totals are now **20** PNGs (12 desktop
 1440×900, 8 mobile 390×844); all 12 coverage combinations are represented. Owner visual approval
 remains **PENDING**.
+
+---
+
+## §16 — Round 3: Minimal-additive revision (owner-authorized)
+
+**Owner visual approval status:** Round 2 was **rejected** by the owner as *excessive redesign*.
+The owner stated the existing manager pages are complete and that only a **small returned-transaction
+section** should be added. This round is a **design-only, minimal-additive** revision. It does not
+authorize application implementation. Round 1 and Round 2 artifacts and their evidence
+(`artifacts/visual-review/ux012-03/round-1/`, `round-2/`) are preserved unchanged; this round creates
+a separate `round-3-minimal/` evidence set.
+
+### 16.1 Non-negotiable boundary (what is reused, unchanged)
+
+The existing manager interfaces are treated as **approved and complete**. This revision reuses their
+actual implementation and does **not** redesign: queue page shell, header/navigation, sheet table,
+Sheet Details Modal geometry, the four modal tabs, search/filter toolbar placement, transaction card
+architecture, decision bar, evidence-preview architecture, or role-specific page layouts. No parallel
+manager-review interface is introduced.
+
+Reused as the structural authority (read-only): `CostCenterQueueView.vue`, `SeniorQueueView.vue`,
+`FinanceQueueView.vue`, `SheetDetailsModal.vue`, `TransactionReviewCard.vue`,
+`TransactionInlineDetail.vue`, `ReviewStageMarkers.vue`.
+
+### 16.2 Only these additive elements are shown
+
+- **A. Corrected/resubmitted indicator (card).** A compact supplementary `↺ Corrected / resubmitted`
+  badge plus the active revision number (`activeRevision.number`, shown as `rev 2`). The existing
+  status badge and three stage markers are preserved; no new workflow status is introduced.
+- **B. Compact return-information section (inline expansion).** Inside the existing inline expansion:
+  returning stage, returning reviewer identity, returning reviewer role, return reason, return
+  timestamp, and returned revision — each with an honest `Unavailable` state when restricted. No
+  fixture value is presented as production data.
+- **C. Effective vs historical decisions.** The existing `effectiveDecisions` (effective) and
+  `decisions[]` (historical) presentation is shown as already-shipped context (B02/B03), including
+  the undelivered (`unavailable`) vs empty (`no decision yet`) distinction.
+- **D. Sheet-level returned count.** The existing secondary sheet-row indicator is shown consuming
+  `correctedAwaitingDecisionCount` (B01). No new summary card, primary status, or queue redesign.
+- **E. Existing filters.** All transactions / Initial submissions / Corrected and resubmitted are
+  shown inside the modal (FR-012-045 target; not yet in production — see §12/§16.5).
+
+### 16.3 Role coverage
+
+A clearly-labelled non-product demonstration control switches the current reviewer (Cost Center /
+Senior / Finance) and the demonstration state (mixed, cross-stage return, superseded approval,
+restricted info, zero count). The card/expansion is identical across roles; only eligibility labels
+and the returning-stage axis change. Role-specific eligibility and authorization are unchanged.
+
+### 16.4 Data-availability limitations (unchanged from §7/§15.3)
+
+Returning reviewer identity/role, return reason, return timestamp, returned revision, per-row
+corrected flag, per-row eligibility, and comparison diffs remain **fictional fixtures**, not verified
+production queue-row fields. The prototype does not establish backend support and requests no
+API/schema/permission change. The single authorized additive field is `correctedAwaitingDecisionCount`
+(B01, FR-012-083); the corrected/resubmitted badge, revision chip and return-information section are
+design targets whose production data projection is a planning obligation (§12), not implemented here.
+
+### 16.5 Verification
+
+Targeted Playwright checks in official Google Chrome (`channel: 'chrome'`), value-level assertions,
+`lang`/`dir` asserted before screenshots, new evidence under
+`artifacts/visual-review/ux012-03/round-3-minimal/`. Owner visual approval remains **PENDING**.
