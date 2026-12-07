@@ -1,7 +1,7 @@
 {
   "integration": "zcode",
   "version": "1.4.8",
-  "installed_at": "2026-12-07T18:56:46.852386+00:00",
+  "installed_at": "2026-12-07T19:20:16.849574+00:00",
   "files": {
     ".zcode/skills/speckit-analyze/SKILL.md": "ba6d9846c092751405b502e2ded8ed91ee820d8d5e16824bf83416a973590013",
     ".zcode/skills/speckit-clarify/SKILL.md": "b1ca7fa06336fb369254985ee778d1a570d61c704bd0dc547bbd255cf061acbb",
