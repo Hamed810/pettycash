@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UX-012-03 — Reviewer Re-review — Minimal Additive Revision (012 US3)</title>
 <!--
-  UX-012-03 Round 3 (minimal-additive).
+  UX-012-03 Round 5 (design corrections; minimal-additive).
   DESIGN DELIVERABLE ONLY — not application implementation, not planning.
   The existing manager interfaces (queue page shell, sheet table, Sheet Details Modal geometry,
   four modal tabs, transaction card architecture, decision bar, evidence preview, role layouts)
@@ -104,6 +104,8 @@ h1{font-size:22px;line-height:1.35;margin:0 0 4px;font-weight:750}
 .stage-marker.reject .g{color:var(--red)}
 .stage-marker.return .g{color:var(--amber)}
 .stage-marker.none .g{color:var(--faint)}
+.stage-marker.unknown{color:var(--amber)}
+.stage-marker.unknown .g{color:var(--amber)}
 .tx-card__docs{display:flex;gap:8px;flex-wrap:wrap}
 .doc-tile{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:7px;padding:5px 9px;font-size:12px;color:#48535b;background:#fbfcfd}
 .decide-bar{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px}
@@ -189,6 +191,7 @@ h1{font-size:22px;line-height:1.35;margin:0 0 4px;font-weight:750}
         <option value="superseded" data-i18n="stSuper">Historical approval on superseded revision</option>
         <option value="restricted" data-i18n="stRestricted">Restricted return information</option>
         <option value="zero" data-i18n="stZero">Zero corrected awaiting a decision</option>
+        <option value="unavailable" data-i18n="stUnavailable">Unavailable effective-decision projection</option>
       </select>
     </div>
     <div class="demo-hint" data-i18n="demoHint">Demonstration controls (not part of the product). All data is local and fictional.</div>
@@ -240,16 +243,16 @@ const I18N = {
     demoRole:"بازبین فعلی (نمایشی)", demoState:"حالت نمایشی",
     roleCC:"مدیر مرکز هزینه", roleSenior:"مدیر ارشد", roleFinance:"مدیر مالی",
     stMixed:"شیت ترکیبی (اولیه + اصلاح‌شده)", stCross:"اصلاح‌شده، برگشتی از مرحلهٔ دیگر",
-    stSuper:"تأیید تاریخی روی نسخهٔ منسوخ", stRestricted:"اطلاعات برگشتی محدود", stZero:"صفر مورد اصلاح‌شده در انتظار تصمیم",
+    stSuper:"تأیید تاریخی روی نسخهٔ منسوخ", stRestricted:"اطلاعات برگشتی محدود", stZero:"صفر مورد اصلاح‌شده در انتظار تصمیم", stUnavailable:"وضعیت تصمیم مؤثر دریافت نشده",
     demoHint:"کنترل‌های نمایشی (بخشی از محصول نیست). همهٔ داده‌ها محلی و ساختگی است.",
     sheetTitle:"شیت S-1001 · لوازم اداری", sheetRef:"شیت sheet-1001",
-    awaiting:"در انتظار تصمیم شما", returned2:"۲ مورد برگشتی", returned1:"۱ مورد برگشتی", returned0:"",
+    awaiting:"در انتظار تصمیم شما", awaiting2:"تراکنش‌های اصلاح‌شده در انتظار تصمیم شما", awaiting1:"تراکنش اصلاح‌شده در انتظار تصمیم شما",
     modalTitle:"جزئیات شیت", modalSub:"شیت هزینه · S-1001",
     tabTx:"تراکنش‌ها", tabAppr:"تأییدها", tabOverview:"نمای کلی", tabHistory:"تاریخچه",
     filterLabel:"نمایش", fAll:"همهٔ تراکنش‌ها", fInitial:"ارسال‌های اولیه", fCorrected:"اصلاح‌شده و ارسال مجدد",
     of2:"۲ از ۲", of1:"۱ از ۲",
     corrected:"اصلاح‌شده", rev:"نسخه", correctedBadge:"اصلاح‌شده / ارسال مجدد",
-    txTitle:"هزینهٔ سفر", txDate:"تاریخ هزینه: ۱۴۰۵/۰۶/۲۰", cc:"مرکز هزینه: CC-100", etype:"نوع هزینه: سفر",
+    txTitle:"هزینهٔ سفر", txDate:"تاریخ هزینه: ۱۴۰۵/۰۶/۲۹", cc:"مرکز هزینه: CC-100", etype:"نوع هزینه: سفر",
     statusAwait:"در انتظار تصمیم", statusAwaitCC:"در انتظار بازبینی مرکز هزینه",
     approve:"تأیید", reject:"رد", ret:"بازگشت", none:"—",
     doc1:"رسید-۱.png", more:"+۱ مورد بیشتر",
@@ -260,8 +263,8 @@ const I18N = {
     unavail:"غیرقابل دسترس",
     secDecisions:"تصمیم‌ها", effTag:"مؤثر", hisTag:"تاریخی", noDecision:"هنوز تصمیمی ثبت نشده است", unknown:"وضعیت تصمیم هنوز دریافت نشده است",
     effLine:"آخرین نتیجهٔ مؤثر",
-    reasonMissing:"رسید مفقود است", reviewerName:"سارا احمدی", roleCCName:"مدیر مرکز هزینه", roleSeniorName:"مدیر ارشد", roleFinanceName:"مدیر مالی",
-    dateFa:"۱۴۰۵/۰۶/۲۲", amountFa:"۵۰٬۰۰۰ IRR",
+    reasonMissing:"رسید مفقود است", reviewerName:"سارا احمدی", revCC:"سارا احمدی", revSenior:"رضا کریمی", revFinance:"مینا رحیمی", roleCCName:"مدیر مرکز هزینه", roleSeniorName:"مدیر ارشد", roleFinanceName:"مدیر مالی",
+    dateFa:"۱۴۰۵/۰۶/۳۱", amountFa:"۵۰٬۰۰۰ IRR",
     initialTag:"اولیه", correctedTag:"اصلاح‌شده"
   },
   en: {
@@ -271,10 +274,10 @@ const I18N = {
     demoRole:"Current reviewer (demo)", demoState:"Demonstration state",
     roleCC:"Cost Center Manager", roleSenior:"Senior Manager", roleFinance:"Finance Manager",
     stMixed:"Mixed sheet (initial + corrected)", stCross:"Corrected, returned by another stage",
-    stSuper:"Historical approval on superseded revision", stRestricted:"Restricted return information", stZero:"Zero corrected awaiting a decision",
+    stSuper:"Historical approval on superseded revision", stRestricted:"Restricted return information", stZero:"Zero corrected awaiting a decision", stUnavailable:"Unavailable effective-decision projection",
     demoHint:"Demonstration controls (not part of the product). All data is local and fictional.",
     sheetTitle:"Sheet S-1001 · Office Supplies", sheetRef:"Sheet sheet-1001",
-    awaiting:"Awaiting your decision", returned2:"2 returned transactions", returned1:"1 returned transaction", returned0:"",
+    awaiting:"Awaiting your decision", awaiting2:"corrected transactions awaiting your decision", awaiting1:"corrected transaction awaiting your decision",
     modalTitle:"Sheet details", modalSub:"Cost Sheet · S-1001",
     tabTx:"Transactions", tabAppr:"Approvals", tabOverview:"Overview", tabHistory:"History",
     filterLabel:"Show", fAll:"All transactions", fInitial:"Initial submissions", fCorrected:"Corrected and resubmitted",
@@ -291,7 +294,7 @@ const I18N = {
     unavail:"Unavailable",
     secDecisions:"Decisions", effTag:"Effective", hisTag:"Historical", noDecision:"No decision yet", unknown:"Decision status unavailable",
     effLine:"Latest effective outcome",
-    reasonMissing:"Receipt is missing", reviewerName:"Sara Ahmadi", roleCCName:"Cost Center Manager", roleSeniorName:"Senior Manager", roleFinanceName:"Finance Manager",
+    reasonMissing:"Receipt is missing", reviewerName:"Sara Ahmadi", revCC:"Sara Ahmadi", revSenior:"Reza Karimi", revFinance:"Mina Rahimi", roleCCName:"Cost Center Manager", roleSeniorName:"Senior Manager", roleFinanceName:"Finance Manager",
     dateFa:"2026-09-22", amountFa:"50,000 IRR",
     initialTag:"Initial", correctedTag:"Corrected"
   }
@@ -313,28 +316,61 @@ function applyStatic(){
 function txModel(){
   const role = $('#roleSel').value;
   const state = $('#stateSel').value;
-  const isCorrected = state!=='zero';
   const restricted = state==='restricted';
   const superseded = state==='superseded';
+  const unavailable = state==='unavailable';
   const returnStage = state==='crossstage' ? (role==='cc'?'FINANCE': role==='senior'?'COST_CENTER':'SENIOR') : 'COST_CENTER';
+  // returning reviewer identity/role MUST agree with the returning stage
+  const stageRoleKey = returnStage==='COST_CENTER'?'roleCCName': returnStage==='SENIOR'?'roleSeniorName':'roleFinanceName';
+  const stageNameKey = returnStage==='COST_CENTER'?'revCC': returnStage==='SENIOR'?'revSenior':'revFinance';
+  // effective decision is a true tri-state: undefined (unavailable) | [] (no decision yet) | [delivered]
+  let effective;
+  if(unavailable) effective = undefined;
+  else if(superseded || state==='crossstage') effective = [];
+  else if(state==='mixed') effective = [{stage:'COST_CENTER', decision:'APPROVE'}];
+  else effective = [];
+  const historical = superseded
+    ? [{stage:'COST_CENTER',decision:'APPROVE',who:'revCC',role:'roleCCName',when:'dateFa',rev:2}]
+    : [{stage:returnStage,decision:'RETURN',who:stageNameKey,role:stageRoleKey,when:'dateFa',reason:true,rev:2}];
   return {
-    role, state, isCorrected, restricted, superseded, returnStage,
+    role, state, restricted, superseded, unavailable, returnStage,
+    isCorrected: state!=='zero',
     statusAwait: role==='cc' ? 'statusAwaitCC' : 'statusAwait',
-    effective: superseded ? [] : (state==='zero' ? [] : null),
-    effectiveUnknown: false,
-    historical: superseded
-      ? [{stage:'COST_CENTER',decision:'APPROVE',who:'Sara Ahmadi',role:'roleCCName',when:'dateFa'}]
-      : [{stage:returnStage,decision:'RETURN',who:'Sara Ahmadi',role:'roleCCName',when:'dateFa',reason:true}],
-    returnInfo: { stage:returnStage, who: restricted?null:'reviewerName', role: restricted?null:'roleCCName', reason: restricted?null:'reasonMissing', when: restricted?null:'dateFa', rev: restricted?null:'2' }
+    effective,
+    historical,
+    returnInfo: { stage:returnStage, who: restricted?null:stageNameKey, role: restricted?null:stageRoleKey, reason: restricted?null:'reasonMissing', when: restricted?null:'dateFa', rev: restricted?null:'2' }
   };
 }
 
 function stageMarkers(m){
-  const mk = (cls,g,label)=>`<span class="stage-marker ${cls}"><span class="g">${g}</span>${label}</span>`;
-  return `<div class="tx-card__stages" data-testid="transaction-card-decision-indicators">
-    ${mk(m.effective?'approve':'none', m.effective?'✓':'•', t('approve'))}
-    ${mk('none','•', t('ret'))}
-    ${mk('none','•', t('reject'))}
+  const eff = m.effective;
+  const stateText = cls => cls==='unknown'?t('unknown') : cls==='none'?t('noDecision') : null;
+  const mk = (cls,g,label)=>{
+    const st = stateText(cls);
+    const aria = st ? `${label}: ${st}` : label;
+    return `<span class="stage-marker ${cls}" role="img" aria-label="${aria}"><span class="g" aria-hidden="true">${g}</span>${label}</span>`;
+  };
+  // undefined => all three indicators use the distinct unknown state (never empty, never approval)
+  if(eff===undefined){
+    return `<div class="tx-card__stages" data-testid="transaction-card-decision-indicators" data-effective="unavailable">
+      ${mk('unknown','?',t('approve'))}
+      ${mk('unknown','?',t('ret'))}
+      ${mk('unknown','?',t('reject'))}
+    </div>`;
+  }
+  // derive markers ONLY from a delivered effective decision; [] never implies approval
+  let aCls='none',aG='•', rCls='none',rG='•', jCls='none',jG='•';
+  if(Array.isArray(eff) && eff.length>0){
+    const d = eff[0];
+    if(d.decision==='APPROVE'){aCls='approve';aG='✓';}
+    else if(d.decision==='REJECT'){jCls='reject';jG='✕';}
+    else if(d.decision==='RETURN'){rCls='return';rG='↩';}
+  }
+  const effState = (Array.isArray(eff)&&eff.length>0) ? 'delivered' : 'empty';
+  return `<div class="tx-card__stages" data-testid="transaction-card-decision-indicators" data-effective="${effState}">
+    ${mk(aCls,aG, t('approve'))}
+    ${mk(rCls,rG, t('ret'))}
+    ${mk(jCls,jG, t('reject'))}
   </div>`;
 }
 
@@ -351,7 +387,7 @@ function card(m, idx){
          <button class="btn btn-danger" type="button">${t('decideReject')}</button>
        </div>`
     : `<div class="decide-bar"><span class="muted">${t('noAction')}</span></div>`;
-  return `<article class="tx-card" data-testid="transaction-card">
+  return `<article class="tx-card" data-testid="transaction-card" data-cat="${m.isCorrected?'corrected':'initial'}">
     <div class="tx-card__top">
       <div class="tx-card__icon">🧾</div>
       <div>
@@ -409,17 +445,28 @@ function returnPanel(m){
 }
 
 function decisionsBlock(m){
-  const eff = m.effectiveUnknown
-    ? `<div class="unknown-note" data-testid="inline-effective-unknown">${t('unknown')}</div>`
-    : (m.effective && m.effective.length>0
-        ? `<div class="eff-line" data-testid="inline-effective">${t('effLine')}: ${t('approve')}</div>`
-        : `<div class="muted" data-testid="inline-effective-empty">${t('noDecision')}</div>`);
-  const hist = m.historical.map(d=>`<div class="dec-row"><span class="who">${t(d.who)}</span><span>· ${d.stage==='COST_CENTER'?t('roleCC'):d.stage==='SENIOR'?t('roleSenior'):t('roleFinance')}</span><span>· ${t(d.decision==='APPROVE'?'approve':d.decision==='REJECT'?'reject':'ret')}</span><span class="muted">· ${t(d.when)}</span></div>`).join('');
+  const eff = m.effective;
+  let effHtml;
+  if(eff===undefined){
+    effHtml = `<div class="unknown-note" data-testid="inline-effective-unknown">${t('unknown')}</div>`;
+  } else if(Array.isArray(eff) && eff.length>0){
+    const d = eff[0];
+    const label = d.decision==='APPROVE'?t('approve'):d.decision==='REJECT'?t('reject'):t('ret');
+    const stage = d.stage==='COST_CENTER'?t('roleCC'):d.stage==='SENIOR'?t('roleSenior'):t('roleFinance');
+    effHtml = `<div class="eff-line" data-testid="inline-effective">${t('effLine')}: ${label} · ${stage}</div>`;
+  } else {
+    effHtml = `<div class="muted" data-testid="inline-effective-empty">${t('noDecision')}</div>`;
+  }
+  const hist = (m.historical||[]).map(d=>{
+    const stage = d.stage==='COST_CENTER'?t('roleCC'):d.stage==='SENIOR'?t('roleSenior'):t('roleFinance');
+    const label = d.decision==='APPROVE'?t('approve'):d.decision==='REJECT'?t('reject'):t('ret');
+    return `<div class="dec-row"><span class="who">${t(d.who)}</span><span>· ${stage}</span><span>· ${label}</span><span class="muted">· ${t(d.when)}</span></div>`;
+  }).join('');
   return `<div class="section" data-testid="inline-section-decisions">
     <div class="section__title">${t('secDecisions')}</div>
     <div class="dec-group">
       <div class="dg-head"><span class="tag eff">${t('effTag')}</span></div>
-      ${eff}
+      ${effHtml}
     </div>
     <div class="dec-group">
       <div class="dg-head"><span class="tag his">${t('hisTag')}</span></div>
@@ -428,17 +475,43 @@ function decisionsBlock(m){
   </div>`;
 }
 
+let currentFilter = 'all';
+function applyFilter(){
+  const cards = document.querySelectorAll('#txList .tx-card');
+  let visible = 0;
+  cards.forEach(el=>{
+    const cat = el.getAttribute('data-cat');
+    const show = currentFilter==='all' || currentFilter===cat;
+    el.hidden = !show;
+    if(show) visible++;
+  });
+  const total = cards.length;
+  $('#filterCount').textContent = LANG==='fa'
+    ? `${fmtN(visible)} از ${fmtN(total)}`
+    : `${visible} of ${total}`;
+}
+
 function render(){
-  const m = txModel();
-  // sheet-level returned count (B01)
-  const n = m.state==='zero' ? 0 : 2;
+  const base = txModel();
+  // sheet-level secondary count = corrected transactions currently awaiting this reviewer's decision (B01)
+  const n = base.state==='zero' ? 0 : 1;
   const sr = $('#sheetReturned');
-  sr.textContent = n===0 ? '' : (n===1 ? t('returned1') : t('returned2').replace(/\d+/, fmtN(n)));
+  sr.textContent = n===0 ? '' : t(n===1?'awaiting1':'awaiting2');
   sr.hidden = n===0;
-  // list
+  // build the sheet's current-revision transactions (mixed = at least one initial + one corrected)
+  let cards;
+  if(base.state==='mixed'){
+    const initial = {...base, isCorrected:false, effective:[], historical:[], returnInfo:null};
+    cards = [initial, base];
+  } else if(base.state==='zero'){
+    cards = [{...base, isCorrected:false, effective:[], historical:[], returnInfo:null}];
+  } else {
+    cards = [base];
+  }
   const list = $('#txList');
-  list.innerHTML = card(m,0) + (m.state==='mixed' ? card({...m, isCorrected:true, statusAwait:'statusAwait'},1) : '');
+  list.innerHTML = cards.map((c,i)=>card(c,i)).join('');
   wireExpand();
+  applyFilter();
 }
 
 function wireExpand(){
@@ -460,10 +533,8 @@ document.querySelectorAll('.chip[data-filter]').forEach(c=>{
   c.addEventListener('click',()=>{
     document.querySelectorAll('.chip[data-filter]').forEach(x=>x.classList.remove('active'));
     c.classList.add('active');
-    // demo only: initial vs corrected filtering is illustrative
-    const f = c.getAttribute('data-filter');
-    const cards = document.querySelectorAll('#txList .tx-card');
-    cards.forEach((el,i)=>{ el.hidden = (f==='initial' && i===1) || (f==='corrected' && i===0 && cards.length>1); });
+    currentFilter = c.getAttribute('data-filter');
+    applyFilter();
   });
 });
 

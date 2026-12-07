@@ -4,7 +4,7 @@
 **Design package:** UX-012-01 (US1 only)
 **Work type:** Standalone interactive UX prototype (design activity, not implementation)
 **Artifact:** `docs/UI/012-returned-transaction-management/01-purchaser-returns.html`
-**Owner visual approval status:** **PENDING**
+**Owner visual approval status:** **APPROVED (2026-12-04)** — see the canonical record in `specs/012-returned-transaction-management/plan.md` (Constitution VII) and §11 below.
 
 ---
 

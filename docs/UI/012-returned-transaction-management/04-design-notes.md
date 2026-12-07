@@ -4,8 +4,8 @@
 **Design package:** UX-012-04 (US4 only)
 **Work type:** Standalone read-only UX prototype (design activity, not implementation)
 **Artifact:** `docs/UI/012-returned-transaction-management/04-revision-comparison.html`
-**Owner visual approval status:** **PENDING**
-**Owner decision gate:** **OPEN** — decision-to-revision association requires an additive contract field (see §5).
+**Owner visual approval status:** **APPROVED (2026-12-07)** — see the canonical record in `specs/012-returned-transaction-management/plan.md` (Constitution VII) and §12 below. Earlier "PENDING" lines in this file are historical per-round records, preserved as evidence and superseded by this approval.
+**Owner decision gate:** **RESOLVED (Option A, 2026-12-06)** — optional additive `revisionId` on `Decision` and `AuditEvent` is **approved**; production contract implementation is **pending** (see §5).
 
 ---
 
@@ -66,29 +66,27 @@ Internal domain objects **do** carry the association (`WorkflowDecision.revision
 authorized responses without a heuristic (e.g. timestamp matching), which would be fabrication and
 is prohibited.
 
-## 5. Contract gap requiring owner decision (OPEN)
+## 5. Contract status — approved, implementation pending (Option A, 2026-12-06)
 
-FR-012-064 and SC-012-006 require each historical return reason and decision to be **clearly
-associated with the revision it belongs to**. The verified contract cannot support this:
+FR-012-064 and SC-012-006 require each historical return reason and decision to be **associated
+with the revision it belongs to**. Status:
 
-1. No association is fabricated in the design; the prototype shows `revision association
-   unavailable` for decisions.
-2. The API contract is **not** modified by this batch.
-3. No new endpoint is added.
-4. Missing field, with source evidence: public `Decision` lacks `revisionId`
-   (`api.ts:683-690`, `ocs-api.yaml:2770-2779`); public `AuditEvent` lacks `revisionId`
-   (`api.ts:668-678`, `ocs-api.yaml:2828-2862`); `TransactionPayloadFormatter::decision()` drops the
-   internal `WorkflowDecision.revisionId` (`:518-531`).
-5. Smallest backward-compatible additive option (proposal only): add an **optional**
-   `revisionId: uuid` to the `Decision` schema and to the `AuditEvent` schema. Optional = additive
-   and backward-compatible; existing consumers are unaffected.
-6. **Stop and request owner approval** before technical planning assumes this additional field. The
-   B01 approval covers only `correctedAwaitingDecisionCount` and is **not** blanket authorization for
-   this field.
+1. The product owner **approved Option A** (2026-12-06, spec 012 Clarifications): an **optional**
+   `revisionId: uuid` on the `Decision` schema and on the `AuditEvent` schema is authorized as an
+   additive, backward-compatible property.
+2. **Production contract implementation is pending.** The live responses do **not** yet deliver
+   `revisionId`: public `Decision` lacks it (`api.ts:683-690`, `ocs-api.yaml:2770-2779`); public
+   `AuditEvent` lacks it (`api.ts:668-678`, `ocs-api.yaml:2828-2862`); `TransactionPayloadFormatter::decision()`
+   drops the internal `WorkflowDecision.revisionId` (`:518-531`).
+3. The prototype therefore demonstrates **both** states: (1) revision association **available** when
+   an explicit `revisionId` is delivered, and (2) revision association **unavailable** (honest state)
+   when it is not.
+4. Association is **never** inferred from chronological ordering or timestamps, and **never**
+   fabricated.
+5. The API contract is **not** modified by this batch and no new endpoint is added.
 
-Until the owner approves the additive `revisionId`, US4's decision-to-revision association
-(FR-012-064, SC-012-006) is only partially satisfiable and MUST be planned with the honest
-unavailable state, not with a fabricated association.
+Until the additive `revisionId` is implemented and delivered, US4's decision-to-revision association
+(FR-012-064, SC-012-006) is shown with the honest unavailable state where the identifier is absent.
 
 ## 6. Authorization and unavailable states
 
@@ -116,3 +114,72 @@ Owner visual approval remains **PENDING**; the §5 contract decision remains **O
 
 No production source, API, schema, permission, workflow, or settlement change. No change to
 UX-012-01/02. No new manager page or modal tab. No Git writes.
+---
+
+## §10 — Round 2: Design corrections (owner-authorized)
+
+**Owner visual approval status:** Round 1 is **approved** for architecture; this round corrects the
+prototype per the owner's review and the Option A contract status. **Design-only** — it does not
+authorize application or contract implementation. Round 1 evidence
+(`artifacts/visual-review/ux012-04/round-1/`) is preserved unchanged; this round creates a separate
+`artifacts/visual-review/ux012-04/round-2/` evidence set. No new manager page, no new modal tab, no
+editing of historical data.
+
+### 10.1 Corrections applied
+
+| ID | Correction | Before → After |
+|----|-----------|----------------|
+| A | Contract approval status | "OWNER DECISION REQUIRED / OPEN" removed. Now: optional `Decision.revisionId` and `AuditEvent.revisionId` are **approved** (Option A, 2026-12-06); production implementation **pending**; association without a delivered `revisionId` is **unavailable**. A demo control shows **both** available and unavailable association; association is never inferred from ordering/timestamps. |
+| B | Historical decision presentation | Single hard-coded RETURN card → multiple correction cycles with multiple historical decisions (APPROVE / REJECT / RETURN), returning stage, reviewer identity + role, timestamp, return reason, and revision association when an explicit `revisionId` exists. Decisions and audit events are distinguishable (decision vs audit-event tags). Unavailable association shown honestly. |
+| C | Evidence comparison | `replaced` was always empty. Now an **explicit** replacement relationship in the fixture (`r1 → r3`) plus added, removed, and unchanged evidence; two unrelated files are never treated as a replacement by inference. |
+| D | Revision comparison | Unchanged — the approved adjacent-pair before/after model is preserved (US4 FR-012-061/062); no new selection interaction introduced. |
+| E | Persian localization | `تفاضت مدرک‌ها` → `تغییرات مدارک`; remaining fa labels reviewed for consistency. |
+| F | Architecture preserved | No new manager page, modal tab, or historical-data editing; no production/contract assumptions beyond the approved spec. |
+
+### 10.2 Verification (Round 2)
+
+Official Google Chrome (`channel: 'chrome'`), value-level assertions, `lang`/`dir` asserted before
+each screenshot, no page-level horizontal overflow, 0 console/page errors. Screenshots under
+`artifacts/visual-review/ux012-04/round-2/` (12 files). Owner visual approval remains **PENDING**;
+production contract implementation of the approved `revisionId` fields remains future planned work.
+
+---
+
+## §11 — Round 3: Design corrections (owner-authorized)
+
+**Owner visual approval status:** Round 2 direction **approved**; this round applies the owner's limited
+corrections. **Design-only** — no application or contract implementation. Round 1–2 evidence is
+preserved; this round creates `artifacts/visual-review/ux012-04/round-3/`. No new manager page, modal
+tab, or historical-data editing.
+
+### 11.1 Corrections applied
+
+| ID | Correction | Before → After |
+|----|-----------|----------------|
+| C | Revision association fixtures (UUID model) | Integer `rev` used as the association. Now each revision fixture carries a valid UUID `id`; decision and audit-event fixtures carry an **optional `revisionId` UUID**; the displayed revision number is resolved by matching that UUID against the revision fixtures. Available scenario uses explicit UUID references; unavailable scenario omits the association; an unmatched/unknown UUID yields an honest unavailable state. No inference from order, timestamps, or array position (FR-012-064/065/066). |
+| D | Date consistency | Persian/English pairs corrected to the same calendar date: `2026-09-20`=`۱۴۰۵/۰۶/۲۹`, `2026-09-21`=`۱۴۰۵/۰۶/۳۰`, `2026-09-22`=`۱۴۰۵/۰۶/۳۱`; contract-status note date `2026-12-06`=`۱۴۰۵/۰۹/۱۵`. Verified with `Intl.DateTimeFormat('fa-IR-u-ca-persian')`. |
+| E | Persian localization | Untranslated expense type `Travel` → `سفر` (new `travel` i18n key); nearby labels reviewed, no other untranslated values found. |
+
+### 11.2 Verification (Round 3)
+
+Official Google Chrome (`channel: 'chrome'`), value-level assertions, `lang`/`dir` asserted before
+each screenshot, no page-level horizontal overflow, 0 console/page errors. Evidence under
+`artifacts/visual-review/ux012-04/round-3/`; production
+implementation of the approved `revisionId` fields remains future planned work.
+
+---
+
+## §12 — Round 4: Final corrections and approval
+
+**Owner visual approval status:** Round 3 direction **approved**; this round applies the owner's final
+limited corrections. **Design-only** — no application or contract implementation. Round 1–3 evidence
+is preserved; this round creates `artifacts/visual-review/ux012-04/round-4/`. No new manager page,
+modal tab, or historical-data editing.
+
+### 12.1 Approval record
+
+- **Status:** UX-012-04 (US4 revision history and comparison, read-only) — **owner visual approval granted** on the Round 4 design (`04-revision-comparison.html`).
+- **Approval date:** 2026-12-07.
+- **Canonical record:** `specs/012-returned-transaction-management/plan.md` (Constitution VII per-design approval table).
+- **Evidence:** `artifacts/visual-review/ux012-04/round-4/`.
+- **Prototype approval is not production acceptance.** Production contract implementation of the approved `revisionId` fields remains future planned work; final production acceptance remains a separate owner gate.

@@ -4,7 +4,7 @@
 **Design package:** UX-012-02 (US2 only)
 **Work type:** Standalone interactive UX prototype (design activity, not implementation)
 **Artifact:** `docs/UI/012-returned-transaction-management/02-purchaser-correction.html`
-**Owner visual approval status:** **PENDING**
+**Owner visual approval status:** **APPROVED (2026-12-05)** — see the canonical record in `specs/012-returned-transaction-management/plan.md` (Constitution VII) and §14 below.
 
 ---
 
@@ -293,5 +293,14 @@ schema/permission/workflow/settlement/test changes; no dependencies; no UX-012-0
 
 **Verification:** 13/13 final-polish assertions passed in Google Chrome (`chrome`), 0 console
 errors. New evidence: `artifacts/visual-review/ux012-prototype-regressions/rev4/04-fa-conflict-localized-final.png`,
-`…/05-xss-filename-literal-visible.png` (prior rev4 screenshots preserved). Owner visual
-approval remains **PENDING**.
+`…/05-xss-filename-literal-visible.png` (prior rev4 screenshots preserved). Final-polish verification complete in Google Chrome (`chrome`).
+
+---
+
+## 14. UX-012-02 approval record
+
+- **Status:** UX-012-02 (US2 purchaser correction, `02-purchaser-correction.html`) — **final owner visual approval granted** following the final visual-polish report (§13).
+- **Approval date:** 2026-12-05.
+- **Canonical record:** `specs/012-returned-transaction-management/plan.md` (Constitution VII per-design approval table).
+- **Evidence:** `02-purchaser-correction.html`; `artifacts/visual-review/ux012-prototype-regressions/rev4/`.
+- **Prototype approval is not production acceptance.** Final production acceptance remains a separate owner gate.

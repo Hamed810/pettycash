@@ -1,0 +1,618 @@
+# Tasks: Returned Transaction Management and Re-review (Feature 012)
+
+**Input**: Design documents from `/specs/012-returned-transaction-management/`
+
+**Prerequisites**: plan.md (required), spec.md (required), research.md, data-model.md, contracts/feature-012-contract-delta.md, quickstart.md
+
+**Tests**: Required regression tests are included per the mission and plan testing strategy (PHPUnit contract/integration, Vitest component, Playwright Chrome acceptance). Test tasks are marked and sequenced with the code they protect.
+
+**Organization**: Tasks are grouped by user story (US1–US4) to enable independent implementation and testing. Phases 1–2 are shared prerequisites; Phase 7 is cross-cutting quality.
+
+**Path conventions**: Nextcloud backend `lib/` (namespace `OCA\PettyCash`), Vue SPA source `src/`, localization `l10n/`, browser tests `tests/E2E/`, visual evidence `artifacts/visual-review/`.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no incomplete dependencies).
+- **[Story]**: User story label (US1–US4) for traceability.
+- Each task lists Category, requirement refs (FR/SC), dependencies, acceptance, regression tests, and verification.
+
+---
+
+## Phase 1: Setup (Shared Environment)
+
+**Purpose**: Confirm the existing application baseline and toolchain; no project initialization (the Nextcloud app already exists).
+
+- [ ] T001 Confirm environment and green baseline (no code change) — Category: Setup
+  - Files: none (verification only)
+  - Refs: All FR/SC (baseline); Constitution V
+  - Dependencies: none
+  - Acceptance: `git branch --show-current` = `main`; `npm run check` passes on the untouched tree; `scripts/dev/phpunit` baseline passes; B01/B02/B03 present and green
+  - Regression tests: none (baseline confirmation)
+  - Verification: `npm run check`; `scripts/dev/phpunit`
+
+- [x] T002 [P] Confirm reusable-component inventory and no-parallel-implementation rule — Category: Setup
+  - Files: read-only (`src/views/reviews/ReturnsQueueView.vue`, `src/views/transactions/TransactionFormView.vue`, `src/components/common/CalendarDatePicker.vue`, `src/components/evidence/*`, `src/components/shared/UnsavedChangesDialog.vue`, `src/composables/useUnsavedChangesGuard.ts`, `src/components/audit/RevisionHistory.vue`, `src/components/review/*`, `src/utils/money.ts`)
+  - Refs: FR-012-029/082; plan Structure Decision
+  - Dependencies: none
+  - Acceptance: inventory recorded; each later task reuses these components rather than creating parallel ones
+  - Regression tests: none
+  - Verification: inspection note in task report
+
+---
+
+## Phase 2: Foundational — Additive API Plumbing (Blocking Prerequisites)
+
+**Purpose**: Implement the three owner-approved optional additive fields (contract schema, backend projection/serialization, frontend typing, contract/integration tests). Blocks US1 (needs `sheetTitle`) and US4 (needs `revisionId`). All three properties MUST remain optional and not in any `required` list; no new endpoint; no authorization change (FR-012-083).
+
+- [ ] T003 Add optional `Decision.revisionId` to the canonical contract — Category: Contract
+  - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`Decision`, L2770)
+  - Refs: FR-012-064/065/083; SC-012-006
+  - Dependencies: T001
+  - Acceptance: `Decision` gains `revisionId: { type: string, format: uuid }`, not added to `required`; additive/backward-compatible
+  - Regression tests: contract schema test (T010)
+  - Verification: `scripts/dev/phpunit tests/Contract`
+
+- [ ] T004 Add optional `AuditEvent.revisionId` to the canonical contract — Category: Contract
+  - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`AuditEvent`, L2828)
+  - Refs: FR-012-065/083; SC-012-006
+  - Dependencies: T003 (same file, sequential)
+  - Acceptance: `AuditEvent` gains `revisionId: { type: string, format: uuid }`, not required; additive
+  - Regression tests: contract schema test (T010)
+  - Verification: `scripts/dev/phpunit tests/Contract`
+
+- [ ] T005 Add optional `sheetTitle` to the `/returns` item in the canonical contract — Category: Contract
+  - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`TransactionSummary`, L2314; `/returns`, L1109)
+  - Refs: FR-012-004/083
+  - Dependencies: T004 (same file, sequential)
+  - Acceptance: `TransactionSummary` gains `sheetTitle: { type: string }`, not required; additive; existing `sheetId` unchanged
+  - Regression tests: contract schema test (T010)
+  - Verification: `scripts/dev/phpunit tests/Contract`
+
+- [ ] T006 Populate `revisionId` in the decision projection — Category: Backend
+  - Files: `lib/Infrastructure/Http/TransactionPayloadFormatter.php` (`decision()`, L518)
+  - Refs: FR-012-064/065
+  - Dependencies: T003
+  - Acceptance: `decision()` emits `revisionId` from `WorkflowDecision.revisionId` when present; omitted when absent; no other field changes
+  - Regression tests: PHPUnit projection test (T010)
+  - Verification: `scripts/dev/phpunit`
+
+- [ ] T007 [P] Populate `revisionId` in the audit projection — Category: Backend
+  - Files: `lib/Controller/AuditController.php` — `timeline()` assembles the public `GET /transactions/{id}/audit` response (L76–101); `formatAuditEvent()` is the serialization method (L109–126); the internal revision identifier is `AuditEvent.revisionId` (`lib/Domain/Audit/AuditEvent.php:15`)
+  - Refs: FR-012-065; contract-delta §2.2
+  - Dependencies: T004
+  - Acceptance: `timeline()` emits `revisionId` from `AuditEvent.revisionId` in `formatAuditEvent()` when present; omitted when absent; `formatRevision()` is unchanged; no new controller or formatter introduced
+  - Regression tests: PHPUnit audit test (T010)
+  - Verification: `scripts/dev/phpunit`
+
+- [ ] T008 Attach optional `sheetTitle` to `GET /returns` items — Category: Backend
+  - Files: `lib/Controller/ReviewController.php` (`returns()`, L308; reuse `financeSheetMetadataBySheets` pattern L617–645)
+  - Refs: FR-012-004
+  - Dependencies: T005
+  - Acceptance: each `/returns` item carries `sheetTitle` from the authoritative `ExpenseSheet::title`; never inferred from descriptions; authorization unchanged; no new endpoint
+  - Regression tests: PHPUnit returns-queue test (T010)
+  - Verification: `scripts/dev/phpunit`; `scripts/dev/opcache-settle` before any live-HTTP check
+
+- [ ] T009 Add frontend types for the additive fields — Category: Frontend
+  - Files: `src/types/api.ts` (`Decision` L683, `AuditEvent` L668; `TransactionSummary.sheetTitle?` L233 already present)
+  - Refs: FR-012-004/064/065
+  - Dependencies: T003, T004, T005
+  - Acceptance: `revisionId?: string` on `Decision` and `AuditEvent`; `sheetTitle?: string` available on `TransactionSummary`; all optional
+  - Regression tests: `vue-tsc` typecheck (T010)
+  - Verification: `npm run typecheck`
+
+- [ ] T010 [P] Contract + integration tests for the three additive fields — Category: Testing
+  - Files: `tests/Contract/` (schema optionality), `tests/` PHPUnit (formatter/returns projections)
+  - Refs: FR-012-004/064/065/083; SC-012-006
+  - Dependencies: T006, T007, T008, T009
+  - Acceptance: schema allows optional fields; `decision()`/audit/`/returns` emit them; `/returns` `sheetTitle` equals the owning sheet title; existing clients unaffected
+  - Regression tests: this task IS the regression suite
+  - Verification: `scripts/dev/phpunit tests/Contract`; `scripts/dev/phpunit`
+
+**Checkpoint**: Additive API plumbing complete and tested — US1 and US4 can proceed.
+
+---
+
+## Phase 3: User Story 1 — Purchaser Returns Queue (Priority: P1) 🎯 MVP
+
+**Goal**: A single workspace listing the purchaser's returned transactions with four primary summary cards, search/filter/sort/pagination, full return context, and view/correct actions.
+
+**Independent Test**: With a fixture of returned transactions from all three stages, verify per-row identity + return context, four invariant summary counts, filter/sort/pagination before pagination, card filter behavior, action gating, and honest states in `fa` RTL and `en` LTR at desktop and 390px.
+
+- [ ] T011 [US1] Create four summary cards component — Category: Frontend
+  - Files: `src/components/review/ReturnsSummaryCards.vue` (new), consumed by `src/views/reviews/ReturnsQueueView.vue`
+  - Refs: FR-012-002/014–019; SC-012-011
+  - Dependencies: T008, T009
+  - Acceptance: exactly four cards (Total; Cost Center; Senior; Finance); counts over the authoritative set, invariant to search/filter/sort/pagination; stage cards apply/clear the return-stage filter, Total clears it, unrelated filters preserved, pagination resets; no monetary aggregation
+  - Regression tests: Vitest (T018)
+  - Verification: `npm run test`
+
+- [ ] T012 [US1] Add search/filter/sort/pagination toolbar and state preservation — Category: Frontend
+  - Files: `src/views/reviews/ReturnsQueueView.vue`, `src/stores/reviews.ts`, `src/services/reviewsApi.ts`
+  - Refs: FR-012-003/016/018; SC-012-001/011
+  - Dependencies: T011
+  - Acceptance: search over description + transaction id + sheet id; filters returning stage, cost center, date range; sort default most-recent-return-first; clear; result count; filtering/sorting before pagination; page/filter/sort preserved across view/correct round trip
+  - Regression tests: Vitest (T018)
+  - Verification: `npm run test`
+
+- [ ] T013 [US1] Extend row columns with return context and sheet title — Category: Frontend
+  - Files: `src/components/review/queueColumns.ts`, `src/views/reviews/ReturnsQueueView.vue`
+  - Refs: FR-012-004–009; SC-012-001
+  - Dependencies: T012
+  - Acceptance: each row shows transaction id, owning sheet id + `sheetTitle`, description, amount+currency, cost center, returning stage, returning reviewer identity+role (when authorized), return reason, return timestamp (from `latestDecision`); `View` action remains available for transactions within authorized purchaser visibility; `Correct` action is offered only when `allowedActions.canCorrect === true` AND the transaction is awaiting correction; correction eligibility does not depend on the owning sheet being `OPEN`; a missing or false correction permission never enables correction; server-authoritative authorization is unchanged
+  - Regression tests: Vitest (T018)
+  - Verification: `npm run test`
+
+- [ ] T014 [US1] Add loading/empty/error+retry/permission states and 409/422/404 refetch — Category: Frontend
+  - Files: `src/views/reviews/ReturnsQueueView.vue`, `src/stores/reviews.ts`
+  - Refs: FR-012-009/010/012/013; SC-012-010
+  - Dependencies: T013
+  - Acceptance: distinct loading, empty, error+retry, permission-restricted (no data) states; `409/422/404` triggers refetch and stale action disappears; sheet/transaction state read independently; `View` remains available within authorized purchaser visibility; `Correct` disappears when `allowedActions.canCorrect` is missing/false or the transaction is not awaiting correction; no client-inferred authorization expansion
+  - Regression tests: Vitest (T018)
+  - Verification: `npm run test`
+
+- [ ] T015 [US1] Integrate Jalali/Gregorian date-range filter — Category: Frontend
+  - Files: `src/views/reviews/ReturnsQueueView.vue` (uses `src/components/common/CalendarDatePicker.vue`)
+  - Refs: FR-012-003; research D6
+  - Dependencies: T012
+  - Acceptance: Persian UI selects Jalali, English selects Gregorian; equivalent dates produce identical ISO filtering
+  - Regression tests: Vitest (T018)
+  - Verification: `npm run test`
+
+- [ ] T016 [US1] Content-width responsive toolbar (incl. 1201px) and 390px no-scroll — Category: Frontend
+  - Files: `src/views/reviews/ReturnsQueueView.vue` (styles)
+  - Refs: FR-012-011; SC-012-009; research D7
+  - Dependencies: T014
+  - Acceptance: toolbar wraps by content width (incl. 1201px) with no clipped controls; no horizontal scroll at 390px in both languages
+  - Regression tests: Playwright (T019)
+  - Verification: `npm run test:e2e`
+
+- [ ] T017 [P] [US1] Add fa/en localization keys — Category: Frontend
+  - Files: `l10n/fa.json`, `l10n/en.json`
+  - Refs: FR-012-011/082
+  - Dependencies: T011, T012
+  - Acceptance: cards/toolbar/states/columns localized in `fa` and `en`; no hardcoded text
+  - Regression tests: Vitest (T018)
+  - Verification: `npm run test`
+
+- [ ] T018 [US1] Vitest component tests for US1 — Category: Testing
+  - Files: `src/views/reviews/__tests__/ReturnsQueueView.spec.ts`, `src/components/review/__tests__/ReturnsSummaryCards.spec.ts`
+  - Refs: FR-012-001–019; SC-012-001/009/010/011
+  - Dependencies: T016, T017
+  - Acceptance: counts invariant; card filter apply/clear; state preservation; states; refetch; date equivalence; **component-level authorization regression**: `View` rendered for every authorized row, `Correct` rendered only when `allowedActions.canCorrect === true` and status is awaiting correction, `Correct` absent when `canCorrect` is missing/false or status is not awaiting correction, no dependence on sheet `OPEN`, server-authoritative gating unchanged
+  - Regression tests: this task IS the regression suite
+  - Verification: `npm run test`
+
+- [ ] T019 [US1] Playwright Chrome acceptance for US1 — Category: Testing
+  - Files: `tests/E2E/012-us1-returns-queue.spec.ts`; evidence `artifacts/visual-review/012-us1/<iteration>/`
+  - Refs: SC-012-001/009/011
+  - Dependencies: T018
+  - Acceptance: `{ browserName: 'chromium', channel: 'chrome' }`; desktop + 390px; `fa` RTL + `en` LTR; keyboard visible focus; no 390px h-scroll; meaning not color-only; zero console errors; screenshots cited by repo-relative path
+  - Regression tests: this task IS the acceptance suite
+  - Verification: `npm run test:e2e`
+
+**Checkpoint**: US1 independently functional and testable (MVP).
+
+---
+
+## Phase 4: User Story 2 — Purchaser Correction (Priority: P1)
+
+**Goal**: The canonical correction experience with prominent return context, draft lifecycle, evidence management, precision validation, unsaved-change protection, 409 recovery, and resubmit that restarts review at Cost Center.
+
+**Independent Test**: Start a correction, confirm return context, edit fields, save a draft, attempt to leave with unsaved changes, simulate 409, attach/remove evidence, resubmit receipt-exempt (succeeds) and receipt-required without receipt (refused naming offenders), confirm prior revision/decisions retained and review restarts at Cost Center.
+
+- [ ] T020 [US2] Confirm canonical correction path and draft lifecycle — Category: Frontend
+  - Files: `src/views/transactions/TransactionFormView.vue`
+  - Refs: FR-012-020/021/023/029
+  - Dependencies: Phase 2
+  - Acceptance: `POST /correction`, `PATCH`, `POST /resubmit` reused; draft persisted as working correction (not an official revision); no parallel path
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T021 [P] [US2] Prominent return panel and read-only historical decisions — Category: Frontend
+  - Files: `src/views/transactions/TransactionFormView.vue`
+  - Refs: FR-012-020; SC-012-002
+  - Dependencies: T020
+  - Acceptance: return reason, reviewer, stage, timestamp prominent; authorized historical decisions read-only
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T022 [P] [US2] Evidence lifecycle (upload/preview/download/add/remove) — Category: Frontend
+  - Files: `src/components/evidence/EvidenceList.vue`, `EvidenceUploader.vue`, `EvidencePreview.vue`
+  - Refs: FR-012-022
+  - Dependencies: T020
+  - Acceptance: inline-safe preview only for authorized safe types; non-safe download-only; add/remove when authorized; no rewrite of stored evidence
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T023 [US2] Financial input precision validation — Category: Frontend
+  - Files: `src/views/transactions/TransactionFormView.vue`, `src/utils/money.ts`
+  - Refs: FR-012-021/024
+  - Dependencies: T020
+  - Acceptance: amount stored as integer minor units; major-unit input parsed deterministically; rejects excess precision/non-numeric; converts Persian/Arabic digits; currency read-only
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T024 [US2] Conditional receipt rule at resubmit — Category: Frontend
+  - Files: `src/views/transactions/TransactionFormView.vue`
+  - Refs: FR-012-024; SC-012-003
+  - Dependencies: T023
+  - Acceptance: receipt-required type with no active receipt refused, `422` names every offending transaction; receipt-exempt type not refused for that reason
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T025 [US2] Unsaved-change protection — Category: Frontend
+  - Files: `src/components/shared/UnsavedChangesDialog.vue`, `src/composables/useUnsavedChangesGuard.ts`, `src/views/transactions/TransactionFormView.vue`
+  - Refs: FR-012-025; SC-012-008
+  - Dependencies: T020
+  - Acceptance: guard on cancel/Escape/in-app nav/browser back/tab close/reload; pristine form no prompt; Escape = Stay; no field merge on 409
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T026 [US2] HTTP 409 recovery — Category: Frontend
+  - Files: `src/views/transactions/TransactionFormView.vue`
+  - Refs: FR-012-026; SC-012-007
+  - Dependencies: T025
+  - Acceptance: 409 refetches stored values, explains conflict, retry with fresh version succeeds; no merge
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T027 [US2] Revision-history entry from correction — Category: Frontend
+  - Files: `src/components/audit/RevisionHistory.vue` (entry wired from `TransactionFormView.vue`)
+  - Refs: FR-012-028
+  - Dependencies: T020
+  - Acceptance: authorized revision history reachable from the correction experience
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T028 [P] [US2] Add fa/en localization keys — Category: Frontend
+  - Files: `l10n/fa.json`, `l10n/en.json`
+  - Refs: FR-012-082
+  - Dependencies: T021
+  - Acceptance: return panel/states localized; no hardcoded text
+  - Regression tests: Vitest (T029)
+  - Verification: `npm run test`
+
+- [ ] T029 [US2] Vitest tests for US2 — Category: Testing
+  - Files: `src/views/transactions/__tests__/TransactionFormView.correction.spec.ts`
+  - Refs: FR-012-020–030; SC-012-002/003/007/008
+  - Dependencies: T026, T027, T028
+  - Acceptance: draft vs resubmit; receipt refusal; guard; 409; evidence; precision
+  - Regression tests: this task IS the regression suite
+  - Verification: `npm run test`
+
+- [ ] T030 [US2] Playwright Chrome acceptance for US2 — Category: Testing
+  - Files: `tests/E2E/012-us2-correction.spec.ts`; evidence `artifacts/visual-review/012-us2/<iteration>/`
+  - Refs: SC-012-002/003/007/008/009
+  - Dependencies: T029
+  - Acceptance: Chrome channel; desktop + 390px; `fa`/`en`; keyboard; no 390px h-scroll; zero console errors; screenshots cited
+  - Regression tests: this task IS the acceptance suite
+  - Verification: `npm run test:e2e`
+
+**Checkpoint**: US1 and US2 independently functional.
+
+---
+
+## Phase 5: User Story 3 — Management Re-review (Priority: P1, minimal-additive)
+
+**Goal**: Minimal additive returned-transaction presentation inside the existing Cost Center, Senior, and Finance review interfaces. Preserve manager architecture; no broad redesign; no new primary status.
+
+**Independent Test**: For each role, a mixed sheet shows the secondary count (corrected only, requiring that reviewer's decision), per-card corrected indicator + revision, the three filters, effective-vs-historical decisions, and honest unavailable return detail; eligibility and Finance retention unchanged.
+
+- [ ] T031 [US3] Corrected/resubmitted badge + revision chip on the transaction card — Category: Frontend
+  - Files: `src/components/review/TransactionReviewCard.vue`
+  - Refs: FR-012-042/043/048; SC-012-004
+  - Dependencies: Phase 2
+  - Acceptance: supplementary `↺ Corrected / resubmitted` badge + `rev N` (from `activeRevision.number`); not a workflow status; superseded revisions not double-counted
+  - Regression tests: Vitest (T039)
+  - Verification: `npm run test`
+
+- [ ] T032 [P] [US3] Inline return-information section — Category: Frontend
+  - Files: `src/components/review/TransactionInlineDetail.vue`
+  - Refs: FR-012-044/050/052/053; SC-012-010/012
+  - Dependencies: T031
+  - Acceptance: returning stage, reviewer identity/role, reason, timestamp, returned revision shown to the extent authorized; honest `Unavailable` otherwise; no unauthorized draft; corrected/resubmitted identification and authorized return-information fields presented independently of which reviewer role returned the transaction (FR-012-052); cross-stage combinations verified (Cost Center, Senior, Finance returners × each reviewing role); existing role-specific eligibility and authorization preserved; the approved restricted return-stage visibility clarification preserved (returning stage may remain visible when other return fields are restricted); restricted identity, reviewer role, reason, timestamp and returned revision each independently protected; no information inferred or fabricated
+  - Regression tests: Vitest (T039)
+  - Verification: `npm run test`
+
+- [ ] T033 [US3] Three transaction filters (All / Initial / Corrected) — Category: Frontend
+  - Files: `src/components/review/SheetDetailsModal.vue`
+  - Refs: FR-012-045; SC-012-004
+  - Dependencies: T031
+  - Acceptance: All = Initial ∪ Corrected (no overlap/duplicates); Initial and Corrected mutually exclusive; result count updates
+  - Regression tests: Vitest (T039)
+  - Verification: `npm run test`
+
+- [ ] T034 [P] [US3] Verify effective-vs-historical + tri-state (B02/B03 baseline) with regression assertions — Category: Testing
+  - Files: `src/components/review/__tests__/PriorDecisionHistory.spec.ts`
+  - Refs: FR-012-046/047; SC-012-005
+  - Dependencies: T033
+  - Acceptance: `undefined` → unavailable, `[]` → no decision yet, delivered → effective; superseded approval never effective; no code change to shipped behavior
+  - Regression tests: this task IS the regression suite
+  - Verification: `npm run test`
+
+- [ ] T035 [US3] Minimal additive wiring in Cost Center review — Category: Frontend
+  - Files: `src/views/reviews/CostCenterQueueView.vue`
+  - Refs: FR-012-040/041/054
+  - Dependencies: T032, T033
+  - Acceptance: secondary count consumes `correctedAwaitingDecisionCount` (B01); card badge + return-info + filters present; architecture unchanged
+  - Regression tests: Vitest (T039)
+  - Verification: `npm run test`
+
+- [ ] T036 [P] [US3] Minimal additive wiring in Senior review — Category: Frontend
+  - Files: `src/views/reviews/SeniorQueueView.vue`
+  - Refs: FR-012-040/041/054
+  - Dependencies: T032, T033
+  - Acceptance: same minimal additive elements; Senior eligibility unchanged
+  - Regression tests: Vitest (T039)
+  - Verification: `npm run test`
+
+- [ ] T037 [P] [US3] Minimal additive wiring in Finance review — Category: Frontend
+  - Files: `src/views/reviews/FinanceQueueView.vue`
+  - Refs: FR-012-040/041/049/054
+  - Dependencies: T032, T033
+  - Acceptance: same minimal additive elements; Finance retention (FR-009-038/040) and settlement (FR-011-004/007) preserved; `Awaiting correction` behavior unchanged
+  - Regression tests: Vitest (T039)
+  - Verification: `npm run test`
+
+- [ ] T038 [P] [US3] Add fa/en localization keys — Category: Frontend
+  - Files: `l10n/fa.json`, `l10n/en.json`
+  - Refs: FR-012-051/082
+  - Dependencies: T031, T032, T033
+  - Acceptance: badge/return-info/filters localized; no hardcoded text
+  - Regression tests: Vitest (T039)
+  - Verification: `npm run test`
+
+- [ ] T039 [US3] Vitest tests for US3 — Category: Testing
+  - Files: `src/views/reviews/__tests__/re-review.spec.ts`, `src/components/review/__tests__/TransactionReviewCard.spec.ts`
+  - Refs: FR-012-040–054 (incl. explicit FR-012-052); SC-012-004/005/009/010/012
+  - Dependencies: T034, T035, T036, T037, T038
+  - Acceptance: count semantics per role; indicator; filter partition; effective-vs-historical; ineligible not counted/no action; Finance retention; **FR-012-052 regression assertions**: corrected/resubmitted identification consistent across Cost Center, Senior, and Finance reviewers; the original returning role alone never gates presentation of an authorized return-information field; cross-stage combinations (each returner role × each reviewing role) pass; role-specific eligibility and authorization preserved; restricted return-stage visibility clarification preserved; restricted identity/role/reason/timestamp/returned revision independently protected; no information inferred or fabricated; manager pages not redesigned
+  - Regression tests: this task IS the regression suite
+  - Verification: `npm run test`
+
+- [ ] T040 [US3] Playwright Chrome acceptance for US3 — Category: Testing
+  - Files: `tests/E2E/012-us3-rereview.spec.ts`; evidence `artifacts/visual-review/012-us3/<iteration>/`
+  - Refs: SC-012-004/005/009/010/012
+  - Dependencies: T039
+  - Acceptance: 3 roles × `fa`/`en` × desktop/390px; Chrome channel; keyboard; no 390px h-scroll; dark theme; zero console errors; screenshots cited
+  - Regression tests: this task IS the acceptance suite
+  - Verification: `npm run test:e2e`
+
+**Checkpoint**: US1, US2, US3 independently functional.
+
+---
+
+## Phase 6: User Story 4 — Revision History and Comparison (Priority: P2)
+
+**Goal**: A read-only revision timeline and before/after comparison with explicit decision/audit revision association, evidence differences, multiple cycles, and honest unavailable states.
+
+**Independent Test**: For a transaction with multiple cycles, compare adjacent revisions; changed fields called out in text; evidence diff shown; each decision/audit event associated to its revision (or honest unavailable); read-only; no unauthorized draft.
+
+- [ ] T041 [US4] Read-only revision timeline (active + superseded) — Category: Frontend
+  - Files: `src/components/audit/RevisionHistory.vue`
+  - Refs: FR-012-060/061/067
+  - Dependencies: Phase 2 (T009)
+  - Acceptance: active + each historical revision identified; read-only; no mutation
+  - Regression tests: Vitest (T047)
+  - Verification: `npm run test`
+
+- [ ] T042 [US4] Before/after field comparison with changed-field text tags — Category: Frontend
+  - Files: `src/components/audit/RevisionHistory.vue`
+  - Refs: FR-012-062; SC-012-006
+  - Dependencies: T041
+  - Acceptance: two-column compare; changed rows carry a text tag (not color-only)
+  - Regression tests: Vitest (T047)
+  - Verification: `npm run test`
+
+- [ ] T043 [US4] Evidence added/removed/replaced comparison — Category: Frontend
+  - Files: `src/components/audit/RevisionHistory.vue`
+  - Refs: FR-012-063
+  - Dependencies: T042
+  - Acceptance: added/removed/replaced shown to the extent authorized; restricted → `Unavailable`
+  - Regression tests: Vitest (T047)
+  - Verification: `npm run test`
+
+- [ ] T044 [US4] Decision/audit revision association with honest unavailable — Category: Frontend
+  - Files: `src/components/audit/RevisionHistory.vue`
+  - Refs: FR-012-064/065/066; SC-012-006/010
+  - Dependencies: T010, T043
+  - Acceptance: each decision associated via `Decision.revisionId`, each audit event via `AuditEvent.revisionId`; honest unavailable when absent; never inferred from order/timestamps
+  - Regression tests: Vitest (T047)
+  - Verification: `npm run test`
+
+- [ ] T045 [US4] Multiple correction cycles chronological presentation — Category: Frontend
+  - Files: `src/components/audit/RevisionHistory.vue`
+  - Refs: FR-012-065
+  - Dependencies: T044
+  - Acceptance: revisions and decisions presented chronologically and distinctly across ≥ 2 cycles
+  - Regression tests: Vitest (T047)
+  - Verification: `npm run test`
+
+- [ ] T046 [P] [US4] Add fa/en localization keys — Category: Frontend
+  - Files: `l10n/fa.json`, `l10n/en.json`
+  - Refs: FR-012-082
+  - Dependencies: T041
+  - Acceptance: comparison labels localized; no hardcoded text
+  - Regression tests: Vitest (T047)
+  - Verification: `npm run test`
+
+- [ ] T047 [US4] Vitest tests for US4 — Category: Testing
+  - Files: `src/components/audit/__tests__/RevisionHistory.spec.ts`
+  - Refs: FR-012-060–068; SC-012-006/010
+  - Dependencies: T045, T046
+  - Acceptance: timeline; changed fields; evidence diff; association/unavailable; read-only; no unauthorized draft
+  - Regression tests: this task IS the regression suite
+  - Verification: `npm run test`
+
+- [ ] T048 [US4] Playwright Chrome acceptance for US4 — Category: Testing
+  - Files: `tests/E2E/012-us4-revision-comparison.spec.ts`; evidence `artifacts/visual-review/012-us4/<iteration>/`
+  - Refs: SC-012-006/009/010
+  - Dependencies: T047
+  - Acceptance: Chrome channel; desktop + 390px; `fa`/`en`; keyboard; no 390px h-scroll; zero console errors; screenshots cited
+  - Regression tests: this task IS the acceptance suite
+  - Verification: `npm run test:e2e`
+
+**Checkpoint**: All four user stories independently functional.
+
+---
+
+## Phase 7: Polish & Cross-Cutting Concerns
+
+**Purpose**: Cross-cutting quality gates spanning all stories (dates, RTL/LTR, responsive, dark theme, accessibility, full gates, quickstart validation).
+
+- [ ] T049 [P] Verify `CalendarDatePicker.vue` suitability for Jalali/Gregorian across US1/US2 — Category: Cross-cutting
+  - Files: `src/components/common/CalendarDatePicker.vue` (read/verify; no new dependency)
+  - Refs: research D6; FR-012-003
+  - Dependencies: T015, T020
+  - Acceptance: component reused; Jalali/Gregorian equivalence confirmed; if unsuitable, record the gap (no unapproved dependency)
+  - Regression tests: covered by T018/T029
+  - Verification: `npm run test`
+
+- [ ] T050 [P] Dark-theme verification across all new/changed surfaces — Category: Cross-cutting
+  - Files: surfaces from US1–US4 (Nextcloud theme tokens)
+  - Refs: FR-012-011/051/082; plan Dependencies (dark theme)
+  - Dependencies: T019, T030, T040, T048
+  - Acceptance: all new/changed surfaces render correctly in light and dark themes
+  - Regression tests: Playwright (in T019/T030/T040/T048)
+  - Verification: `npm run test:e2e`
+
+- [ ] T051 [P] Accessibility and keyboard audit across US1–US4 — Category: Cross-cutting
+  - Files: surfaces from US1–US4
+  - Refs: FR-012-011/051/082; SC-012-009
+  - Dependencies: T019, T030, T040, T048
+  - Acceptance: visible focus; keyboard operable; meaning not color-only; ARIA where needed
+  - Regression tests: Playwright (in T019/T030/T040/T048)
+  - Verification: `npm run test:e2e`
+
+- [ ] T052 Content-width responsive verification incl. 1201px toolbar — Category: Cross-cutting
+  - Files: US1 toolbar + US3 modal (`src/views/reviews/ReturnsQueueView.vue`, `src/components/review/SheetDetailsModal.vue`)
+  - Refs: research D7; FR-012-011/051
+  - Dependencies: T016
+  - Acceptance: no clipped controls/overflow at 1201px and 390px in both languages
+  - Regression tests: Playwright (T019/T040)
+  - Verification: `npm run test:e2e`
+
+- [ ] T053 Run full frontend gate — Category: Cross-cutting
+  - Files: none (gate)
+  - Refs: Constitution V; plan Testing Strategy
+  - Dependencies: all US tasks
+  - Acceptance: `npm run check` (typecheck, lint, stylelint, Vitest, build) passes
+  - Regression tests: this gate
+  - Verification: `npm run check`
+
+- [ ] T054 Run full backend gate — Category: Cross-cutting
+  - Files: none (gate)
+  - Refs: Constitution V; plan Testing Strategy
+  - Dependencies: all backend/contract tasks
+  - Acceptance: `scripts/dev/phpunit` passes (contract + integration)
+  - Regression tests: this gate
+  - Verification: `scripts/dev/phpunit`
+
+- [ ] T055 Execute quickstart validation scenarios end to end — Category: Integration
+  - Files: none (validation); guide `specs/012-returned-transaction-management/quickstart.md`
+  - Refs: quickstart §4; SC-012-001–012
+  - Dependencies: T053, T054
+  - Acceptance: all quickstart checkboxes pass in the lab; evidence recorded
+  - Regression tests: this validation
+  - Verification: lab run + `npm run test:e2e`
+
+- [ ] T056 [P] Record verification evidence and deviations in the task report — Category: Cross-cutting
+  - Files: task report only (no spec/plan/contract edits)
+  - Refs: Constitution V/VII/VIII; AGENTS.md §12
+  - Dependencies: T053, T054, T055
+  - Acceptance: evidence lines cite exact repo-relative screenshot paths; checks actually executed vs deferred recorded; no approval claimed from a green run
+  - Regression tests: none
+  - Verification: report review
+
+---
+
+## Dependencies & Execution Order
+
+### Phase dependencies
+- Setup (Phase 1): no dependencies.
+- Foundational (Phase 2): depends on Phase 1; BLOCKS US1 and US4 (and is a prerequisite for US2/US3 verification).
+- US1 (Phase 3), US2 (Phase 4), US3 (Phase 5): depend on Phase 2; then proceed in priority order (all P1) or in parallel if staffed.
+- US4 (Phase 6): depends on Phase 2 (revisionId) and benefits from US1–US3 entry points; P2, after P1 stories.
+- Polish (Phase 7): depends on all desired stories.
+
+### User story independence
+- US1: after Phase 2; no dependency on US2/US3/US4.
+- US2: after Phase 2; reuses canonical correction; no dependency on US1/US3/US4.
+- US3: after Phase 2; minimal-additive; no dependency on US1/US2/US4 (B01/B02/B03 already shipped).
+- US4: after Phase 2; read-only; consumes revisionId fields.
+
+### Within each story
+- Tests are written and must pass before the story is accepted; models/types before services; core before integration; story complete before next priority.
+
+### Parallel opportunities
+- Phase 1: T002 [P].
+- Phase 2: T007 [P], T010 [P] (contract edits T003→T004→T005 are sequential — same file).
+- US1: T017 [P].
+- US2: T021 [P], T022 [P], T028 [P].
+- US3: T032 [P], T034 [P], T036 [P], T037 [P], T038 [P].
+- US4: T046 [P].
+- Phase 7: T049 [P], T050 [P], T051 [P], T056 [P].
+
+---
+
+## Parallel Example: US1
+
+```bash
+# After Phase 2, US1 tasks that can run together (different files):
+Task: "T011 Create ReturnsSummaryCards.vue"
+Task: "T017 Add fa/en localization keys (l10n/fa.json, l10n/en.json)"
+# Then sequential within the view:
+Task: "T012 Toolbar + state preservation (ReturnsQueueView.vue)"
+Task: "T013 Row columns (queueColumns.ts, ReturnsQueueView.vue)"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP first (US1 only)
+1. Phase 1 Setup.
+2. Phase 2 Foundational (additive API plumbing — CRITICAL).
+3. Phase 3 US1.
+4. STOP and VALIDATE US1 independently (T018/T019).
+
+### Incremental delivery
+1. Setup + Foundational.
+2. US1 → test → demo (MVP).
+3. US2 → test → demo.
+4. US3 → test → demo.
+5. US4 → test → demo.
+6. Phase 7 cross-cutting gates + quickstart validation.
+
+### Parallel team strategy
+- After Foundational: US1, US2, US3 can proceed in parallel (separate files); US4 after revisionId plumbing.
+
+---
+
+## Excluded — Completed Baseline (do NOT recreate)
+
+- **B01 `manager-returned-count-scope`** — `correctedAwaitingDecisionCount` delivered and consumed (FR-012-040/041/054; SC-012-004).
+- **B02 `manager-historical-decision-projection`** — effective vs historical decisions (FR-012-046; SC-012-005).
+- **B03 `finance-revision-decision-gating`** — Finance gating on effective decisions (FR-012-046/047; SC-012-005).
+- **Follow-up `manager-effective-decision-unknown-indicator`** — `undefined`/`[]`/delivered tri-state (FR-012-046).
+
+These are verified baseline; no task recreates their fixes or investigations.
+
+---
+
+## Requirement Traceability Summary
+
+| Story | Requirements | Success criteria | Tasks |
+|---|---|---|---|
+| US1 | FR-012-001–019 | SC-012-001/009/010/011 | T011–T019 |
+| US2 | FR-012-020–030 | SC-012-002/003/007/008/009 | T020–T030 |
+| US3 | FR-012-040–054 | SC-012-004/005/009/010/012 | T031–T040 |
+| US4 | FR-012-060–068 | SC-012-006/009/010 | T041–T048 |
+| Cross-cutting | FR-012-080–083 | SC-012-009/010 | T001–T010, T049–T056 |
+
+## Notes
+- [P] = different files, no incomplete dependencies.
+- Never modify spec/plan/research/data-model/quickstart/checklist/contract/production code during implementation without separate authorization.
+- No new endpoint, schema, permission, or financial/settlement rule beyond the approved additive fields (FR-012-083).
+- Stop at any checkpoint to validate a story independently; a green test is not owner approval.
+- Commit only when explicitly authorized.

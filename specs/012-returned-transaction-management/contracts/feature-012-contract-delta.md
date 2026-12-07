@@ -1,0 +1,56 @@
+# Feature 012 Contract Delta (Planning Delta — NOT a Replacement)
+
+**Feature:** 012-returned-transaction-management | **Date:** 2026-12-06
+**Canonical contract (authoritative):** `specs/001-pettycash-v1-core/contracts/ocs-api.yaml`
+
+> This file is a **planning delta**. It references and describes required changes to the canonical contract; it does **not** replace or compete with it. The canonical file is edited only in the authorized implementation stage. No endpoint, schema, or permission is expanded by this delta beyond the owner-approved exceptions in FR-012-083.
+
+## 1. Reused surfaces (unchanged)
+
+`GET /returns`, `GET`/`PATCH /transactions/{transactionId}`, `POST /transactions/{transactionId}/correction`, `POST /transactions/{transactionId}/resubmit`, `GET /transactions/{transactionId}/revisions`, `GET /transactions/{transactionId}/audit`, `/transactions/{transactionId}/evidence`, `/evidence/{evidenceId}`, `/queues/{stage}`, `/queues/cost-center/sheets/{sheetId}`, `/queues/senior/sheets`, `/queues/finance/sheets`. Request/response shapes unchanged.
+
+## 2. Approved additive changes (Option A, 2026-12-06 and 2026-12-07) — production implementation pending
+
+### 2.1 `Decision.revisionId` (optional)
+- **Schema:** `Decision` (canonical L2770).
+- **Change:** add optional property `revisionId: { type: string, format: uuid }`; **not** added to `required`.
+- **Source:** internal `WorkflowDecision.revisionId` (`lib/Domain/Workflow/WorkflowDecision.php:15`), currently dropped by `TransactionPayloadFormatter::decision()` (L518–532).
+- **Backend work:** emit `revisionId` in `decision()` when present.
+- **Frontend work:** `revisionId?: string` on `Decision` (`src/types/api.ts:683`).
+- **Compatibility:** additive; clients unaware of the field are unaffected.
+- **Tests:** contract test (schema allows optional `revisionId`), integration test (formatter emits it), frontend type test.
+
+### 2.2 `AuditEvent.revisionId` (optional)
+- **Schema:** `AuditEvent` (canonical L2828).
+- **Change:** add optional property `revisionId: { type: string, format: uuid }`; **not** added to `required`.
+- **Source:** internal `AuditEvent.revisionId` (`lib/Domain/Audit/AuditEvent.php:15`); public shape currently omits it.
+- **Backend work:** emit `revisionId` in the audit formatter when present.
+- **Frontend work:** `revisionId?: string` on `AuditEvent` (`src/types/api.ts:668`).
+- **Compatibility:** additive; clients unaware of the field are unaffected.
+- **Tests:** contract test, integration test (audit formatter emits it), frontend type test.
+
+### 2.3 `sheetTitle` on `GET /returns` (optional) — D5, Option A 2026-12-07
+- **Schema:** the existing returned-transaction queue response object (`TransactionSummary`, canonical L2314) as served by `GET /returns` (canonical L1109).
+- **Change:** add optional property `sheetTitle: { type: string }`; **not** added to `required`.
+- **Source:** the authoritative cost-sheet title (`ExpenseSheet::title`), resolved server-side; never inferred from transaction descriptions or unrelated fields.
+- **Backend work:** attach `sheetTitle` to each `/returns` item from the owning sheet's authoritative title (the finance queue already attaches it via `ReviewController::financeQueueItems` L617–645; the returns projection reuses the same authoritative source).
+- **Frontend work:** `sheetTitle?: string` already exists on `TransactionSummary` (`src/types/api.ts:233`); US1 consumes it.
+- **Compatibility:** additive; optional; existing clients unaffected; existing authorization behavior preserved.
+- **Tests:** contract test (schema allows optional `sheetTitle`), integration test (`GET /returns` emits the owning sheet title), frontend consumption test.
+- **Endpoint:** existing `GET /returns` only; **no new endpoint**.
+
+### 2.4 Honest-unavailable behavior until delivered
+Until 2.1/2.2 are delivered, US4 shows the honest unavailable state for revision association (FR-012-064/065/066). Association is never inferred from ordering or timestamps and never fabricated. Until 2.3 is delivered, `sheetTitle` is absent and MUST NOT be inferred from transaction descriptions or unrelated fields.
+
+## 3. Resolved — no outstanding gap
+
+D5 (owning sheet title on `GET /returns`) is resolved by the owner-approved optional `sheetTitle` in §2.3 (Option A, 2026-12-07; Clarifications Session 2026-12-07; FR-012-004/FR-012-083). No client composition fallback is required once delivered. No other API gap remains; any further API expansion requires separate owner approval.
+
+## 4. Explicit non-changes
+
+- No new endpoint.
+- No DB schema or migration change.
+- No permission/authorization expansion.
+- No change to `correctedAwaitingDecisionCount` (B01, delivered) or `financeReturnedCount` semantics.
+- No change to `effectiveDecisions` (FR-094) semantics.
+- No Vuetify or other unapproved UI dependency.

@@ -3,8 +3,8 @@
 **Feature:** 012-returned-transaction-management
 **Design package:** UX-012-03 (US3 only, all three reviewer roles)
 **Work type:** Standalone interactive UX prototype (design activity, not implementation)
-**Artifact:** `docs/UI/012-returned-transaction-management/03-reviewer-re-review.html`
-**Owner visual approval status:** **PENDING**
+**Artifact:** `docs/UI/012-returned-transaction-management/03-reviewer-re-review-minimal.html`
+**Owner visual approval status:** **APPROVED (2026-12-07)** — see the canonical record in `specs/012-returned-transaction-management/plan.md` (Constitution VII) and §18 below. Earlier "PENDING" lines in this file are historical per-round records, preserved as evidence and superseded by this approval.
 
 ---
 
@@ -578,3 +578,76 @@ design targets whose production data projection is a planning obligation (§12),
 Targeted Playwright checks in official Google Chrome (`channel: 'chrome'`), value-level assertions,
 `lang`/`dir` asserted before screenshots, new evidence under
 `artifacts/visual-review/ux012-03/round-3-minimal/`. Owner visual approval remains **PENDING**.
+---
+
+## §17 — Round 4: Design corrections (owner-authorized)
+
+**Owner visual approval status:** Round 3 (minimal-additive) direction is **approved**; this round
+corrects the prototype per the owner's review. **Design-only** — it does not authorize application
+implementation. Round 1–3 artifacts and evidence are preserved unchanged; this round creates a
+separate `artifacts/visual-review/ux012-03/round-4/` evidence set. No manager page architecture is
+changed: queue shell, sheet table, modal geometry, four tabs, card anatomy, decision bar, evidence
+preview, and role layouts are reused unchanged. Only the two approved additive elements remain
+(corrected/resubmitted badge + revision chip on the card; return-information section in the inline
+expansion).
+
+### 17.1 Corrections applied
+
+| ID | Correction | Before → After |
+|----|-----------|----------------|
+| A | Effective-decision rendering | Empty array was treated as approval (`m.effective ? 'approve'`) and a delivered decision was never rendered. Now a true tri-state: `undefined` → "decision status unavailable"; `[]` → "no decision yet"; `[delivered]` → the actual APPROVE/REJECT rendered. Stage markers derive only from a delivered decision; an empty array is never approval. B02/B03 behavior preserved. |
+| B | Returning reviewer consistency | Reviewer identity/role were hard-coded to Cost Center regardless of returning stage. Now returning stage, reviewer identity, and reviewer role always agree (cross-stage cc→Finance shows the Finance reviewer + Finance role). Restricted info stays honestly unavailable. |
+| C | Mixed transaction state | "Mixed" showed two corrected cards and no initial. Now it contains one initial + one corrected, each correctly classified; the three filters (All / Initial / Corrected) are data-driven and the visible count updates dynamically. |
+| D | Returned-count terminology | Ambiguous "N returned transactions" replaced with "corrected transaction(s) awaiting your decision" / «تراکنش‌های اصلاح‌شده در انتظار تصمیم شما». `correctedAwaitingDecisionCount` and `financeReturnedCount` remain distinct; no backend semantics changed. |
+| E | Layout preserved | No new cards, tabs, pages, or navigation introduced. |
+
+### 17.2 Verification (Round 4)
+
+Official Google Chrome (`channel: 'chrome'`), value-level assertions, `lang`/`dir` asserted before
+each screenshot, no page-level horizontal overflow, 0 console/page errors. **83/83 assertions
+passed, 0 failures.** 20 screenshots under `artifacts/visual-review/ux012-03/round-4/`. Owner
+visual approval remains **PENDING**.
+
+---
+
+## §18 — Round 5: Design corrections (owner-authorized)
+
+**Owner visual approval status:** Round 4 direction **approved**; this round applies the owner's limited
+corrections. **Design-only** — no application implementation. Round 1–4 evidence is preserved; this
+round creates `artifacts/visual-review/ux012-03/round-5/`. Manager page architecture, tabs, card
+anatomy, decision bar, evidence preview, and role layouts are unchanged.
+
+### 18.1 Corrections applied
+
+| ID | Correction | Before → After |
+|----|-----------|----------------|
+| A | Effective-decision three-state indicators | `undefined` and `[]` both rendered as "none" (•). Now `undefined` → all three stage indicators use a distinct **unknown** state (`?`, amber, `role="img"` + `aria-label`); `[]` → "no decision yet" (•); delivered → the actual decision. An unavailable projection is never shown as empty or as approval. Historical/effective distinction preserved (FR-012-046). |
+| B | Restricted return information | See §18.2 — requirement ambiguity reported; current behavior preserved (returning stage remains visible; identity/role/reason/time/revision show `Unavailable`). No new privacy rule invented. |
+| C | Date consistency | Persian/English pairs corrected to the same calendar date: `2026-09-20`=`۱۴۰۵/۰۶/۲۹`, `2026-09-22`=`۱۴۰۵/۰۶/۳۱` (expense date and return date). Verified with `Intl.DateTimeFormat('fa-IR-u-ca-persian')`. |
+| D | Version label | Internal comment refreshed from "Round 3" to "Round 5" to match the actual (newest) working-tree content; no older copy was restored. |
+
+### 18.2 Restricted return information — requirement ambiguity (reported, not decided)
+
+FR-012-066 requires an honest unavailable state for information the caller is not authorized to access
+and prohibits fabricating values. FR-012-044/052/053 present cross-stage return detail "to the extent
+authorized" and require honest unavailable states for restricted information. **None of these
+requirements explicitly resolves whether the returning *stage* alone may remain visible when the
+returning reviewer identity, role, reason, timestamp, or revision are restricted.** The prototype
+therefore **preserves the current behavior** (returning stage visible; the other fields `Unavailable`)
+and **does not** invent a new privacy rule. This visibility question is reported to the product owner
+as an open ambiguity; if the owner requires stage to be withheld under restriction, that is a
+Spec Kit clarification, not a design change made here.
+
+### 18.3 Verification (Round 5)
+
+Official Google Chrome (`channel: 'chrome'`), value-level assertions, `lang`/`dir` asserted before
+each screenshot, no page-level horizontal overflow, 0 console/page errors. Evidence under
+`artifacts/visual-review/ux012-03/round-5/`.
+
+### 18.4 Approval record
+
+- **Status:** UX-012-03 (US3 reviewer re-review, minimal-additive, all three roles) — **owner visual approval granted** on the Round 5 design (`03-reviewer-re-review-minimal.html`).
+- **Approval date:** 2026-12-07.
+- **Canonical record:** `specs/012-returned-transaction-management/plan.md` (Constitution VII per-design approval table).
+- **Evidence:** `artifacts/visual-review/ux012-03/round-5/`.
+- **Prototype approval is not production acceptance.** Final production acceptance remains a separate owner gate.
