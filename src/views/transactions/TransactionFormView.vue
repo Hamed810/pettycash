@@ -3,7 +3,9 @@ import { direction } from '@/utils/direction'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '@nextcloud/l10n'
+import { decisionKey, stageKey } from '@/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcChip from '@nextcloud/vue/components/NcChip'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
@@ -14,6 +16,7 @@ import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
 import EvidenceUploader from '@/components/evidence/EvidenceUploader.vue'
 import ReceiptStager from '@/components/evidence/ReceiptStager.vue'
 import UnsavedChangesDialog from '@/components/shared/UnsavedChangesDialog.vue'
+import RevisionHistory from '@/components/audit/RevisionHistory.vue'
 import { useUnsavedChangesGuard } from '@/composables/useUnsavedChangesGuard'
 import { useTransactionDeletion } from '@/composables/useTransactionDeletion'
 import { listActiveExpenseTypes, listCostCenters } from '@/services/configurationApi'
@@ -22,6 +25,7 @@ import { useSheetStore } from '@/stores/sheets'
 import { useTransactionStore } from '@/stores/transactions'
 import { calendarPreference } from '@/utils/calendar'
 import { activeLocale } from '@/utils/locale'
+import { formatSheetDateTime } from '@/utils/date'
 import { ApiError, type CostCenter, type Evidence, type ExpenseType, type TransactionDetail, type TransactionDraftWrite } from '@/types/api'
 import { parseEvidenceFieldErrors, type EvidenceFieldError } from '@/utils/evidenceFieldErrors'
 import { selectOptionKey, selectOptionValue } from '@/utils/selectOption'
@@ -147,6 +151,26 @@ const isDraft = computed(() => editable.value)
  */
 const isCorrection = computed(() =>
 	isEditing.value && transactionStore.currentTransaction?.status === 'AWAITING_PURCHASER_CORRECTION')
+
+/** The decision that returned this transaction to the purchaser — return context for the form. */
+const latestDecision = computed(() =>
+	transactionStore.currentTransaction?.latestDecision ?? null)
+
+/** Whether the form should surface a prominent return context panel (returned transaction only). */
+const hasReturnContext = computed(() =>
+	isCorrection.value && !!latestDecision.value)
+
+/** Whether any prior (non-latest) decisions exist to surface as read-only history. */
+const priorDecisions = computed(() =>
+	transactionStore.currentTransaction?.decisions.filter((d) => d.id !== latestDecision.value?.id) ?? [])
+
+/** Revision options for the RevisionHistory component (T027). */
+const revisionOptions = computed(() =>
+	transactionStore.revisions.map((rev) => ({
+		id: rev.id,
+		number: rev.number,
+		expenseDate: rev.expenseDate
+	})))
 
 /**
  * FR-047's resubmission rule, as the button state: the full required dataset and evidence.
@@ -434,6 +458,9 @@ async function loadTransactionForEdit(): Promise<void> {
 	if (!props.embedded || transactionStore.currentTransaction?.id !== transactionId.value) {
 		await transactionStore.loadTransaction(transactionId.value)
 	}
+	// T027: load the revision history so the correction form can surface prior revisions as
+	// read-only history (FR-048, FR-050).
+	await transactionStore.loadRevisions(transactionId.value).catch(() => undefined)
 	if (transactionStore.currentTransaction) {
 		const rev = transactionStore.currentTransaction.activeRevision
 		draft.value.expenseDate = rev.expenseDate
@@ -766,12 +793,57 @@ onMounted(() => {
 					</ul>
 				</div>
 
-				<div
-					v-if="isCorrection"
-					class="alert alert--info correction-notice"
-					role="status"
-					data-test="correction-notice"
-				>
+				<!-- UI-PUR-012: prominent return context for a returned transaction awaiting purchaser
+				     correction. The latest decision carries reason, reviewer, stage and timestamp;
+				     prior decisions remain readable as read-only history below. -->
+				<div v-if="hasReturnContext" class="return-context" data-test="return-context">
+					<h3 class="return-context__title">{{ t('pettycash', 'transactions.returnContext') }}</h3>
+					<dl class="return-context__fields">
+						<dt>{{ t('pettycash', 'reviews.column.returnReason') }}</dt>
+						<dd>{{ latestDecision?.explanation ?? t('pettycash', 'common.notProvided') }}</dd>
+						<dt>{{ t('pettycash', 'reviews.column.returningReviewer') }}</dt>
+						<dd>
+							{{ latestDecision?.actor.displayName }}
+							<small>({{ latestDecision?.actor.role }})</small>
+						</dd>
+						<dt>{{ t('pettycash', 'reviews.column.returningStage') }}</dt>
+						<dd>{{ t('pettycash', stageKey(latestDecision?.stage ?? 'COST_CENTER')) }}</dd>
+						<dt>{{ t('pettycash', 'reviews.column.returnDate') }}</dt>
+						<dd>{{ formatSheetDateTime(latestDecision?.decidedAt ?? '') }}</dd>
+					</dl>
+				</div>
+
+				<div v-if="priorDecisions.length > 0" class="historical-decisions" data-test="historical-decisions">
+					<h3 class="historical-decisions__title">{{ t('pettycash', 'transactions.decisions') }}</h3>
+					<div class="historical-decisions__list">
+						<div
+							v-for="decision in priorDecisions"
+							:key="decision.id"
+							class="historical-decision__item"
+							data-test="historical-decision"
+						>
+							<div class="historical-decision__header">
+								<NcChip no-close>{{ t('pettycash', decisionKey(decision.decision)) }}</NcChip>
+								<small>{{ t('pettycash', stageKey(decision.stage)) }}</small>
+								<small>{{ formatSheetDateTime(decision.decidedAt) }}</small>
+							</div>
+							<div class="historical-decision__body">
+								<span class="historical-decision__label">{{ t('pettycash', 'reviews.column.returningReviewer') }}:</span>
+								<span>{{ decision.actor.displayName }} ({{ decision.actor.role }})</span>
+								<span v-if="decision.explanation" class="historical-decision__reason">
+									{{ decision.explanation }}
+								</span>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- T027: revision-history entry — prior revisions remain readable as read-only history. -->
+				<div v-if="revisionOptions.length > 0" class="revision-history-entry" data-test="revision-history-entry">
+					<RevisionHistory :revisions="revisionOptions" />
+				</div>
+
+				<div v-if="isCorrection && !hasReturnContext && priorDecisions.length === 0" class="alert alert--info correction-notice" role="status" data-test="correction-notice">
 					{{ t('pettycash', 'transactions.correctionNotice') }}
 				</div>
 
@@ -1148,6 +1220,110 @@ onMounted(() => {
 
 .correction-notice {
 	display: block;
+}
+
+.revision-history-entry {
+	margin-top: 1rem;
+}
+
+.return-context {
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-medium);
+	background-color: var(--color-background-hover);
+	padding: 1rem clamp(0.75rem, 2vw, 1.25rem);
+	margin-bottom: 1rem;
+}
+
+.return-context__title {
+	margin: 0 0 0.75rem;
+	font-size: var(--font-size-emphasis);
+	font-weight: 700;
+}
+
+.return-context__fields {
+	display: grid;
+	grid-template-columns: 1fr;
+	gap: 0.25rem 1rem;
+	margin: 0;
+	padding: 0;
+}
+
+.return-context__fields dt {
+	margin: 0;
+	font-size: var(--font-size-floor);
+	font-weight: 600;
+	color: var(--color-text-medium);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.return-context__fields dd {
+	margin: 0;
+	font-size: var(--font-size-floor);
+	color: var(--color-text-maxcontrast);
+}
+
+.return-context__fields dd small {
+	color: var(--color-text-medium);
+	font-weight: normal;
+}
+
+.historical-decisions {
+	border-top: 1px solid var(--color-border);
+	border-radius: var(--border-radius-medium);
+	background-color: var(--color-background-hover);
+	padding: 1rem clamp(0.75rem, 2vw, 1.25rem);
+	margin-bottom: 1rem;
+}
+
+.historical-decisions__title {
+	margin: 0 0 0.75rem;
+	font-size: var(--font-size-emphasis);
+	font-weight: 700;
+}
+
+.historical-decisions__list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.historical-decision__item {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.historical-decision__header {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	align-items: center;
+}
+
+.historical-decision__header small {
+	color: var(--color-text-medium);
+	font-size: var(--font-size-floor);
+}
+
+.historical-decision__body {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	font-size: var(--font-size-floor);
+	color: var(--color-text-medium);
+}
+
+.historical-decision__label {
+	font-weight: 600;
+	color: var(--color-text-maxcontrast);
+}
+
+.historical-decision__reason {
+	font-style: italic;
 }
 
 .form-col {

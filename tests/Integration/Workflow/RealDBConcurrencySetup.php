@@ -11,7 +11,9 @@ declare(strict_types=1);
  * Run: scripts/dev/in-container --user www-data php tests/Integration/Workflow/RealDBConcurrencySetup.php
  */
 
-define('PHPUNIT_RUN', 1);
+if (!defined('PHPUNIT_RUN')) {
+    define('PHPUNIT_RUN', 1);
+}
 
 require_once '/var/www/html/lib/base.php';
 require_once '/var/www/html/custom_apps/pettycash/vendor/autoload.php';
@@ -24,7 +26,8 @@ use OCA\PettyCash\Infrastructure\Nextcloud\NextcloudCurrentUser;
 use OCA\PettyCash\Infrastructure\Nextcloud\NextcloudUserDirectory;
 use OCA\PettyCash\Domain\Shared\Uuid;
 
-$db = \OCP\Server::get(IDBConnection::class);
+if (PHP_SAPI === 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
+    $db = \OCP\Server::get(IDBConnection::class);
 $userManager = \OCP\Server::get(IUserManager::class);
 $session = \OCP\Server::get(IUserSession::class);
 $actorUid = 'employee1';
@@ -185,3 +188,4 @@ echo "  scripts/dev/in-container --user www-data php tests/Integration/Workflow/
 
 // Save sheet public_id for verify script
 file_put_contents('/tmp/kilo/conc-sheet-public-id.txt', $sheetPublicId);
+}

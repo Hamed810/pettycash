@@ -12,7 +12,9 @@ declare(strict_types=1);
  *   scripts/dev/in-container --user www-data php tests/Integration/Workflow/RealDBConcurrencyVerify.php <sheetPublicId>
  */
 
-define('PHPUNIT_RUN', 1);
+if (!defined('PHPUNIT_RUN')) {
+    define('PHPUNIT_RUN', 1);
+}
 
 require_once '/var/www/html/lib/base.php';
 require_once '/var/www/html/custom_apps/pettycash/vendor/autoload.php';
@@ -26,7 +28,8 @@ use OCP\IUserSession;
 use OCA\PettyCash\Infrastructure\Nextcloud\NextcloudCurrentUser;
 use OCA\PettyCash\Infrastructure\Nextcloud\NextcloudUserDirectory;
 
-$db = \OCP\Server::get(IDBConnection::class);
+if (PHP_SAPI === 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
+    $db = \OCP\Server::get(IDBConnection::class);
 $userManager = \OCP\Server::get(IUserManager::class);
 $session = \OCP\Server::get(IUserSession::class);
 $actorUid = 'employee1';
@@ -163,3 +166,4 @@ echo "Passed: $passes\n";
 echo "Failed: $failures\n";
 
 exit($failures > 0 ? 1 : 0);
+}

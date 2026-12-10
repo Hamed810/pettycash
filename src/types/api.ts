@@ -205,6 +205,13 @@ export interface TransactionSummary {
 	status: TransactionStatus
 	finalOutcome: 'APPROVED' | 'REJECTED' | null
 	/**
+	 * Server-authoritative capability set for this transaction on the returns queue.
+	 *
+	 * Present only when the response carries it; `canCorrect` gates the per-row Correct action.
+	 * Missing or `false` never enables correction (FR-012-009, FR-005-041).
+	 */
+	allowedActions?: AllowedActions
+	/**
 	 * Absent until a decision exists.
 	 *
 	 * `contracts/ocs-api.yaml` does not list `latestDecision` among `TransactionSummary`'s required
@@ -675,6 +682,7 @@ export interface AuditEvent {
 	before?: unknown
 	after?: unknown
 	occurredAt: string
+	revisionId?: string
 }
 
 /** The three decisions a review stage can record. */
@@ -687,6 +695,7 @@ export interface Decision {
 	explanation?: string
 	actor: ActorSnapshot
 	decidedAt: string
+	revisionId?: string
 }
 
 export interface ActorSnapshot {

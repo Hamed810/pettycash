@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 // `NcDialog`: it is a composite (trigger + popover) and the root entry is the public surface for it.
 import { NcActionButton, NcActions } from '@nextcloud/vue'
 import { useSheetStore } from '@/stores/sheets'
+import { fetchAllReturnsQueue } from '@/services/reviewsApi'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import DeleteSheetDialog from '@/components/shared/DeleteSheetDialog.vue'
 import AsyncState from '@/components/shared/AsyncState.vue'
@@ -17,7 +18,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import ResponsiveTable from '@/components/shared/ResponsiveTable.vue'
 import SheetDetailView from '@/views/sheets/SheetDetailView.vue'
 import StatusBadge from '@/components/shared/StatusBadge.vue'
-import { mdiChevronLeft, mdiChevronRight, mdiDotsVertical, mdiMagnify, mdiPlus, mdiRefresh, mdiWalletOutline } from '@mdi/js'
+import { mdiChevronLeft, mdiChevronRight, mdiDotsVertical, mdiMagnify, mdiPlus, mdiRefresh, mdiWalletOutline, mdiAlert } from '@mdi/js'
 import { t } from '@nextcloud/l10n'
 import type { AsyncStatus } from '@/composables/useAsyncAction'
 import { formatSheetDate as formatDate } from '@/utils/date'
@@ -128,6 +129,54 @@ const pageClamped = ref(false)
  * narrow card layout as well as the table.
  */
 const listRoot = ref<HTMLElement | null>(null)
+
+/**
+ * Sheet IDs that contain one or more transactions currently awaiting purchaser correction.
+ *
+ * Sourced from `fetchAllReturnsQueue()` (existing `GET /returns` client): all `TransactionSummary`
+ * items with `status === 'AWAITING_PURCHASER_CORRECTION'` are grouped by `sheetId`. No new API
+ * property, endpoint, or database query per sheet.
+ *
+ * Three states are distinguished, and none is silently misrepresented:
+ *   - confirmed returned: a successful load placed the sheetId in the set → indicator shows
+ *   - confirmed absence: a successful load completed and the sheetId is not in the set → no indicator
+ *   - unavailable/incomplete: the fetch is in progress or failed → no indicator, and the last known
+ *     good set is preserved (a failed refresh never hides a previously confirmed returned sheet).
+ *
+ * Failed/incomplete data is never interpreted as confirmation that a sheet has no returned
+ * transactions (FR-012-101 compliance through honest absence).
+ */
+const returnedSheetIds = ref<Set<string>>(new Set())
+const returnedLoading = ref(false)
+const returnedError = ref<string | null>(null)
+
+/**
+ * Refreshes the set of sheet IDs that contain returned transactions. Called on mount and after
+ * every `reloadList` (which covers filter changes, page moves, and return-from-detail refresh,
+ * including after successful resubmission).
+ */
+async function refreshReturnedSheetIds(): Promise<void> {
+	returnedLoading.value = true
+	returnedError.value = null
+	try {
+		const page = await fetchAllReturnsQueue()
+		const ids = new Set<string>()
+		for (const item of page.items) {
+			if (item.status === 'AWAITING_PURCHASER_CORRECTION' && item.sheetId) {
+				ids.add(item.sheetId)
+			}
+		}
+		returnedSheetIds.value = ids
+	} catch {
+		// Never interpret failure as "no returned transactions". Keep the last known
+		// good set so a failed refresh cannot hide confirmed returned transactions.
+		// An empty set after a successful load means confirmed absence; an empty set
+		// with an error means unavailable (we don't know), not confirmed absence.
+		returnedError.value = 'Failed to load returned-transaction data'
+	} finally {
+		returnedLoading.value = false
+	}
+}
 
 /**
  * The four FR-064 sheet facets, as a draft the Apply button submits.
@@ -436,6 +485,18 @@ function listCell(item: SheetSummary, column: { key: string }): VNode {
 					{ variant: 'tertiary', onClick: () => goToDetail(item.id), 'data-test': 'sheet-list-item', 'data-sheet-open': item.id, title: item.title },
 					() => item.title
 				),
+				// Returned-transaction indicator: shown when the sheet contains one or more
+				// transactions currently awaiting purchaser correction. Absent (not a misleading
+				// negative) when the data could not be loaded.
+				returnedSheetIds.value.has(item.id) ? h('span', {
+					class: 'sheet-identity__returned',
+					'aria-label': t('pettycash', 'sheets.returnedTransactions'),
+					'data-test': 'sheet-list-returned-indicator',
+					title: t('pettycash', 'sheets.returnedTransactions')
+				}, [
+					h(NcIconSvgWrapper, { path: mdiAlert, size: 14, 'aria-hidden': 'true', class: 'sheet-identity__returned-icon' }),
+					h('span', { class: 'sheet-identity__returned-text' }, t('pettycash', 'sheets.returnedTransactions'))
+				]) : null,
 				// The approved cell marks the reference line with the sheet's own glyph. The ID is
 				// metadata rather than the row's primary text, and the glyph is what keeps the line from
 				// reading as a muted second copy of the title above it.
@@ -531,6 +592,7 @@ async function reloadList(page: number, filters: SheetFilters = sheetStore.filte
 		return
 	}
 	await clampToValidPage()
+	await refreshReturnedSheetIds()
 }
 
 /**
@@ -1605,6 +1667,29 @@ async function confirmDelete() {
 .sheet-list-panel :deep(.sheet-identity__id-text) {
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.sheet-list-panel :deep(.sheet-identity__returned) {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	margin-inline-start: 0.5rem;
+	font-size: var(--font-size-floor);
+	color: var(--color-text-maxcontrast);
+	white-space: nowrap;
+}
+
+.sheet-list-panel :deep(.sheet-identity__returned-icon) {
+	min-inline-size: 14px;
+	min-block-size: 14px;
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.sheet-list-panel :deep(.sheet-identity__returned-text) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-inline-size: 18ch;
 }
 
 .sheet-list-panel :deep(.amounts-cell) {

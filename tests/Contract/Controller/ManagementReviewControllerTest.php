@@ -286,6 +286,40 @@ final class ManagementReviewControllerTest extends TestCase
         $this->assertOcsResponseStructure($response, 200);
     }
 
+    public function testReturnsQueueItemsCarryOwningSheetTitle(): void
+    {
+        ContractFixtures::prepare('correction');
+
+        $response = $this->client->request('GET', '/ocs/v2.php/apps/pettycash/api/v1/returns');
+
+        // Existing behavior preserved: 200 with the standard OCS page structure.
+        $this->assertEquals(200, $response->getStatusCode(), 'GET /returns should return 200 OK');
+        $this->assertOcsResponseStructure($response, 200);
+
+        $data = $this->ocsData($response);
+        $items = $data['items'] ?? [];
+        $this->assertNotEmpty($items, 'The correction fixture must surface at least one returned transaction');
+
+        $found = false;
+        foreach ($items as $item) {
+            if (($item['id'] ?? null) === ContractFixtures::transactionId()) {
+                $found = true;
+                self::assertSame(ContractFixtures::sheetId(), $item['sheetId'], 'the item must name its owning sheet');
+                // FR-012-004: the owning sheet's authoritative title is projected, never inferred.
+                self::assertArrayHasKey('sheetTitle', $item, 'the returned item must carry its owning sheet title');
+                self::assertIsString($item['sheetTitle'], 'sheetTitle must be a string');
+                self::assertNotEmpty($item['sheetTitle'], 'sheetTitle must be non-empty');
+                self::assertSame(
+                    'Contract Fixture Sheet',
+                    $item['sheetTitle'],
+                    'sheetTitle must equal the authoritative cost-sheet title'
+                );
+            }
+        }
+
+        self::assertTrue($found, 'the fixture transaction must appear in the returns queue');
+    }
+
     // ===== DECISIONS =====
 
     public function testRecordDecisionApproveReturns201WithDecisionResult(): void

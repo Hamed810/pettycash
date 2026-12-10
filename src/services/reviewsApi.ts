@@ -22,6 +22,12 @@ export interface QueueParams {
 export interface ReturnsParams {
   page?: number
   pageSize?: number
+  search?: string
+  stage?: string
+  costCenterId?: string
+  dateFrom?: string
+  dateTo?: string
+  sort?: 'recent' | 'oldest' | 'amountDesc' | 'amountAsc'
 }
 
 export type TransactionPage = Page<TransactionSummary>
@@ -228,9 +234,35 @@ export async function fetchReturnsQueue(params: ReturnsParams = {}): Promise<Tra
   return ocs<TransactionPage>('/returns', {
     params: {
       page: params.page ?? 1,
-      pageSize: params.pageSize ?? 25
+      pageSize: params.pageSize ?? 25,
+      ...(params.search !== undefined && { search: params.search }),
+      ...(params.stage !== undefined && { stage: params.stage }),
+      ...(params.costCenterId !== undefined && { costCenterId: params.costCenterId }),
+      ...(params.dateFrom !== undefined && { dateFrom: params.dateFrom }),
+      ...(params.dateTo !== undefined && { dateTo: params.dateTo }),
+      ...(params.sort !== undefined && { sort: params.sort })
     }
   })
+}
+
+/**
+ * Fetch every page of `GET /returns` so client-side filtering, sorting and pagination operate
+ * over the complete authoritative set rather than a single page. The loop stops once the
+ * accumulated rows cover the server's `total`, or when the server returns a short page.
+ */
+export async function fetchAllReturnsQueue(pageSize = 100): Promise<TransactionPage> {
+  const items: TransactionSummary[] = []
+  let page = 1
+  let total = 0
+  for (;;) {
+    const res = await fetchReturnsQueue({ page, pageSize })
+    items.push(...res.items)
+    total = res.total
+    if (items.length >= total) break
+    if (res.items.length < pageSize) break
+    page += 1
+  }
+  return { items, page: 1, pageSize, total }
 }
 
 export async function fetchTransactionForReview(transactionId: string): Promise<TransactionDetail> {

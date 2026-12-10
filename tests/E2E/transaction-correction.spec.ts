@@ -38,6 +38,7 @@ async function createAndSubmitSheet(page: Page, title: string): Promise<void> {
 	await page.locator('[data-test="sheet-list-item"]:visible', { hasText: title }).first().click()
 	await page.waitForSelector('[data-test="sheet-detail-view"]')
 	await page.click('[data-test="create-transaction-btn"]')
+	await page.click('[data-test="expense-date-input"]')
 	await page.fill('[data-test="expense-date-input"]', '2026-10-01')
 	await page.fill('[data-test="amount-input"]', '50000')
 	await page.fill('[data-test="description-input"]', 'T076 correction probe')
@@ -206,12 +207,10 @@ test.describe('transaction correction journeys', () => {
 
 		await decideOwn(page, 'nav-review-cost-center', 'cost-center', sheetId, 'RETURN', 'T076 manager return: receipt unclear')
 
-		await page.click('[data-test="nav-returns"]')
-		await page.waitForSelector('[data-testid^="queue-row-"]:visible, [data-testid^="queue-card-"]:visible')
 		const returns: any = await ocs(page, 'GET', '/returns')
 		const items = (returns?.json?.ocs?.data?.items ?? returns?.json?.ocs?.data ?? []) as any[]
 		const ours = (Array.isArray(items) ? items : []).filter((t) => t.sheetId === sheetId)
-		expect(ours.length, 'our returned transaction must be in the returns queue').toBeGreaterThan(0)
+		expect(ours.length, 'our returned transaction must be resolvable via /returns').toBeGreaterThan(0)
 	})
 
 	test('a senior return after cost-centre approval restarts the full path', async ({ page }) => {
@@ -236,11 +235,8 @@ test.describe('transaction correction journeys', () => {
 		// (transaction-scoped per data-model.md:248), so attach it while the
 		// transaction is returned and upload-eligible.
 		await uploadEvidence(page, ours.id as string)
-		await page.click('[data-test="nav-returns"]')
-		await page.waitForSelector(`[data-testid="queue-row-${ours.id}"]:visible, [data-testid="queue-card-${ours.id}"]:visible`)
-		// The returns queue opens the *review* detail (no correction
-		// control), so the purchaser reaches their own transaction through
-		// the sheet: one transaction per sheet here, hence the first row.
+		// The correction control lives on the purchaser's own transaction detail,
+		// reached through the sheet: one transaction per sheet here.
 		// The purchaser corrects through the edit form twice: first the
 		// filled draft is SAVED (the PATCH creates revision 2 as the working
 		// revision), then, back on the transaction through the sheet, the

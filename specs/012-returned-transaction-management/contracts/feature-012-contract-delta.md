@@ -38,9 +38,9 @@
 - **Compatibility:** additive; optional; existing clients unaffected; existing authorization behavior preserved.
 - **Tests:** contract test (schema allows optional `sheetTitle`), integration test (`GET /returns` emits the owning sheet title), frontend consumption test.
 - **Endpoint:** existing `GET /returns` only; **no new endpoint**.
+### 2.4 Honest-unavailable behavior (fallback when fields absent)
 
-### 2.4 Honest-unavailable behavior until delivered
-Until 2.1/2.2 are delivered, US4 shows the honest unavailable state for revision association (FR-012-064/065/066). Association is never inferred from ordering or timestamps and never fabricated. Until 2.3 is delivered, `sheetTitle` is absent and MUST NOT be inferred from transaction descriptions or unrelated fields.
+All three approved additive fields (`Decision.revisionId`, `AuditEvent.revisionId`, `sheetTitle`) were implemented and verified in Batch 02. When a field is genuinely absent from a response, US4 shows the honest unavailable state for revision association (FR-012-064/065/066); association is never inferred from ordering or timestamps and never fabricated. When `sheetTitle` is absent from a `/returns` item, it is not inferred from transaction descriptions or unrelated fields.
 
 ## 3. Resolved — no outstanding gap
 

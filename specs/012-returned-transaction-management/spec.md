@@ -6,6 +6,8 @@
 
 **Status**: Specification clarified; design completion complete — owner visual approval recorded for all four UX packages (UX-012-01 2026-12-04, UX-012-02 2026-12-05, UX-012-03 2026-12-07, UX-012-04 2026-12-07) in the canonical record in `plan.md` (Constitution VII). No plan, tasks, or implementation is authorized by this batch. The B01/B02/B03 bug fixes are verified baseline (see §7.4, §9.1) and MUST NOT be recreated.
 
+**Scope change (owner decision, 2026-12-08)**: The standalone purchaser Returns Queue (US1 as originally specified, FR-012-001–FR-012-019) is removed from the approved product scope. Returned-transaction management is consolidated into the existing purchaser Sheets experience. US1 is replaced with a minimal Sheets-based returned-transaction identification experience. US2, US3, and US4 are unchanged. This decision supersedes the previous UX-012-01 standalone queue design. See §6.1 for the revised US1 requirements and §6.2 for superseded requirements.
+
 **Input**: Owner-approved product scope for a cross-role returned-transaction and re-review capability (US1–US4). Reuses the existing correction workflow, transaction revisions, review decisions, evidence lifecycle, and transaction history established by Features 001–011. This specification improves the existing purchaser correction experience and the subsequent re-review experience across the Cost Center Manager, Senior Manager, and Finance Manager roles; it does not create a parallel correction workflow.
 
 ---
@@ -107,30 +109,22 @@ The existing OCS contract (`specs/001-pettycash-v1-core/contracts/ocs-api.yaml`)
 
 ## 3. User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Purchaser returned-transactions workspace (Priority: P1)
+### User Story 1 - Purchaser Sheets returned-transaction identification (Priority: P1)
 
-A purchaser opens a single workspace that lists every one of their returned transactions and shows, for each, enough identity and return context to decide what to do next: the transaction and its owning sheet, the expense description, amount and cost center, the stage that returned it, the returning reviewer, the return reason and time, and clear view and correction actions. The purchaser can search, filter, sort, and page through the list, and the workspace is honest about loading, empty, error, and permission-restricted states in both Persian RTL and English LTR.
+A purchaser views their existing Sheets list and can clearly identify which sheets contain transactions currently awaiting purchaser correction. Sheets that have such transactions display a returned-transaction indicator; sheets without them do not display a misleading indicator. The purchaser opens a sheet to correct returned transactions through the existing correction experience. Existing returned-transaction filtering remains functional, existing correction and resubmission entry points remain functional, and existing authorization is unchanged. Returned-transaction indicators update after successful resubmission or refresh. The experience preserves Persian RTL, English LTR, responsive layout, and accessibility.
 
-**Why this priority**: It is the entry point for the entire feature. Without a trustworthy place to find returned work, no downstream correction or re-review value is reachable. It is independently valuable and testable on its own.
+**Why this priority**: Returned transactions are relatively infrequent. Consolidating their identification into the existing Sheets experience avoids a separate workspace that duplicates existing functionality and creates unnecessary interface and maintenance complexity. It is independently valuable and testable on its own.
 
-**Independent Test**: With a fixture containing returned transactions from all three review stages, transactions returned by different reviewers, and a purchaser with no returned transactions, verify the list renders correct identity and return context per row, that search/filter/sort/pagination operate over the full set, that the four primary summary counts remain unchanged by search, filtering, sorting, and pagination while the displayed result count reflects the filtered set, that view and correct actions appear only when the server authorizes them, and that loading/empty/error/permission states render honestly in `fa` RTL and `en` LTR at desktop and 390px.
+**Independent Test**: With a fixture containing sheets with and without returned transactions, verify sheets containing transactions currently awaiting purchaser correction display a returned-transaction indicator, sheets without returned transactions do not, the existing returned-transaction filter remains functional, and existing correction/resubmission entry points remain functional; render honestly in `fa` RTL and `en` LTR at desktop and 390px.
 
 **Acceptance Scenarios**:
 
-1. **Given** a purchaser with returned transactions from Cost Center, Senior, and Finance, **When** the workspace opens, **Then** each returned transaction appears once with its transaction identity, owning sheet identity, description, amount and currency, cost center, returning stage, returning reviewer (when authorized), return reason, and return timestamp.
-2. **Given** a returned transaction the server authorizes the purchaser to correct, **When** the row renders, **Then** a `Correct` action is offered in addition to `View`; **Given** the server does not authorize correction, **Then** only `View` is offered and no correction action is shown.
-3. **Given** search text, one or more filters (returning stage, cost center, date range), and a sort choice, **When** the purchaser applies them, **Then** the workspace shows the matching returned transactions, filtered and sorted before pagination, and the displayed result count reflects the filtered set; the four primary summary counts remain unchanged and independent of the search, filtering, sorting, and pagination (FR-012-016).
-4. **Given** more returned transactions than one page, **When** the purchaser pages, **Then** page identity is preserved across a view/correct round trip and restored on return.
-5. **Given** the purchaser has no returned transactions, **When** the workspace opens, **Then** a clear empty state is shown (not an error and not a blank list).
-6. **Given** a load in flight, a load failure, or a session without permission, **When** the workspace renders, **Then** it shows, respectively, a loading state, an error state with retry, or a permission-restricted state that discloses no unauthorized transaction data.
-7. **Given** Persian RTL at desktop and 390px and English LTR, **When** the workspace is operated by keyboard, **Then** it is fully usable, has no horizontal scroll at 390px, keeps a visible focus, and communicates meaning through text and indicators rather than color alone.
-8. **Given** returned transactions from mixed stages (Cost Center, Senior, Finance), **When** the workspace opens, **Then** the three stage-specific cards show their respective counts and the Total card shows a count equal to their sum, with each transaction counted exactly once.
-9. **Given** a transaction that has gone through multiple correction cycles, **When** the summary renders, **Then** the transaction is counted exactly once under its latest applicable return stage and no historical revision is counted separately.
-10. **Given** a returned transaction with an unsubmitted correction draft, **When** the summary renders, **Then** the transaction remains included in its applicable returned-transaction count.
-11. **Given** a returned transaction, **When** resubmission succeeds, **Then** the transaction is removed from the purchaser's current returned-transaction counts; **Given** resubmission fails, **Then** the transaction remains counted.
-12. **Given** active search text, filters, sort, and a non-first page, **When** the summary renders, **Then** the four counts are unchanged by the search, filtering, sorting, and pagination.
-13. **Given** a stage with no returned transactions, **When** the summary renders, **Then** that stage's card shows a zero count and the Total count is unaffected.
-14. **Given** an active unrelated filter, **When** the purchaser selects a stage-specific card, **Then** its return-stage filter is applied, the unrelated filter is preserved, and pagination resets; **When** the purchaser then selects the Total card, **Then** the return-stage filter is cleared while the unrelated filter remains.
+1. **Given** a sheet containing one or more transactions currently awaiting purchaser correction, **When** the Sheets list renders, **Then** that sheet displays a returned-transaction indicator clearly identifying it.
+2. **Given** a sheet with no transactions awaiting purchaser correction, **When** the Sheets list renders, **Then** that sheet does not display a returned-transaction indicator.
+3. **Given** the existing returned-transaction filter, **When** the purchaser applies it, **Then** the filter remains functional and returns the expected sheets.
+4. **Given** a returned transaction the purchaser is authorized to correct, **When** the purchaser opens its sheet and the transaction, **Then** the existing correction and resubmission entry points remain functional.
+5. **Given** a successful resubmission of a returned transaction, **When** the Sheets list refreshes, **Then** the returned-transaction indicator updates to reflect the resubmission.
+6. **Given** `fa` RTL at desktop and 390px and `en` LTR, **When** the Sheets list is operated by keyboard, **Then** it is fully usable, has no horizontal scroll at 390px, keeps a visible focus, and conveys meaning through text and indicators rather than color alone.
 
 ---
 
@@ -231,25 +225,21 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 
 ### 4.1 Purchaser returned-transactions workspace (US1)
 
-- **FR-012-001**: The workspace MUST list every transaction returned to the current purchaser for correction, one entry per returned transaction (not per revision), sourced from the authoritative server read model.
-- **FR-012-002**: The workspace MUST present exactly four primary summary cards — Total Returned Transactions, Returned by Cost Center Manager, Returned by Senior Manager, and Returned by Finance Manager — derived consistently from the same authoritative set as the list; statistics MUST NOT be computed from a single visible page. The detailed counting and interaction semantics are specified in FR-012-014–FR-012-019.
-- **FR-012-003**: The workspace MUST support search, filtering (by returning stage, cost center, and date range at minimum), sorting, and pagination; filtering and sorting MUST be applied to the full set before pagination, and page/filter/sort state MUST be preserved across a view or correction round trip and restored on return.
-- **FR-012-004**: Each entry MUST show the transaction identity and the owning sheet identity (sheet title and sheet identifier). The owning sheet title MUST be delivered by the existing `GET /returns` response via the owner-approved optional additive `sheetTitle` property (Clarifications 2026-12-07, Option A; FR-012-083), populated from the authoritative cost-sheet title and never inferred from transaction descriptions or unrelated fields; the property MUST remain optional and MUST NOT change existing authorization behavior.
-- **FR-012-005**: Each entry MUST show the expense description, the amount with its currency, and the cost center.
-- **FR-012-006**: Each entry MUST show the review stage that returned the transaction (Cost Center, Senior, or Finance).
-- **FR-012-007**: Each entry MUST show the returning reviewer identity (display name and role at the time of the return) to the extent authorized.
-- **FR-012-008**: Each entry MUST show the return reason and the return timestamp.
-- **FR-012-009**: Each entry MUST offer a `View` action and, only when the server authorizes correction, a `Correct` action; the `Correct` action MUST be offered only when the server capability is exactly true and the transaction is in the awaiting-purchaser-correction state, and MUST NOT be conditioned on the owning sheet being `OPEN`.
-- **FR-012-010**: The workspace MUST provide distinct loading, empty (no returned transactions), error (with retry), and permission-restricted states; the permission-restricted state MUST disclose no unauthorized transaction data.
-- **FR-012-011**: The workspace MUST be fully usable in Persian RTL and English LTR, responsive to desktop and 390px mobile widths with no horizontal scroll at 390px, keyboard-operable with visible focus, and MUST convey meaning through text and indicators rather than color alone.
-- **FR-012-012**: All actions MUST respect server-authoritative capabilities; a `409`, `422`, or `404` from an action MUST trigger a refetch before another action, and a stale action MUST disappear after the refetch.
-- **FR-012-013**: The workspace MUST NOT infer transaction permission from sheet status or sheet permission from transaction status; it MUST read sheet state and transaction state independently.
-- **FR-012-014**: Each of the four summary cards MUST count distinct transactions currently requiring correction by the authenticated purchaser, respecting existing ownership and visibility rules; each transaction MUST be classified according to its latest applicable return decision and counted exactly once; historical revisions MUST NOT be counted as separate transactions.
-- **FR-012-015**: A returned transaction that has an unsubmitted correction draft MUST remain included in its applicable returned-transaction count; after a successful resubmission the transaction MUST be removed from the purchaser's current returned-transaction counts; a failed resubmission MUST leave the transaction counted.
-- **FR-012-016**: The summary counts MUST be independent of the table's search, filtering, sorting, and pagination; changing any of those MUST NOT change the summary counts.
-- **FR-012-017**: The three stage-specific counts (Cost Center, Senior, Finance) MUST sum exactly to the Total Returned Transactions count; a stage with no returned transactions MUST show a zero count.
-- **FR-012-018**: Each summary card MUST be interactive: selecting a stage-specific card MUST apply its corresponding return-stage filter, and selecting the Total card MUST clear the return-stage filter; card interaction MUST preserve unrelated active filters and MUST reset pagination as appropriate.
-- **FR-012-019**: The summary cards MUST NOT aggregate monetary amounts across currencies; no new workflow status is introduced; the presence of a correction draft MAY be presented at transaction level without changing lifecycle semantics. The final visual layout, styling, and card composition remain subject to separate owner visual approval.
+### 4.1 Purchaser Sheets returned-transaction identification (US1, revised)
+
+- **FR-012-100**: The existing purchaser Sheets list MUST clearly identify each sheet that contains one or more transactions currently awaiting purchaser correction, using a returned-transaction indicator on the sheet's list row.
+- **FR-012-101**: A sheet with no transactions currently awaiting purchaser correction MUST NOT display a returned-transaction indicator; no misleading indicator is shown.
+- **FR-012-102**: A compact returned-transaction count MAY be included on the indicator only when the existing authorized server data for the sheet provides an accurate count; otherwise the indicator is shown without a count.
+- **FR-012-103**: No new API property is introduced merely to display the returned-transaction indicator; the indicator is derived from existing authorized sheet/transaction data only.
+- **FR-012-104**: Existing returned-transaction filtering remains functional on the Sheets experience.
+- **FR-012-105**: Existing correction and resubmission entry points remain functional for returned transactions accessed through the Sheets experience; correction is offered only when the server authorizes it and the transaction is awaiting purchaser correction.
+- **FR-012-106**: Existing authorization is unchanged; returned-transaction identification does not expand role-based visibility or permissions.
+- **FR-012-107**: Returned-transaction indicators update after a successful resubmission or a refresh of the Sheets list.
+- **FR-012-108**: The Sheets list and its returned-transaction indicator MUST be fully usable in Persian RTL and English LTR, responsive to desktop and 390px mobile widths with no horizontal scroll at 390px, keyboard-operable with visible focus, and MUST convey meaning through text and indicators rather than color alone.
+
+> **Superseded (standalone Returns Queue removed):** FR-012-001 through FR-012-019 defined the standalone purchaser returned-transactions workspace with four summary cards, independent search/filter/sort/pagination, and a dedicated navigation entry. Those requirements are superseded by the owner decision above and replaced by FR-012-100 through FR-012-108. US2 (FR-012-020–FR-012-030), US3 (FR-012-040–FR-012-054), and US4 (FR-012-060–FR-012-068) are unchanged.
+
+### 4.2 Purchaser correction experience (US2)
 
 ### 4.2 Purchaser correction experience (US2)
 
@@ -304,7 +294,7 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 
 ### 4.6 Key Entities *(include if feature involves data)*
 
-- **Returned Transaction**: a transaction in the awaiting-purchaser-correction state that has been returned by a review stage; the unit listed in the purchaser workspace and the unit corrected and resubmitted.
+- **Returned Transaction**: a transaction in the awaiting-purchaser-correction state that has been returned by a review stage; the unit corrected and resubmitted through the existing correction experience, identified at sheet level in the purchaser Sheets list.
 - **Owning Sheet (Cost Sheet)**: the sheet that groups the transaction, provides its identity and title, and whose status and settlement are derived from its transactions.
 - **Correction Draft (working revision)**: the purchaser's persisted but unsubmitted correction; labelled as the working correction and not an official revision until resubmitted.
 - **Transaction Revision**: an immutable version of a transaction; exactly one is active and determines current information and status, while prior revisions remain viewable; superseded revisions are not counted as separate transactions.
@@ -319,7 +309,7 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 
 ### Measurable Outcomes
 
-- **SC-012-001**: A purchaser can locate any returned transaction from a single workspace using search, filter, sort, and pagination, and 100% of the purchaser's returned transactions are discoverable there with correct identity and return context.
+- **SC-012-001**: A purchaser can identify any sheet containing a transaction currently awaiting purchaser correction from the existing Sheets list; 100% of such sheets display a returned-transaction indicator and 0 sheets without returned transactions display a misleading indicator.
 - **SC-012-002**: 100% of correction resubmissions restart review at Cost Center, retain the prior revision, and keep historical decisions linked to their original revisions; no resubmission creates a parallel workflow.
 - **SC-012-003**: The conditional receipt rule is enforced at resubmission with 100% of receipt-required types refused when no active receipt exists and 0 false refusals for receipt-exempt types, with every offending transaction named.
 - **SC-012-004**: All three reviewer roles show a consistent corrected/resubmitted indicator and sheet-level secondary count; the count equals the corrected transactions currently requiring that reviewer's decision, and 0 superseded revisions are double-counted.
@@ -329,7 +319,9 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 - **SC-012-008**: Unsaved-change protection triggers on every specified leaving event and never prompts on a pristine form.
 - **SC-012-009**: All new and changed surfaces are usable in Persian RTL at desktop and 390px and in English LTR, keyboard-operable with visible focus, with no horizontal scroll at 390px.
 - **SC-012-010**: Inaccessible historical or draft information is shown as honestly unavailable with 0 fabricated values and 0 unauthorized disclosures.
-- **SC-012-011**: The workspace presents exactly four summary cards whose three stage-specific counts sum exactly to the total; each transaction is counted once under its latest return stage; counts are unchanged by search, filtering, sorting, and pagination; and card selection applies or clears the return-stage filter while preserving unrelated filters and resetting pagination.
+
+> **Superseded (standalone Returns Queue removed):** SC-012-011 (four summary cards whose stage counts sum to the total) and SC-012-012's workspace-quantity claims are superseded by the owner decision above. SC-012-012's cross-stage return-detail authorization requirement is preserved under US3 (FR-012-052–FR-012-054).
+
 - **SC-012-012**: For transactions within a reviewer's authorized scope, cross-stage return detail (indicator, active revision number, returning stage, returning reviewer identity, return reason, return timestamp, authorized historical decisions, authorized revision comparison) is presented independently of the returning reviewer's role, with 0 unauthorized disclosures and 0 permission expansions.
 
 ---
@@ -340,7 +332,7 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 - Feature ID 012 is the next available sequential identifier (specs 001–011 exist; no `012` directory existed before this batch), confirmed with the installed Spec Kit numbering rules.
 - The existing correction workflow, transaction revisions, review decisions, evidence lifecycle, transaction history, role-based visibility, and the authoritative OCS contract are reused. Except for the owner-approved additive API properties — the `correctedAwaitingDecisionCount` field (B01) and the two optional `Decision.revisionId` / `AuditEvent.revisionId` properties (Option A; Clarifications Session 2026-12-06; FR-012-083) and the optional `sheetTitle` property on the existing `GET /returns` response (Option A; Clarifications Session 2026-12-07; FR-012-004/FR-012-083) — no API, database, or permission change is required or authorized; any further API expansion requires separate owner approval. Contract and implementation changes for these properties remain future planned work.
 - The server-computed effective-decision projection (001 FR-094, delivered) and the existing per-decision revision/effectiveness semantics are the authoritative source for distinguishing effective from historical decisions; no client-invented effectiveness rule is permitted (FR-005-074/FR-005-076).
-- The workspace summary statistics are now specified by the owner decision recorded in `## Clarifications` (Session 2026-12-04): exactly four primary summary cards with the counting and interaction semantics in FR-012-002 and FR-012-014–FR-012-019. Remaining non-blocking UX defaults (default sort places the most recent return first; standard pagination applies; search covers description, transaction identity, and sheet identity) are presentation choices deferred to design/plan and do not create new business rules.
+- The returned-transaction identification surface is the existing purchaser Sheets list (SheetListView), not a standalone workspace. A sheet-level returned-transaction indicator is derived from existing authorized sheet/transaction data only; no new API property is introduced merely to display the indicator (FR-012-103). If the existing server data does not provide an accurate per-sheet returned-transaction count, the indicator is shown without a count (FR-012-102), and sourcing such a count requires a separate owner-approved API change outside this batch.
 - "Authorized" in this specification means the existing role- and scope-based visibility enforced server-side; this feature widens no visibility.
 - The three suspected defects in §9 are unverified candidates only; if any is later verified, it is handled by the installed Spec Kit bug workflow and does not weaken or supersede any requirement here.
 - No application tests, builds, or runtime probes are run in this specification-only batch.
@@ -353,7 +345,7 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 
 | New requirement group | Story | Established requirements preserved / referenced |
 |-----------------------|-------|--------------------------------------------------|
-| FR-012-001–019 (workspace, incl. four summary cards per Clarifications 2026-12-04) | US1 | 001 FR-047, FR-061; 005 FR-005-041 (server-authoritative capabilities), FR-005-074 (effective-decision presentation), FR-005-047 (evidence-status presentation) |
+| FR-012-100–108 (Sheets list returned-transaction identification) | US1 | 001 FR-047, FR-061; 005 FR-005-041 (server-authoritative capabilities); existing Sheets list (SheetListView) and StatusBadge surfaces reused unchanged |
 | FR-012-020–030 (correction) | US2 | 001 FR-047–FR-051, FR-091, FR-092; 005 FR-005-022, FR-005-024, FR-005-025, FR-005-026, FR-005-036, FR-005-041, FR-005-047, FR-005-074 |
 | FR-012-040–054 (re-review, incl. cross-stage return detail per Clarifications 2026-12-04) | US3 | 006 FR-006-057; 007 FR-007-064; 009 FR-009-034, FR-009-038, FR-009-040, FR-009-043, FR-009-044; 001 FR-050, FR-062; 011 FR-011-004 |
 | FR-012-060–068 (revision comparison) | US4 | 001 FR-048, FR-050, FR-051, FR-052; 005 FR-005-074, FR-005-076, FR-005-043; 009 FR-009-043 |
@@ -386,8 +378,9 @@ The §9 candidates have since been implemented and verified through the Spec Kit
 
 Both previously outstanding clarification markers were resolved by explicit product owner decisions on 2026-12-04 and recorded in `## Clarifications` (Session 2026-12-04):
 
-- **US1 summary-statistics set — RESOLVED.** The workspace presents exactly four primary summary cards (Total Returned Transactions; Returned by Cost Center Manager; Returned by Senior Manager; Returned by Finance Manager) with the counting and interaction semantics in FR-012-002 and FR-012-014–FR-012-019 and US1 scenarios 8–14.
+- **US1 summary-statistics set — SUPERSEDED by owner decision (2026-12-08).** The standalone purchaser Returns Queue with four primary summary cards (Total Returned Transactions; Returned by Cost Center Manager; Returned by Senior Manager; Returned by Finance Manager) and the counting/interaction semantics in FR-012-002 and FR-012-014–FR-012-019 is removed from scope. Returned-transaction identification is consolidated into the existing purchaser Sheets list (FR-012-100 through FR-012-108).
 - **US3 cross-stage return detail — RESOLVED.** For transactions within a reviewer's authorized visibility scope, cross-stage return detail is presented role-independently (FR-012-044, FR-012-052–FR-012-054; US3 scenarios 10–13), preserving existing server-authoritative authorization with no expansion.
+- **US1 Sheets-based identification — RESOLVED by owner decision (2026-12-08).** The purchaser's existing Sheets list identifies sheets containing transactions currently awaiting purchaser correction via a returned-transaction indicator on the sheet row; sheets without such transactions show no misleading indicator; no new API property is introduced merely to display the indicator (FR-012-100–FR-012-108).
 
 **Remaining clarification markers: 0.** The revision-association question (`Decision.revisionId` / `AuditEvent.revisionId`) was resolved by explicit product-owner approval of Option A on 2026-12-06 and recorded in `## Clarifications` (Session 2026-12-06); FR-012-064/FR-012-065 and FR-012-083 are consistent with it. The return-stage visibility question under restricted information access was resolved by explicit product-owner approval of Option A on 2026-12-07 and recorded in `## Clarifications` (Session 2026-12-07); FR-012-066 expresses the approved behavior and FR-012-044/FR-012-052/FR-012-053 are consistent with it (each field remains independently gated by authorization). The owning-sheet-title delivery question (D5) was resolved by explicit product-owner approval of Option A on 2026-12-07 and recorded in `## Clarifications` (Session 2026-12-07): the existing `GET /returns` response carries an optional additive `sheetTitle` property populated from the authoritative cost-sheet title; FR-012-004 and FR-012-083 are consistent with it. Any further unspecified detail is recorded as a non-blocking assumption in §6.
 

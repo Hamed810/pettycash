@@ -13,7 +13,6 @@ const CostCenterQueueView = () => import('../views/reviews/CostCenterQueueView.v
 const SeniorQueueView = () => import('../views/reviews/SeniorQueueView.vue')
 const FinanceQueueView = () => import('../views/reviews/FinanceQueueView.vue')
 const TransactionReviewDetailView = () => import('../views/reviews/TransactionReviewDetailView.vue')
-const ReturnsQueueView = () => import('../views/reviews/ReturnsQueueView.vue')
 const FinanceReviewView = () => import('../views/reviews/FinanceReviewView.vue')
 const AccountView = () => import('../views/accounts/AccountView.vue')
 const ReportView = () => import('../views/reports/ReportView.vue')
@@ -77,7 +76,6 @@ export const routes: RouteRecordRaw[] = [
 	{ path: '/reviews/cost-center', name: 'review-queue-cost-center', component: CostCenterQueueView },
 	{ path: '/reviews/senior', name: 'review-queue-senior', component: SeniorQueueView },
 	{ path: '/reviews/finance', name: 'review-queue-finance', component: FinanceQueueView },
-	{ path: '/reviews/returns', name: 'review-queue-returns', component: ReturnsQueueView },
 	{ path: '/reviews/:stage/:transactionId', name: 'review-detail', component: TransactionReviewDetailView, props: true },
 
 	// Finance review (US3, T065).

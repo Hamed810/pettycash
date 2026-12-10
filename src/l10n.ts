@@ -23,7 +23,6 @@ export const DYNAMIC_KEY_FAMILIES: Readonly<Record<string, readonly string[]>> =
 		'cost-centerQueue',
 		'seniorQueue',
 		'financeQueue',
-		'returnsQueue',
 		'decision.approve',
 		'decision.reject',
 		'decision.return',
@@ -58,7 +57,7 @@ export const DYNAMIC_KEY_FAMILIES: Readonly<Record<string, readonly string[]>> =
 	'dashboard.role.': ['purchaser', 'administrator', 'cost_center_manager', 'senior_manager', 'finance'],
 	'navigation.': [
 		'dashboard', 'sheets', 'reviewCostCenter', 'reviewSenior', 'reviewFinance',
-		'returns', 'accounts', 'reports', 'administration', 'funding', 'title',
+		'accounts', 'reports', 'administration', 'funding', 'title',
 	],
 }
 

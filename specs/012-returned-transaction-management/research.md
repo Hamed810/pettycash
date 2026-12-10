@@ -112,8 +112,8 @@ This document resolves the technical unknowns for Feature 012 against the verifi
 | Return context (stage/reviewer/reason/time) | D1 — from existing RETURN `Decision` | No |
 | Corrected/resubmitted + revision number | D2 — from `activeRevision.number` | No |
 | Per-row eligibility | D3 — existing state + `allowedActions` | No |
-| Decision/AuditEvent revision association | D4 — approved `revisionId` (pending) | Yes (approved) |
-| Owning sheet title on `/returns` | D5 — approved optional `sheetTitle` (Option A, 2026-12-07, pending) | Yes (approved) |
+| Decision/AuditEvent revision association | D4 — approved `revisionId` (implemented and verified in Batch 02) | Yes (approved) |
+| Owning sheet title on `/returns` | D5 — approved optional `sheetTitle` (Option A, 2026-12-07, implemented and verified in Batch 02) | Yes (approved) |
 | Jalali/Gregorian dates | D6 — reuse `CalendarDatePicker.vue` | No |
 | Responsive toolbar 1201px | D7 — content-width layout | No |
 | Dark theme | D8 — Nextcloud tokens | No |
@@ -121,4 +121,4 @@ This document resolves the technical unknowns for Feature 012 against the verifi
 | Testing/browser | D10 — PHPUnit/Vitest/Playwright chrome | No |
 | Contract delta | D11 — feature-local delta | N/A |
 
-**Remaining `[NEEDS CLARIFICATION]` markers: 0.** D5 is resolved by the owner-approved optional `sheetTitle` on `GET /returns` (Option A, 2026-12-07). No open owner authorization decision remains; the only pending items are the approved-but-unimplemented additive fields (`Decision.revisionId`, `AuditEvent.revisionId`, `sheetTitle`), which are future planned work.
+**Remaining `[NEEDS CLARIFICATION]` markers: 0.** D5 is resolved by the owner-approved optional `sheetTitle` on `GET /returns` (Option A, 2026-12-07). All three approved additive fields (`Decision.revisionId`, `AuditEvent.revisionId`, `sheetTitle`) were implemented and verified in Batch 02; no open owner authorization decision remains.

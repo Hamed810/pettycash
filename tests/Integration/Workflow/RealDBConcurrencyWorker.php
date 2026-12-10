@@ -19,7 +19,9 @@ declare(strict_types=1);
  *   scripts/dev/in-container --user www-data php tests/Integration/Workflow/RealDBConcurrencyWorker.php 1 "conc-tx1-..." "conc-cmd-1"
  */
 
-define('PHPUNIT_RUN', 1);
+if (!defined('PHPUNIT_RUN')) {
+    define('PHPUNIT_RUN', 1);
+}
 
 require_once '/var/www/html/lib/base.php';
 require_once '/var/www/html/custom_apps/pettycash/vendor/autoload.php';
@@ -50,7 +52,8 @@ use Psr\Log\NullLogger;
 require_once '/var/www/html/custom_apps/pettycash/tests/TestDoubles/InMemoryCommandResultRepository.php';
 require_once '/var/www/html/custom_apps/pettycash/lib/Application/Workflow/SupersededDecisionAudit.php';
 
-$workerId = (int) ($argv[1] ?? 1);
+if (PHP_SAPI === 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
+    $workerId = (int) ($argv[1] ?? 1);
 $txPublicId = $argv[2] ?? '';
 $commandId = $argv[3] ?? 'conc-cmd-' . $workerId;
 
@@ -140,3 +143,4 @@ try {
 }
 
 echo "Worker $workerId: done\n";
+}

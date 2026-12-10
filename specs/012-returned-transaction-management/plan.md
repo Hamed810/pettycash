@@ -8,12 +8,16 @@
 
 ## Summary
 
-Feature 012 delivers four owner-approved user journeys on top of the existing Pettycash correction, revision, decision, evidence, and review architecture (Features 001–011):
+Feature 012 delivers three owner-approved user journeys on top of the existing Pettycash correction, revision, decision, evidence, and review architecture (Features 001–011), following the product owner's scope change (2026-12-08) that removed the standalone purchaser Returns Queue from scope:
 
-- **US1 — Purchaser returns workspace:** a single, searchable/filterable/sortable/paginated list of the purchaser's returned transactions with four primary summary cards (Total; Cost Center; Senior; Finance), honest loading/empty/error/permission states, and view/correct actions gated by server capabilities.
-- **US2 — Purchaser correction:** the existing canonical correction path (`TransactionFormView.vue` + `POST /transactions/{id}/correction`, `PATCH /transactions/{id}`, `POST /transactions/{id}/resubmit`) with prominent return context, read-only historical decisions, evidence lifecycle, draft persistence, unsaved-change protection, `409` recovery, and the conditional receipt rule.
-- **US3 — Reviewer re-review:** a minimal, additive returned-transaction section inside the existing Cost Center, Senior Manager, and Finance Manager review interfaces (queue secondary count via `correctedAwaitingDecisionCount`, per-card corrected/resubmitted indicator + revision chip, inline return-information section, effective-vs-historical decisions, three transaction filters). No manager-page redesign.
-- **US4 — Revision history and comparison:** a read-only revision timeline and before/after field + evidence comparison reached from existing entry points, with each historical decision/audit event associated to its revision via the approved `Decision.revisionId` / `AuditEvent.revisionId` (honest unavailable until delivered).
+- **US1 — Purchaser Sheets returned-transaction identification:** the existing purchaser Sheets list clearly identifies sheets containing transactions currently awaiting purchaser correction via a returned-transaction indicator on the sheet row; sheets without such transactions show no misleading indicator. Existing correction/resubmission entry points, filtering, authorization, RTL/LTR, responsive layout, and accessibility are preserved. No new API property is introduced merely to display the indicator; a compact count is included only if existing authorized server data provides one.
+- **US2 — Purchaser correction:** the existing canonical correction path (`TransactionFormView.vue` + `POST /transactions/{id}/correction`, `PATCH /transactions/{id}`, `POST /transactions/{id}/resubmit`) with prominent return context, read-only historical decisions, evidence lifecycle, draft persistence, unsaved-change protection, `409` recovery, and the conditional receipt rule. Unchanged.
+- **US3 — Reviewer re-review:** a minimal, additive returned-transaction section inside the existing Cost Center, Senior Manager, and Finance Manager review interfaces (queue secondary count via `correctedAwaitingDecisionCount`, per-card corrected/resubmitted indicator + revision chip, inline return-information section, effective-vs-historical decisions, three transaction filters). No manager-page redesign. Unchanged.
+- **US4 — Revision history and comparison:** a read-only revision timeline and before/after field + evidence comparison reached from existing entry points, with each historical decision/audit event associated to its revision via the approved `Decision.revisionId` / `AuditEvent.revisionId` (honest unavailable until delivered). Unchanged.
+
+**Technical approach:** reuse the established domain-driven PHP backend (`OCA\PettyCash`), the canonical OCS contract (`specs/001-pettycash-v1-core/contracts/ocs-api.yaml`), and the existing Vue 3 + TypeScript + `@nextcloud/vue` 9.x frontend. The only additive API surface is the owner-approved `correctedAwaitingDecisionCount` (already delivered by B01), the two optional `Decision.revisionId` / `AuditEvent.revisionId` properties (approved Option A, production implementation pending), and the optional `sheetTitle` property on the existing `GET /returns` response (approved Option A, 2026-12-07 — D5, production implementation pending; see §Data and API boundaries and `research.md` D5).
+
+The standalone Returns Queue page (`ReturnsQueueView.vue`), its four summary cards (`ReturnsSummaryCards.vue`), its dedicated navigation entry, its router route, its queue-specific store/API surface, its localization keys, and its tests are removed from scope. The `GET /returns` backend endpoint and shared review API functionality are retained unless a separately approved contract change authorizes removal.
 
 **Technical approach:** reuse the established domain-driven PHP backend (`OCA\PettyCash`), the canonical OCS contract (`specs/001-pettycash-v1-core/contracts/ocs-api.yaml`), and the existing Vue 3 + TypeScript + `@nextcloud/vue` 9.x frontend. The only additive API surface is the owner-approved `correctedAwaitingDecisionCount` (already delivered by B01), the two optional `Decision.revisionId` / `AuditEvent.revisionId` properties (approved Option A, production implementation pending), and the optional `sheetTitle` property on the existing `GET /returns` response (approved Option A, 2026-12-07 — D5, production implementation pending; see §Data and API boundaries and `research.md` D5).
 
@@ -113,20 +117,20 @@ lib/                              # PHP backend (OCA\PettyCash)
 js/                               # Vue 3 + TS frontend (source root `src/`)
 ├── src/
 │   ├── views/
-│   │   ├── reviews/              # ReturnsQueueView.vue (US1), CostCenter/Senior/FinanceQueueView (US3)
+│   │   ├── reviews/              # ReturnsQueueView.vue (US1 standalone queue — REMOVED from scope), CostCenter/Senior/FinanceQueueView (US3)
 │   │   ├── transactions/         # TransactionFormView.vue (US2), TransactionDetailView, TransactionListView
-│   │   └── sheets/               # SheetListView.vue
+│   │   └── sheets/               # SheetListView.vue (US1 sheet-level returned indicator), SheetDetailView, SheetFormView
 │   ├── components/
 │   │   ├── review/               # SheetDetailsModal, TransactionReviewCard, TransactionInlineDetail,
 │   │   │                         # ReviewStageMarkers, ReviewDecideActions, PriorDecisionHistory,
-│   │   │                         # RevisionInfo, StatusBadge, queueColumns.ts
+│   │   │                         # RevisionInfo, StatusBadge, queueColumns.ts (shared; returned queue-specific columns superseded)
 │   │   ├── evidence/             # EvidenceList, EvidenceUploader, EvidencePreview
 │   │   ├── audit/                # RevisionHistory.vue (US4 entry)
 │   │   ├── common/               # CalendarDatePicker.vue (Jalali/Gregorian reuse)
 │   │   └── shared/               # ResponsiveTable, StatusBadge, UnsavedChangesDialog
 │   ├── composables/              # useUnsavedChangesGuard.ts
-│   ├── stores/                   # reviews.ts (returnsQueue, fetchReturnsQueue)
-│   ├── services/                 # reviewsApi.ts (fetchReturnsQueue, ...)
+│   ├── stores/                   # reviews.ts (returnsQueue, fetchReturnsQueue — queue-specific surface superseded by US1 Sheets consolidation)
+│   ├── services/                 # reviewsApi.ts (fetchReturnsQueue, ... — shared GET /returns client retained; queue-specific consumers superseded)
 │   ├── types/                    # api.ts (TransactionSummary, TransactionDetail, Decision, AuditEvent, ...)
 │   └── l10n.ts + ../l10n/fa.json # Localization
 └── tests/                        # Vitest unit/component; tests/E2E Playwright (chrome channel)
@@ -152,12 +156,17 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 
 ### Future implementation units (planned, not authorized)
 
-**US1 — Purchaser returns workspace** (`ReturnsQueueView.vue`, `stores/reviews.ts`, `services/reviewsApi.ts`, `components/review/queueColumns.ts`, `ResponsiveTable.vue`, `l10n/fa.json`).
-- Add the four primary summary cards (counts over the authoritative set, independent of search/filter/sort/pagination; stage cards apply/clear the return-stage filter; Total clears it; unrelated filters preserved; pagination resets).
-- Add toolbar (search over description + transaction id + sheet id; filters: returning stage, cost center, date range; sort default most-recent-return-first; clear; result count) applied before pagination; preserve state across view/correct round trip.
-- Extend the row to show returning stage, returning reviewer identity + role, return reason, return timestamp (all from `latestDecision`), and owning sheet title (owner-approved optional `sheetTitle` on `GET /returns`, D5).
-- Add loading/empty/error+retry/permission-restricted states and `409/422/404` refetch (FR-012-012).
-- Reuse `CalendarDatePicker.vue` for Jalali/Gregorian date filtering (verify suitability, D6); content-width responsive toolbar incl. 1201px (D7).
+**US1 — Purchaser Sheets returned-transaction identification** (`src/views/sheets/SheetListView.vue`, `src/components/shared/StatusBadge.vue`). Minimal, not authorized for implementation in this batch.
+- Add a returned-transaction indicator to each sheet row in the Sheets list, clearly identifying sheets that contain one or more transactions currently awaiting purchaser correction (FR-012-100).
+- Do not show a returned-transaction indicator on sheets without such transactions (FR-012-101).
+- Include a compact returned-transaction count only if existing authorized server data for the sheet provides an accurate count (FR-012-102); otherwise show the indicator without a count.
+- Do not introduce a new API property merely to display the indicator (FR-012-103); derive from existing authorized sheet/transaction data only.
+- **Confirmed data source (T068 resolved):** `SheetSummary` carries no per-sheet returned-transaction count. The indicator is derived from `fetchAllReturnsQueue()` (`src/services/reviewsApi.ts:233`, existing `GET /returns` client): all `TransactionSummary` items with `status === 'AWAITING_PURCHASER_CORRECTION'` are grouped by `sheetId` into the set of sheet IDs that contain returned transactions; each `SheetSummary` row checks membership. No new API property, endpoint, or database query per sheet. If the fetch fails, no indicator is shown — failed/incomplete data is never interpreted as confirmation that a sheet has no returned transactions.
+- Indicators refresh on mount and after successful resubmission (when the list remounts on return from the sheet detail surface, `onMounted` re-fetches the sheets list and the returns set alongside it).
+- Preserve existing returned-transaction filtering, correction/resubmission entry points, and authorization (FR-012-104, FR-012-105, FR-012-106).
+- Indicators update after successful resubmission or refresh (FR-012-107).
+- Preserve Persian RTL, English LTR, responsive layout, and accessibility (FR-012-108).
+- The standalone `ReturnsQueueView.vue`, `ReturnsSummaryCards.vue`, queue-specific store/API surface, router route, navigation entry, localization keys, and tests are removed from scope; `GET /returns` backend endpoint and shared review API functionality are retained unless separately approved for removal.
 
 **US2 — Purchaser correction** (reuse `TransactionFormView.vue`, `CalendarDatePicker.vue`, `EvidenceList/Uploader/Preview.vue`, `UnsavedChangesDialog.vue`, `useUnsavedChangesGuard.ts`; `components/audit/RevisionHistory.vue` entry).
 - Prominent return panel (reason, reviewer, stage, timestamp) + read-only authorized historical decisions.
@@ -179,15 +188,17 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 
 | Requirement group | Story | Plan section |
 |---|---|---|
-| FR-012-001–019 (workspace, four summary cards, search/filter/sort/pagination, states, actions) | US1 | Implementation Strategy → US1; Data and API Boundaries; Testing Strategy |
+| FR-012-100–108 (Sheets list returned-transaction identification) | US1 | Implementation Strategy → US1; Data and API Boundaries; Testing Strategy |
 | FR-012-020–030 (correction, evidence, draft, receipt rule, unsaved guard, 409, resubmit, single path) | US2 | Implementation Strategy → US2; research D9 |
 | FR-012-040–054 (re-review, secondary count, indicator, filters, effective-vs-historical, eligibility, retention, settlement) | US3 | Implementation Strategy → US3; research D1–D3 |
 | FR-012-060–068 (revision comparison, field/evidence diff, revision association, honest unavailable, read-only) | US4 | Implementation Strategy → US4; research D4; contracts delta |
 | FR-012-080–083 (cross-cutting preservation, supplementary indicator, localizable, no API/DB/permission expansion) | All | Data and API Boundaries; Constitution Check; contracts delta |
 
+> **Superseded:** FR-012-001–019 (standalone Returns Queue workspace: four summary cards, independent search/filter/sort/pagination, dedicated navigation) are superseded by the owner decision (2026-12-08) and removed from the coverage map. They are preserved as historical evidence in `spec.md` (§4.1, marked superseded).
+
 | Success criterion | Plan coverage |
 |---|---|
-| SC-012-001 | US1 (discoverability, identity + return context) |
+| SC-012-001 | US1 (sheet-level returned-transaction indicator on Sheets list) |
 | SC-012-002 | US2 (resubmit restarts at Cost Center, retains revision/decisions) |
 | SC-012-003 | US2 (conditional receipt rule) |
 | SC-012-004 | US3 + B01 baseline (consistent indicator + count) |
@@ -197,8 +208,8 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 | SC-012-008 | US2 (unsaved guard, pristine no prompt) |
 | SC-012-009 | US1/US3 (fa RTL desktop+390px, en LTR, keyboard, no h-scroll) |
 | SC-012-010 | US3/US4 (honest unavailable, no fabrication) |
-| SC-012-011 | US1 (four cards, sum invariant, stable counts, card filter) |
-| SC-012-012 | US3 (cross-stage return detail independent of returning role) |
+
+> **Superseded:** SC-012-011 (four summary cards, sum invariant, stable counts, card filter) and SC-012-012's workspace-quantity claims are superseded by the owner decision (2026-12-08). SC-012-012's cross-stage return-detail authorization requirement is preserved under US3.
 
 ## Data and API Boundaries
 
@@ -208,9 +219,9 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 
 **Approved additive exceptions (FR-012-083):**
 1. `correctedAwaitingDecisionCount` — delivered by B01 (baseline).
-2. `Decision.revisionId: uuid` — approved Option A (2026-12-06), production implementation pending.
-3. `AuditEvent.revisionId: uuid` — approved Option A (2026-12-06), production implementation pending.
-4. `sheetTitle: string` on the existing `GET /returns` response object — approved Option A (2026-12-07, D5), production implementation pending; optional, populated from the authoritative cost-sheet title, no new endpoint.
+2. `Decision.revisionId: uuid` — approved Option A (2026-12-06), implemented and verified in Batch 02.
+3. `AuditEvent.revisionId: uuid` — approved Option A (2026-12-06), implemented and verified in Batch 02.
+4. `sheetTitle: string` on the existing `GET /returns` response object — approved Option A (2026-12-07, D5), implemented and verified in Batch 02; optional, populated from the authoritative cost-sheet title, no new endpoint.
 
 **Verified data availability (no new field needed):**
 - Returning stage / reviewer identity / reviewer role / return reason / return timestamp: present on the RETURN `Decision` delivered as `latestDecision` (list/returns), `managerDecision` (Cost Center per-sheet), `seniorDecision` (Senior per-sheet), and the return `Decision` in `decisions[]` (detail). The `Decision` schema already carries `stage`, `actor{displayName,role}`, `explanation`, `decidedAt`.
@@ -218,7 +229,7 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 - Per-row reviewer eligibility: existing `managerState` / `seniorState` / `financeStatus` + `allowedActions`.
 
 **Approved field — owning sheet title on `GET /returns` (D5, Option A 2026-12-07):**
-- `GET /returns` currently emits `TransactionSummary` with `sheetId` but not `sheetTitle`; the contract attaches `sheetTitle`/`sheetOwner*` only on `GET /queues/finance` items (`ReviewController::financeQueueItems`). FR-012-004 requires the owning sheet title per entry. The owner approved adding an optional additive `sheetTitle: string` to the existing returned-transaction queue response on the existing `GET /returns` endpoint, populated from the authoritative cost-sheet title, never inferred from transaction descriptions or unrelated fields, preserving existing authorization, with no new endpoint and not added to any `required` list. Contract change, backend population, and tests remain future planned work. See `research.md` D5 and `contracts/feature-012-contract-delta.md`.
+- `GET /returns` emits `TransactionSummary` with `sheetId` and the optional `sheetTitle` populated from the authoritative `ExpenseSheet::title` (implemented and verified in Batch 02). The contract attaches `sheetTitle`/`sheetOwner*` on `GET /queues/finance` items (`ReviewController::financeQueueItems`) and the returns projection reuses the same authoritative source. With the standalone Returns Queue removed from scope (owner decision 2026-12-08), FR-012-004 is superseded; `sheetTitle` remains available on `GET /returns` as shared backend functionality but is not consumed by a standalone queue page. `GET /returns` itself and its shared review functionality are retained unless a separately approved contract change authorizes removal.
 
 ## Testing Strategy
 
@@ -229,7 +240,7 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 - Revision/decision tests: effective-vs-historical (B02/B03) and revision association remain correct; `undefined`/`[]`/delivered tri-state.
 
 **Frontend (Vitest + `vue-tsc`):**
-- US1: four summary cards count over the authoritative set and are invariant to search/filter/sort/pagination; card selection applies/clears stage filter and preserves unrelated filters; page identity preserved across round trip; states (loading/empty/error/permission); `409/422/404` refetch.
+- US1: sheet-level returned-transaction indicator on `SheetListView` rows identifies sheets with transactions currently awaiting purchaser correction; sheets without such transactions show no indicator; indicator updates after successful resubmission or refresh; `fa` RTL / `en` LTR at desktop and 390px; keyboard visible focus; no horizontal scroll at 390px; meaning not color-only. Standalone queue tests (ReturnsQueueView, ReturnsSummaryCards, toolbar, four summary cards) are removed from scope.
 - US2: return panel prominence; draft save vs resubmit; conditional receipt refusal naming offenders; unsaved guard (cancel/Escape/nav/back/tab-close; pristine no prompt; Escape=Stay; no merge on `409`); resubmit restarts at Cost Center and retains revisions/decisions.
 - US3: secondary count = corrected transactions currently requiring the reviewer's decision, independent of returning role; indicator + revision chip; three-filter partition (All = Initial ∪ Corrected, no overlap); effective-vs-historical; ineligible not counted/no action; Finance `Awaiting correction` retention.
 - US4: active + historical identification; changed-field text tags; evidence diff; decision/audit revision association or honest unavailable; read-only; no unauthorized draft.
@@ -242,13 +253,13 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 
 ## Dependencies and Risks
 
-- **D5 sheetTitle (approved, pending):** the owner-approved optional `sheetTitle` on `GET /returns` (Option A, 2026-12-07) delivers the owning sheet title for US1 (FR-012-004); until implemented, the field is absent and clients MUST NOT infer it from transaction descriptions or unrelated fields. No client composition fallback is required once delivered.
-- **D4 revisionId implementation (approved, pending):** until `Decision.revisionId` / `AuditEvent.revisionId` are delivered, US4 association uses the honest unavailable state (FR-012-066); no fabrication.
-- **D6 Jalali/Gregorian date selection:** reuse `CalendarDatePicker.vue` if suitable; otherwise record the gap (no new dependency without approval).
-- **D7 responsive toolbar 1201px:** content-width-based layout; verify at 1201px.
+- **D5 sheetTitle (implemented in Batch 02):** the owner-approved optional `sheetTitle` on `GET /returns` (Option A, 2026-12-07) was implemented and verified in Batch 02. With the standalone queue removed from scope, FR-012-004 is superseded; `sheetTitle` remains available on `GET /returns` as shared backend functionality but is not consumed by a standalone queue page.
+- **D4 revisionId (implemented in Batch 02):** `Decision.revisionId` / `AuditEvent.revisionId` were implemented and verified in Batch 02; US4 association uses the delivered `revisionId` when present, honest unavailable state (FR-012-066) when absent; no fabrication.
+- **D6 Jalali/Gregorian date selection:** no longer required for US1 (standalone queue toolbar date filtering removed). Reuse `CalendarDatePicker.vue` elsewhere if suitable; otherwise record the gap (no new dependency without approval).
+- **D7 responsive toolbar 1201px:** no longer required for US1 (standalone queue toolbar removed). The existing Sheets list toolbar already satisfies FR-071 responsive requirements.
 - **Dark theme:** production obligation; use Nextcloud theme tokens (approved prototypes are light).
 - **Save-first resubmit semantics:** canonical resubmit uses the stored version and does not auto-persist unsaved edits; any auto-save-then-resubmit UX is a planning obligation, not an approved change.
-- **No scope creep:** no new endpoint/schema/permission beyond approved exceptions; no manager-page redesign; no parallel correction/review workflow.
+- **No scope creep:** no new endpoint/schema/permission beyond approved exceptions; no manager-page redesign; no parallel correction/review workflow; no standalone Returns Queue.
 
 ## Complexity Tracking
 

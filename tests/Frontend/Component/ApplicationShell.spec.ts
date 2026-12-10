@@ -43,8 +43,8 @@ vi.mock('@nextcloud/router', () => ({
 const EXPECTED_ROUTE_NAMES = [
 	'dashboard', 'sheets', 'sheet-create', 'sheet-detail', 'sheet-edit',
 	'transactions', 'transaction-create', 'transaction-detail', 'transaction-edit',
-	'transaction-audit', 'review-queue-cost-center', 'review-queue-senior',
-	'review-queue-finance', 'review-queue-returns', 'review-detail', 'finance-review',
+	'transaction-audit', 	'review-queue-cost-center', 'review-queue-senior',
+	'review-queue-finance', 'review-detail', 'finance-review',
 	'accounts', 'admin-configuration', 'admin-funding', 'not-found', 'personal-settings',
 ]
 
@@ -77,7 +77,7 @@ describe('ApplicationShell', () => {
 		await router.isReady()
 		const wrapper = mount(AppNavigation, { global: { plugins: [router] } })
 		await flushPromises()
-		for (const id of ['nav-dashboard', 'nav-sheets', 'nav-review-cost-center', 'nav-review-senior', 'nav-returns', 'nav-accounts']) {
+		for (const id of ['nav-dashboard', 'nav-sheets', 'nav-review-cost-center', 'nav-review-senior', 'nav-accounts']) {
 			expect(wrapper.find(`[data-test="${id}"]`).exists(), `union must include ${id}`).toBe(true)
 		}
 		expect(wrapper.find('[data-test="nav-admin-configuration"]').exists()).toBe(false)

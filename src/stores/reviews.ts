@@ -14,7 +14,7 @@ import type {
 } from '@/types/api'
 import { ApiError } from '@/types/api'
 import * as reviewsApi from '@/services/reviewsApi'
-import type { SeniorSheetListPage, TransactionPage, FinanceSheetListPage } from '@/services/reviewsApi'
+import type { SeniorSheetListPage, TransactionPage, FinanceSheetListPage, ReturnsParams } from '@/services/reviewsApi'
 import { checkFinanceQueueCompleteness, type FinanceQueueCompleteness } from '@/composables/useFinanceQueue'
 import { requestExport } from '@/services/reportsApi'
 
@@ -26,6 +26,16 @@ import { requestExport } from '@/services/reportsApi'
  * only place the cast happens, so the closed type stays intact everywhere else.
  */
 const SENIOR_QUEUE_RESOURCE = 'senior-queue' as unknown as ExportRequest['resource']
+
+/** Client-side filter/sort state for the returns queue. */
+interface ReturnsFilterState {
+	search: string
+	stage: string
+	costCenterId: string
+	dateFrom: string
+	dateTo: string
+	sort: 'recent' | 'oldest' | 'amountDesc' | 'amountAsc'
+}
 
 export const useReviewsStore = defineStore('reviews', () => {
   const costCenterQueue = ref<TransactionPage>({ items: [], page: 1, pageSize: 25, total: 0 })
@@ -56,6 +66,22 @@ export const useReviewsStore = defineStore('reviews', () => {
    */
   const financeSheets = ref<FinanceSheetListPage>({ items: [], page: 1, pageSize: 25, total: 0 })
   const returnsQueue = ref<TransactionPage>({ items: [], page: 1, pageSize: 25, total: 0 })
+  /**
+   * Client-side filter/sort state for the returns queue. Applied over the complete
+   * authoritative set (all pages) before pagination; preserved across view/correct round trips.
+   */
+  const returnsFilter = ref<{
+    search: string
+    stage: string
+    costCenterId: string
+    dateFrom: string
+    dateTo: string
+    sort: 'recent' | 'oldest' | 'amountDesc' | 'amountAsc'
+  }>({ search: '', stage: 'all', costCenterId: 'all', dateFrom: '', dateTo: '', sort: 'recent' })
+  /**
+   * The active page of the filtered returns queue. Reset to 1 whenever filters or sort change.
+   */
+  const returnsPage = ref(1)
   const selectedTransaction = ref<TransactionDetail | null>(null)
   /**
    * Manager-scoped sheet reads, keyed by public sheet id.
@@ -131,6 +157,90 @@ export const useReviewsStore = defineStore('reviews', () => {
   const hasSeniorQueue = computed(() => seniorQueue.value.items.length > 0)
   const hasFinanceQueue = computed(() => financeQueue.value.items.length > 0)
   const hasReturnsQueue = computed(() => returnsQueue.value.items.length > 0)
+
+  /**
+   * The complete, unfiltered returns set — all pages fetched from the server. Summary cards
+   * count over this set, so they stay invariant to search/filter/sort/pagination (FR-012-016).
+   */
+  const returnsAll = computed(() => returnsQueue.value.items)
+
+  /**
+   * The returns set after search/stage/cost-center/date-range filtering and sorting, before
+   * pagination (FR-012-003). Stage filter value 'all' means no stage restriction.
+   */
+  const returnsFiltered = computed(() => {
+    const f = returnsFilter.value
+    let rows = [...returnsAll.value]
+
+    if (f.search.trim()) {
+      const term = f.search.trim().toLowerCase()
+      rows = rows.filter(
+        (item) =>
+          item.activeRevision.description?.toLowerCase().includes(term) ||
+          item.id.toLowerCase().includes(term) ||
+          item.sheetId.toLowerCase().includes(term) ||
+          (item.sheetTitle ?? '').toLowerCase().includes(term)
+      )
+    }
+
+    if (f.stage !== 'all') {
+      rows = rows.filter((item) => item.stage === f.stage)
+    }
+
+    if (f.costCenterId !== 'all') {
+      rows = rows.filter((item) => item.activeRevision.costCenter.id === f.costCenterId)
+    }
+
+    if (f.dateFrom) {
+      rows = rows.filter(
+        (item) => item.latestDecision?.decidedAt ?? '' >= f.dateFrom
+      )
+    }
+
+    if (f.dateTo) {
+      rows = rows.filter(
+        (item) => item.latestDecision?.decidedAt ?? '' <= f.dateTo
+      )
+    }
+
+    rows.sort((a, b) => {
+      switch (f.sort) {
+        case 'oldest':
+          return (a.latestDecision?.decidedAt ?? '').localeCompare(b.latestDecision?.decidedAt ?? '')
+        case 'amountDesc': {
+          const aa = a.activeRevision.amount.amountMinor
+          const ba = b.activeRevision.amount.amountMinor
+          if (aa !== ba) return ba - aa
+          return (a.latestDecision?.decidedAt ?? '').localeCompare(b.latestDecision?.decidedAt ?? '')
+        }
+        case 'amountAsc': {
+          const aa = a.activeRevision.amount.amountMinor
+          const ba = b.activeRevision.amount.amountMinor
+          if (aa !== ba) return aa - ba
+          return (a.latestDecision?.decidedAt ?? '').localeCompare(b.latestDecision?.decidedAt ?? '')
+        }
+        case 'recent':
+        default:
+          return (b.latestDecision?.decidedAt ?? '').localeCompare(a.latestDecision?.decidedAt ?? '')
+      }
+    })
+
+    return rows
+  })
+
+  /**
+   * The paginated slice of `returnsFiltered` for the current page.
+   */
+  const returnsPageItems = computed(() => {
+    const pageSize = returnsQueue.value.pageSize
+    const start = (returnsPage.value - 1) * pageSize
+    return returnsFiltered.value.slice(start, start + pageSize)
+  })
+
+  /** Total pages for the filtered set. */
+  const returnsPageCount = computed(() =>
+    Math.max(1, Math.ceil(returnsFiltered.value.length / returnsQueue.value.pageSize))
+  )
 
   async function fetchCostCenterQueue(params: reviewsApi.QueueParams = { stage: 'cost-center' }) {
     loading.value = true
@@ -366,17 +476,35 @@ export const useReviewsStore = defineStore('reviews', () => {
     }
   }
 
-  async function fetchReturnsQueue(params: reviewsApi.ReturnsParams = {}) {
+  async function fetchReturnsQueue(params: ReturnsParams = {}) {
     loading.value = true
     error.value = null
     try {
-      returnsQueue.value = await reviewsApi.fetchReturnsQueue(params)
+      returnsQueue.value = await reviewsApi.fetchAllReturnsQueue(params.pageSize)
+      // Clamp the page to the available range after a fresh load (FR-012-013 / R13-style safety).
+      returnsPage.value = Math.min(returnsPage.value, returnsPageCount.value)
     } catch (e: unknown) {
       error.value = e instanceof Error ? e.message : 'Failed to fetch returns queue'
+      returnsQueue.value = { items: [], page: 1, pageSize: 25, total: 0 }
+      returnsPage.value = 1
       throw e
     } finally {
       loading.value = false
     }
+  }
+
+  function setReturnsFilter(patch: Partial<ReturnsFilterState>): void {
+    returnsFilter.value = { ...returnsFilter.value, ...patch }
+    returnsPage.value = 1
+  }
+
+  function clearReturnsFilters(): void {
+    returnsFilter.value = { search: '', stage: 'all', costCenterId: 'all', dateFrom: '', dateTo: '', sort: 'recent' }
+    returnsPage.value = 1
+  }
+
+  function setReturnsPage(page: number): void {
+    returnsPage.value = page
   }
 
   async function fetchTransactionForReview(transactionId: string) {
@@ -462,6 +590,15 @@ export const useReviewsStore = defineStore('reviews', () => {
     fetchTransactionForReview,
     recordDecision,
     clearSelectedTransaction,
-    clearError
+    clearError,
+    setReturnsFilter,
+    clearReturnsFilters,
+    setReturnsPage,
+    returnsAll,
+    returnsFiltered,
+    returnsPageItems,
+    returnsPageCount,
+    returnsFilter,
+    returnsPage
   }
 })

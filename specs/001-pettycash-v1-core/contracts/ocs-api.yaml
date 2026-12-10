@@ -2777,6 +2777,7 @@ components:
         explanation: { type: string, nullable: true }
         actor: { $ref: '#/components/schemas/ActorSnapshot' }
         decidedAt: { type: string, format: date-time }
+        revisionId: { type: string, format: uuid }
     DecisionResult:
       type: object
       required: [decision, transaction]
@@ -2861,6 +2862,9 @@ components:
         # carries the decision the caller attempted, so one read reconstructs the race without needing
         # a second query.
         occurredAt: { type: string, format: date-time }
+        # Additive (FR-012-065): the immutable transaction revision this event belongs to. Optional
+        # and backward-compatible -- never added to `required`, never inferred from timestamps.
+        revisionId: { type: string, format: uuid }
     # FR-064/FR-065/FR-068: the accepted filter vocabulary, as a **closed** set.
     #
     # `additionalProperties: false` is the load-bearing line, and it is the whole of T374. This object

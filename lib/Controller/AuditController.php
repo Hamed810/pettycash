@@ -108,7 +108,7 @@ class AuditController extends OCSController
 
     private function formatAuditEvent(AuditEvent $event): array
     {
-        return [
+        $result = [
             'id' => $event->id,
             'eventType' => $event->eventType,
             'stage' => $event->stage,
@@ -123,5 +123,13 @@ class AuditController extends OCSController
             'after' => json_decode($event->afterJson, true),
             'occurredAt' => $event->occurredAt->format(\DateTimeInterface::ATOM),
         ];
+        // FR-012-065: the immutable transaction revision this event belongs to, taken from the
+        // event's own revision identifier -- never inferred from ordering or timestamps.
+        // Omitted when the event carries none.
+        if ($event->revisionId !== null) {
+            $result['revisionId'] = $event->revisionId;
+        }
+
+        return $result;
     }
 }

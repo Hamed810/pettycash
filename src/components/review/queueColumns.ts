@@ -3,6 +3,7 @@ import { t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import StatusBadge from '@/components/shared/StatusBadge.vue'
 import { formatMoney } from '@/utils/money'
+import { formatSheetDateTime } from '@/utils/date'
 import type { TransactionSummary } from '@/types/api'
 
 /**
@@ -51,14 +52,30 @@ export function sharedQueueColumns(): QueueColumn[] {
 }
 
 /**
- * The columns of one queue: the shared six, with the view's own column inserted where it belongs.
+ * The columns of one queue: the shared six, with the view's own column(s) inserted where they belong.
  *
  * `at` is an index rather than "append", because the queue that differs is not always last — finance and
- * senior put their decision where the shared `stage` column sits.
+ * senior put their decision where the shared `stage` column sits. `own` and `at` may each be a single
+ * value or an array; when both are arrays they are paired positionally. Insertions run from the highest
+ * position down so earlier insertions do not shift later ones.
  */
-export function queueColumns(own: QueueColumn, at: number): QueueColumn[] {
+export function queueColumns(
+	own: QueueColumn | QueueColumn[],
+	at: number | number[] = 0
+): QueueColumn[] {
 	const columns = sharedQueueColumns()
-	columns.splice(at, 0, own)
+	const ownList = Array.isArray(own) ? own : [own]
+	const positions = Array.isArray(at) ? at : Array(ownList.length).fill(at as number)
+
+	const insertions = ownList
+		.map((column, i) => ({ column, position: positions[i] ?? positions[positions.length - 1], index: i }))
+		// Sort by position descending; for equal positions, higher original index first so
+		// same-position insertions keep their relative order.
+		.sort((a, b) => b.position - a.position || b.index - a.index)
+
+	for (const { column, position } of insertions) {
+		columns.splice(position, 0, column)
+	}
 
 	return columns
 }
@@ -93,12 +110,44 @@ export function sharedQueueCell(
 			return h('span', { 'data-testid': 'transaction-id' }, item.id)
 		case 'sheetId':
 			return h('span', { 'data-testid': 'sheet-id' }, item.sheetId)
+		case 'sheetTitle':
+			return h('span', { 'data-testid': 'sheet-title' }, item.sheetTitle ?? '-')
 		case 'costCenter':
 			return h('span', null, item.activeRevision.costCenter.name)
 		case 'amount':
 			return h('span', { class: 'money', 'data-testid': 'amount' }, formatMoney(item.activeRevision.amount))
 		case 'status':
 			return h(StatusBadge, { status: item.status })
+		case 'returningStage':
+			return h(
+				'span',
+				{ 'data-testid': 'returned-from-stage' },
+				item.latestDecision?.stage
+					? t('pettycash', `reviews.stage.${item.latestDecision.stage.toLowerCase()}`)
+					: t('pettycash', 'reviews.stage.unknown')
+			)
+		case 'returningReviewer':
+			return h(
+				'span',
+				{ 'data-testid': 'returning-reviewer' },
+				item.latestDecision?.actor
+					? `${item.latestDecision.actor.displayName} · ${item.latestDecision.actor.role}`
+					: t('pettycash', 'common.unknown')
+			)
+		case 'returnReason':
+			return h(
+				'span',
+				{ 'data-testid': 'return-reason', class: 'return-reason' },
+				item.latestDecision?.explanation ?? t('pettycash', 'reviews.quickReview.card.noExplanation')
+			)
+		case 'returnDate':
+			return h(
+				'span',
+				{ 'data-testid': 'return-date' },
+				item.latestDecision?.decidedAt
+					? formatSheetDateTime(item.latestDecision.decidedAt)
+					: t('pettycash', 'common.unknown')
+			)
 		case 'actions':
 			return h(
 				NcButton,

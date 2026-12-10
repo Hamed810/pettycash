@@ -7,7 +7,7 @@ This document extracts the entities from spec §4.6, their fields, relationships
 ## 1. Entities (from spec §4.6)
 
 ### 1.1 Returned Transaction
-- **Definition:** a transaction in the `AWAITING_PURCHASER_CORRECTION` state returned by a review stage; the unit listed in the purchaser workspace and corrected/resubmitted.
+- **Definition:** a transaction in the `AWAITING_PURCHASER_CORRECTION` state returned by a review stage; the unit corrected and resubmitted through the existing correction experience, identified at sheet level in the purchaser Sheets list (US1, revised 2026-12-08).
 - **Fields (read):** `id` (uuid), `sheetId` (uuid), `activeRevision` (`Revision`), `stage` (`TransactionStage`), `status` (`TransactionStatus` = `AWAITING_PURCHASER_CORRECTION`), `finalOutcome`, `latestDecision?` (`Decision` — the RETURN), `evidenceCount`, `evidenceRequired`, `version`.
 - **Relationships:** belongs to one Owning Sheet; has one active Transaction Revision; has many Review Decisions; has many Evidence.
 - **Validation:** server-authoritative capabilities only; `Correct` offered only when `allowedActions.canCorrect === true` and status is awaiting-correction (FR-012-009, FR-005-041).
@@ -63,7 +63,10 @@ This document extracts the entities from spec §4.6, their fields, relationships
 
 ## 2. Read-model projections (no schema change)
 
-### 2.1 Returns queue item (`GET /returns` → `TransactionSummary[]`)
+### 2.1 Returns queue item (`GET /returns` → `TransactionSummary[]`) [SUPERSEDED]
+
+> **Superseded (2026-12-08):** The standalone purchaser Returns Queue is removed from scope. `GET /returns` and its `TransactionSummary` response are retained as shared backend functionality (no frontend page consumes them exclusively). The owner-approved optional `sheetTitle` on `GET /returns` (D5) was implemented and verified in Batch 02 and remains available on the endpoint as shared backend functionality.
+
 - Carries `id`, `sheetId`, `activeRevision`, `stage`, `status`, `finalOutcome`, `latestDecision?` (RETURN), `evidenceCount`, `evidenceRequired`, `version`.
 - Return context (stage/reviewer/reason/time) read from `latestDecision` (D1). Corrected indicator from `activeRevision.number` (D2). Owning sheet title from the approved optional `sheetTitle` (D5).
 
@@ -77,16 +80,17 @@ This document extracts the entities from spec §4.6, their fields, relationships
 
 ### 2.4 Revision and audit reads
 - `GET /transactions/{id}/revisions` → `Revision[]` (timeline, D2/D4).
-- `GET /transactions/{id}/audit` → `AuditEvent[]`; revision association via `AuditEvent.revisionId` (approved, pending; D4).
+- `GET /transactions/{id}/audit` → `AuditEvent[]`; revision association via `AuditEvent.revisionId` (implemented in Batch 02; D4).
 
-## 3. Additive data properties (approved Option A — pending implementation)
+## 3. Additive data properties (approved Option A — implemented and verified in Batch 02)
 
 | Schema | Property | Type | Required? | Source |
 |---|---|---|---|---|
 | `Decision` | `revisionId` | uuid | No (optional) | `WorkflowDecision.revisionId` (domain) |
 | `AuditEvent` | `revisionId` | uuid | No (optional) | `AuditEvent.revisionId` (domain) |
+| `TransactionSummary` | `sheetTitle` | string | No (optional) | `ExpenseSheet::title` (authoritative) |
 
-Both are additive, backward-compatible, and never added to any `required` list (FR-012-083). Backend population: `TransactionPayloadFormatter::decision()` (currently drops it) and the audit formatter. Frontend: `revisionId?: string` on `Decision`/`AuditEvent` in `src/types/api.ts`.
+All three are additive, backward-compatible, and never added to any `required` list (FR-012-083). Backend population: `TransactionPayloadFormatter::decision()` emits `revisionId`; the audit formatter emits `revisionId`; `GET /returns` items carry `sheetTitle`. Frontend: `revisionId?: string` on `Decision`/`AuditEvent` and `sheetTitle?: string` on `TransactionSummary` in `src/types/api.ts`.
 
 ## 4. State transitions (summary)
 

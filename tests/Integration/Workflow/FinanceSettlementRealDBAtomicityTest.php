@@ -17,7 +17,9 @@ declare(strict_types=1);
  * Run: scripts/dev/in-container --user www-data php tests/Integration/Workflow/FinanceSettlementRealDBAtomicityTest.php
  */
 
-define('PHPUNIT_RUN', 1);
+if (!defined('PHPUNIT_RUN')) {
+    define('PHPUNIT_RUN', 1);
+}
 
 require_once '/var/www/html/lib/base.php';
 require_once '/var/www/html/custom_apps/pettycash/vendor/autoload.php';
@@ -108,8 +110,9 @@ final class FailingWorkflowDecisionRepository implements WorkflowDecisionReposit
     }
 }
 
-$failures = [];
-$passes = [];
+if (PHP_SAPI === 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
+    $failures = [];
+    $passes = [];
 
 function check(string $name, bool $condition, string $detail = ''): void {
     global $passes, $failures;
@@ -457,3 +460,4 @@ echo "Failed: " . count($failures) . "\n";
 foreach ($failures as $f) { echo "  FAILED: $f\n"; }
 
 exit(count($failures) > 0 ? 1 : 0);
+}

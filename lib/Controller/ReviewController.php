@@ -309,9 +309,30 @@ class ReviewController extends OCSController
     {
         try {
             $result = $this->managementReviewService->getReturnsQueue($page, $pageSize);
+            $transactions = $result['items'];
+
+            // FR-012-004: the owning Cost Sheet's authoritative title, resolved server-side and
+            // batched by sheet (same source as the finance queue's sheet metadata) so no per-row
+            // lookup is needed. Never inferred from transaction descriptions or unrelated fields.
+            $sheetDbIds = array_map(
+                static fn (\OCA\PettyCash\Domain\Expense\ExpenseTransaction $t): ?int => $t->sheetId,
+                $transactions
+            );
+            $metadataBySheet = $this->sheetPayloadFormatter->financeSheetMetadataBySheets($sheetDbIds);
 
             return new DataResponse([
-                'items' => array_map([$this, 'formatSummary'], $result['items']),
+                'items' => array_map(
+                    function (\OCA\PettyCash\Domain\Expense\ExpenseTransaction $transaction) use ($metadataBySheet): array {
+                        $summary = $this->formatSummary($transaction);
+                        $sheetDbId = $transaction->sheetId;
+                        if ($sheetDbId !== null && isset($metadataBySheet[$sheetDbId])) {
+                            $summary['sheetTitle'] = $metadataBySheet[$sheetDbId]['title'];
+                        }
+
+                        return $summary;
+                    },
+                    $transactions
+                ),
                 'total' => $result['total'],
                 'page' => $page,
                 'pageSize' => $pageSize,

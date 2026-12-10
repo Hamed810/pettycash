@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
-	mdiArrowULeftTop,
 	mdiChartBar,
 	mdiClipboardCheckOutline,
 	mdiCogOutline,
@@ -95,7 +94,6 @@ const ENTRY_ICONS: Record<string, string> = {
 	'review-queue-cost-center': mdiClipboardCheckOutline,
 	'review-queue-senior': mdiClipboardCheckOutline,
 	'review-queue-finance': mdiClipboardCheckOutline,
-	'review-queue-returns': mdiArrowULeftTop,
 	accounts: mdiWalletOutline,
 	reports: mdiChartBar,
 	'admin-configuration': mdiCogOutline,

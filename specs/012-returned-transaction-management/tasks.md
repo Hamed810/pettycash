@@ -44,7 +44,7 @@
 
 **Purpose**: Implement the three owner-approved optional additive fields (contract schema, backend projection/serialization, frontend typing, contract/integration tests). Blocks US1 (needs `sheetTitle`) and US4 (needs `revisionId`). All three properties MUST remain optional and not in any `required` list; no new endpoint; no authorization change (FR-012-083).
 
-- [ ] T003 Add optional `Decision.revisionId` to the canonical contract — Category: Contract
+- [x] T003 Add optional `Decision.revisionId` to the canonical contract — Category: Contract
   - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`Decision`, L2770)
   - Refs: FR-012-064/065/083; SC-012-006
   - Dependencies: T001
@@ -52,7 +52,7 @@
   - Regression tests: contract schema test (T010)
   - Verification: `scripts/dev/phpunit tests/Contract`
 
-- [ ] T004 Add optional `AuditEvent.revisionId` to the canonical contract — Category: Contract
+- [x] T004 Add optional `AuditEvent.revisionId` to the canonical contract — Category: Contract
   - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`AuditEvent`, L2828)
   - Refs: FR-012-065/083; SC-012-006
   - Dependencies: T003 (same file, sequential)
@@ -60,7 +60,7 @@
   - Regression tests: contract schema test (T010)
   - Verification: `scripts/dev/phpunit tests/Contract`
 
-- [ ] T005 Add optional `sheetTitle` to the `/returns` item in the canonical contract — Category: Contract
+- [x] T005 Add optional `sheetTitle` to the `/returns` item in the canonical contract — Category: Contract
   - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`TransactionSummary`, L2314; `/returns`, L1109)
   - Refs: FR-012-004/083
   - Dependencies: T004 (same file, sequential)
@@ -68,7 +68,7 @@
   - Regression tests: contract schema test (T010)
   - Verification: `scripts/dev/phpunit tests/Contract`
 
-- [ ] T006 Populate `revisionId` in the decision projection — Category: Backend
+- [x] T006 Populate `revisionId` in the decision projection — Category: Backend
   - Files: `lib/Infrastructure/Http/TransactionPayloadFormatter.php` (`decision()`, L518)
   - Refs: FR-012-064/065
   - Dependencies: T003
@@ -76,7 +76,7 @@
   - Regression tests: PHPUnit projection test (T010)
   - Verification: `scripts/dev/phpunit`
 
-- [ ] T007 [P] Populate `revisionId` in the audit projection — Category: Backend
+- [x] T007 [P] Populate `revisionId` in the audit projection — Category: Backend
   - Files: `lib/Controller/AuditController.php` — `timeline()` assembles the public `GET /transactions/{id}/audit` response (L76–101); `formatAuditEvent()` is the serialization method (L109–126); the internal revision identifier is `AuditEvent.revisionId` (`lib/Domain/Audit/AuditEvent.php:15`)
   - Refs: FR-012-065; contract-delta §2.2
   - Dependencies: T004
@@ -84,7 +84,7 @@
   - Regression tests: PHPUnit audit test (T010)
   - Verification: `scripts/dev/phpunit`
 
-- [ ] T008 Attach optional `sheetTitle` to `GET /returns` items — Category: Backend
+- [x] T008 Attach optional `sheetTitle` to `GET /returns` items — Category: Backend
   - Files: `lib/Controller/ReviewController.php` (`returns()`, L308; reuse `financeSheetMetadataBySheets` pattern L617–645)
   - Refs: FR-012-004
   - Dependencies: T005
@@ -92,7 +92,7 @@
   - Regression tests: PHPUnit returns-queue test (T010)
   - Verification: `scripts/dev/phpunit`; `scripts/dev/opcache-settle` before any live-HTTP check
 
-- [ ] T009 Add frontend types for the additive fields — Category: Frontend
+- [x] T009 Add frontend types for the additive fields — Category: Frontend
   - Files: `src/types/api.ts` (`Decision` L683, `AuditEvent` L668; `TransactionSummary.sheetTitle?` L233 already present)
   - Refs: FR-012-004/064/065
   - Dependencies: T003, T004, T005
@@ -100,7 +100,7 @@
   - Regression tests: `vue-tsc` typecheck (T010)
   - Verification: `npm run typecheck`
 
-- [ ] T010 [P] Contract + integration tests for the three additive fields — Category: Testing
+- [x] T010 [P] Contract + integration tests for the three additive fields — Category: Testing
   - Files: `tests/Contract/` (schema optionality), `tests/` PHPUnit (formatter/returns projections)
   - Refs: FR-012-004/064/065/083; SC-012-006
   - Dependencies: T006, T007, T008, T009
@@ -112,13 +112,15 @@
 
 ---
 
-## Phase 3: User Story 1 — Purchaser Returns Queue (Priority: P1) 🎯 MVP
+## Phase 3: User Story 1 — Purchaser Returns Queue (SUPERSEDED)
 
-**Goal**: A single workspace listing the purchaser's returned transactions with four primary summary cards, search/filter/sort/pagination, full return context, and view/correct actions.
+**Status**: SUPERSEDED by product owner decision (2026-12-08). The standalone purchaser Returns Queue is removed from the approved product scope; returned-transaction management is consolidated into the existing purchaser Sheets experience. Tasks T011–T019 implemented the standalone queue and remain as historical completion evidence; their code is scheduled for removal in Phase 3B below. No replacement functionality is falsely marked complete.
 
-**Independent Test**: With a fixture of returned transactions from all three stages, verify per-row identity + return context, four invariant summary counts, filter/sort/pagination before pagination, card filter behavior, action gating, and honest states in `fa` RTL and `en` LTR at desktop and 390px.
+**Goal** (original, now superseded): A single workspace listing the purchaser's returned transactions with four primary summary cards, search/filter/sort/pagination, full return context, and view/correct actions.
 
-- [ ] T011 [US1] Create four summary cards component — Category: Frontend
+**Independent Test** (original, now superseded): With a fixture of returned transactions from all three stages, verify per-row identity + return context, four invariant summary counts, filter/sort/pagination before pagination, card filter behavior, action gating, and honest states in `fa` RTL and `en` LTR at desktop and 390px.
+
+- [x] T011 [US1] Create four summary cards component — Category: Frontend [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `src/components/review/ReturnsSummaryCards.vue` (new), consumed by `src/views/reviews/ReturnsQueueView.vue`
   - Refs: FR-012-002/014–019; SC-012-011
   - Dependencies: T008, T009
@@ -126,7 +128,7 @@
   - Regression tests: Vitest (T018)
   - Verification: `npm run test`
 
-- [ ] T012 [US1] Add search/filter/sort/pagination toolbar and state preservation — Category: Frontend
+- [x] T012 [US1] Add search/filter/sort/pagination toolbar and state preservation — Category: Frontend [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `src/views/reviews/ReturnsQueueView.vue`, `src/stores/reviews.ts`, `src/services/reviewsApi.ts`
   - Refs: FR-012-003/016/018; SC-012-001/011
   - Dependencies: T011
@@ -134,7 +136,7 @@
   - Regression tests: Vitest (T018)
   - Verification: `npm run test`
 
-- [ ] T013 [US1] Extend row columns with return context and sheet title — Category: Frontend
+- [x] T013 [US1] Extend row columns with return context and sheet title — Category: Frontend [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `src/components/review/queueColumns.ts`, `src/views/reviews/ReturnsQueueView.vue`
   - Refs: FR-012-004–009; SC-012-001
   - Dependencies: T012
@@ -142,7 +144,7 @@
   - Regression tests: Vitest (T018)
   - Verification: `npm run test`
 
-- [ ] T014 [US1] Add loading/empty/error+retry/permission states and 409/422/404 refetch — Category: Frontend
+- [x] T014 [US1] Add loading/empty/error+retry/permission states and 409/422/404 refetch — Category: Frontend [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `src/views/reviews/ReturnsQueueView.vue`, `src/stores/reviews.ts`
   - Refs: FR-012-009/010/012/013; SC-012-010
   - Dependencies: T013
@@ -150,7 +152,7 @@
   - Regression tests: Vitest (T018)
   - Verification: `npm run test`
 
-- [ ] T015 [US1] Integrate Jalali/Gregorian date-range filter — Category: Frontend
+- [x] T015 [US1] Integrate Jalali/Gregorian date-range filter — Category: Frontend [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `src/views/reviews/ReturnsQueueView.vue` (uses `src/components/common/CalendarDatePicker.vue`)
   - Refs: FR-012-003; research D6
   - Dependencies: T012
@@ -158,7 +160,7 @@
   - Regression tests: Vitest (T018)
   - Verification: `npm run test`
 
-- [ ] T016 [US1] Content-width responsive toolbar (incl. 1201px) and 390px no-scroll — Category: Frontend
+- [x] T016 [US1] Content-width responsive toolbar (incl. 1201px) and 390px no-scroll — Category: Frontend [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `src/views/reviews/ReturnsQueueView.vue` (styles)
   - Refs: FR-012-011; SC-012-009; research D7
   - Dependencies: T014
@@ -166,7 +168,7 @@
   - Regression tests: Playwright (T019)
   - Verification: `npm run test:e2e`
 
-- [ ] T017 [P] [US1] Add fa/en localization keys — Category: Frontend
+- [x] T017 [P] [US1] Add fa/en localization keys — Category: Frontend [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `l10n/fa.json`, `l10n/en.json`
   - Refs: FR-012-011/082
   - Dependencies: T011, T012
@@ -174,7 +176,7 @@
   - Regression tests: Vitest (T018)
   - Verification: `npm run test`
 
-- [ ] T018 [US1] Vitest component tests for US1 — Category: Testing
+- [x] T018 [US1] Vitest component tests for US1 — Category: Testing [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `src/views/reviews/__tests__/ReturnsQueueView.spec.ts`, `src/components/review/__tests__/ReturnsSummaryCards.spec.ts`
   - Refs: FR-012-001–019; SC-012-001/009/010/011
   - Dependencies: T016, T017
@@ -182,7 +184,7 @@
   - Regression tests: this task IS the regression suite
   - Verification: `npm run test`
 
-- [ ] T019 [US1] Playwright Chrome acceptance for US1 — Category: Testing
+- [x] T019 [US1] Playwright Chrome acceptance for US1 — Category: Testing [SUPERSEDED — standalone Returns Queue removed from scope]
   - Files: `tests/E2E/012-us1-returns-queue.spec.ts`; evidence `artifacts/visual-review/012-us1/<iteration>/`
   - Refs: SC-012-001/009/011
   - Dependencies: T018
@@ -190,11 +192,123 @@
   - Regression tests: this task IS the acceptance suite
   - Verification: `npm run test:e2e`
 
-**Checkpoint**: US1 independently functional and testable (MVP).
+**Checkpoint**: US1 standalone queue tasks (T011–T019) are complete as historical evidence; the standalone queue is removed from scope. The revised US1 (Sheets-based returned-transaction identification) is covered by Phase 3B below.
 
 ---
 
-## Phase 4: User Story 2 — Purchaser Correction (Priority: P1)
+## Phase 3B: User Story 1 — Sheets-based returned-transaction identification (REVISED US1)
+
+**Purpose**: Remove the standalone Returns Queue from scope and add the minimal sheet-level returned-transaction indicator to the existing purchaser Sheets list. No production code changes are made during this specification/planning batch; these tasks are the implementation batch for a future authorized implementation stage.
+
+**Prerequisites**: Phase 2 (Additive API Plumbing) complete; Phase 3 (T011–T019) complete as historical evidence.
+
+### 3B.1 Removal of standalone Returns Queue components
+
+- [ ] T057 [US1] Remove standalone `ReturnsQueueView.vue` page — File: `src/views/reviews/ReturnsQueueView.vue`
+  - Refs: FR-012-100–108 (supersedes FR-012-001–019); owner decision 2026-12-08
+  - Dependencies: T011–T019 (complete, superseded)
+  - Acceptance: `ReturnsQueueView.vue` no longer present in source; no import or route reference remains
+  - Regression tests: `routeNameIntegrity.spec.ts` confirms `review-queue-returns` route name removed
+  - Verification: `npm run typecheck`; `npm run test`
+
+- [ ] T058 [US1] Remove `ReturnsSummaryCards.vue` component — File: `src/components/review/ReturnsSummaryCards.vue`
+  - Refs: FR-012-100–108 (supersedes four-summary-cards requirement)
+  - Dependencies: T011 (complete, superseded)
+  - Acceptance: `ReturnsSummaryCards.vue` no longer present; no import remains in any source file
+  - Regression tests: `npm run typecheck`; `npm run test`
+  - Verification: `npm run typecheck`
+
+- [ ] T059 [US1] Remove router route for `review-queue-returns` — File: `src/router/index.ts`
+  - Refs: FR-012-100–108 (dedicated navigation removed)
+  - Dependencies: T057
+  - Acceptance: `/reviews/returns` route entry removed from `routes[]`; `ReturnsQueueView` import removed
+  - Regression tests: `routeNameIntegrity.spec.ts`; `npm run typecheck`
+  - Verification: `npm run typecheck`
+
+- [ ] T060 [US1] Remove navigation entry for `review-queue-returns` — File: `src/types/navigation.ts`
+  - Refs: FR-012-100–108 (dedicated navigation entry removed)
+  - Dependencies: T059
+  - Acceptance: `review-queue-returns` entry removed from `NAVIGATION_ENTRIES`
+  - Regression tests: `npm run test`
+  - Verification: `npm run test`
+
+- [ ] T061 [US1] Remove returns navigation icon mapping — File: `src/components/navigation/AppNavigation.vue`
+  - Refs: FR-012-100–108 (dedicated navigation entry removed)
+  - Dependencies: T060
+  - Acceptance: `review-queue-returns` icon mapping removed from `ENTRY_ICONS`
+  - Regression tests: `npm run test`
+  - Verification: `npm run test`
+
+- [ ] T062 [US1] Remove `returnsQueue` localization keys — Files: `l10n/en.json`, `l10n/fa.json`, `l10n/en.js`, `l10n/fa.js`
+  - Refs: FR-012-100–108 (standalone queue l10n removed)
+  - Dependencies: T057
+  - Acceptance: `reviews.returnsQueue*` keys removed from all catalogs; catalog-completeness gate passes
+  - Regression tests: `tests/Frontend/l10nCatalog.spec.ts`; `npm run test`
+  - Verification: `npm run test`
+
+- [ ] T063 [US1] Remove `returnsQueue` from l10n dynamic key families — File: `src/l10n.ts`
+  - Refs: FR-012-100–108 (standalone queue l10n removed)
+  - Dependencies: T062
+  - Acceptance: `returnsQueue` removed from `DYNAMIC_KEY_FAMILIES['reviews.']`; `navigation.returns` removed from `DYNAMIC_KEY_FAMILIES['navigation.']`
+  - Regression tests: `tests/Frontend/l10nCatalog.spec.ts`; `npm run typecheck`
+  - Verification: `npm run test`
+
+- [ ] T064 [US1] Remove ReturnsQueueView Vitest tests — File: `tests/Frontend/Component/ReturnsQueueView.spec.ts`
+  - Refs: T018 (superseded)
+  - Dependencies: T057
+  - Acceptance: test file removed; no references to `ReturnsQueueView` remain in test suite
+  - Regression tests: `npm run test`
+  - Verification: `npm run test`
+
+- [ ] T065 [US1] Remove ReturnsSummaryCards Vitest tests — File: `tests/Frontend/Component/ReturnsSummaryCards.spec.ts`
+  - Refs: T011 (superseded)
+  - Dependencies: T058
+  - Acceptance: test file removed; no references to `ReturnsSummaryCards` remain in test suite
+  - Regression tests: `npm run test`
+  - Verification: `npm run test`
+
+- [ ] T066 [US1] Remove ReturnsQueue E2E acceptance test — File: `tests/E2E/012-us1-returns-queue.spec.ts`
+  - Refs: T019 (superseded)
+  - Dependencies: T057
+  - Acceptance: E2E test file removed; no references to `/reviews/returns` route remain in E2E suite
+  - Regression tests: `npm run test:e2e`
+  - Verification: `npm run test:e2e`
+
+- [ ] T067 [US1] Remove ReturnsQueueView references from TransactionCorrection tests — File: `tests/Frontend/Component/TransactionCorrection.spec.ts`
+  - Refs: T019 (superseded)
+  - Dependencies: T057
+  - Acceptance: all `ReturnsQueueView` imports and usages removed from the test file
+  - Regression tests: `npm run test`
+  - Verification: `npm run test`
+
+### 3B.2 Minimal Sheets-level returned-transaction indicator
+
+- [ ] T068 [US1] Add sheet-level returned-transaction indicator to Sheets list — File: `src/views/sheets/SheetListView.vue`
+  - Refs: FR-012-100, FR-012-101, FR-012-102, FR-012-103, FR-012-107, FR-012-108
+  - Dependencies: Phase 2; T057 (queue removed)
+  - Acceptance: each sheet row containing one or more transactions currently awaiting purchaser correction displays a returned-transaction indicator; sheets without such transactions show no misleading indicator; indicator updates after successful resubmission or refresh; preserves Persian RTL, English LTR, responsive layout, keyboard focus, accessibility; no new API property introduced merely for the indicator (derived from existing authorized sheet/transaction data only)
+  - **Data source (confirmed):** `SheetSummary` carries no per-sheet returned-transaction count. The indicator is derived from `fetchAllReturnsQueue()` (`src/services/reviewsApi.ts:233`, existing `GET /returns` client): all `TransactionSummary` items with `status === 'AWAITING_PURCHASER_CORRECTION'` are grouped by `sheetId` into the set of sheet IDs that contain returned transactions; each `SheetSummary` row checks membership. No new API property, endpoint, or database query per sheet. If the fetch fails, no indicator is shown — failed/incomplete data is never interpreted as confirmation that a sheet has no returned transactions.
+  - **Refresh behavior:** returns set is re-fetched on mount and alongside every `reloadList` call (including after successful resubmission when the list remounts on return from the sheet detail surface).
+  - Regression tests: `npm run test`; `npm run typecheck`
+  - Verification: `npm run test`; `npm run typecheck`
+
+- [ ] T069 [P] [US1] Confirm existing returned-transaction filtering requires no new work — Files: `src/views/sheets/SheetListView.vue` (read/verify)
+  - Refs: FR-012-104
+  - Dependencies: none
+  - Acceptance: verified that existing Sheets list filtering (status, date range, etc.) remains functional and is not degraded by the returned-transaction indicator
+  - Regression tests: `npm run test`
+  - Verification: `npm run test`
+
+- [ ] T070 [P] [US1] Confirm existing correction/resubmission entry points remain functional — Files: `src/views/transactions/TransactionFormView.vue` (read/verify)
+  - Refs: FR-012-105
+  - Dependencies: none
+  - Acceptance: verified that existing correction (`isCorrection`) and resubmission (`handleResubmit`) entry points remain functional for returned transactions accessed through the Sheets experience; authorization unchanged (`allowedActions.canCorrect` + `AWAITING_PURCHASER_CORRECTION`)
+  - Regression tests: `npm run test`
+  - Verification: `npm run test`
+
+**Checkpoint**: Standalone Returns Queue removed from scope; minimal Sheets-level returned-transaction indicator task identified (T068) pending server data availability decision. US2, US3, US4 unchanged.
+
+---
 
 **Goal**: The canonical correction experience with prominent return context, draft lifecycle, evidence management, precision validation, unsaved-change protection, 409 recovery, and resubmit that restarts review at Cost Center.
 
@@ -531,7 +645,9 @@
 ### Phase dependencies
 - Setup (Phase 1): no dependencies.
 - Foundational (Phase 2): depends on Phase 1; BLOCKS US1 and US4 (and is a prerequisite for US2/US3 verification).
-- US1 (Phase 3), US2 (Phase 4), US3 (Phase 5): depend on Phase 2; then proceed in priority order (all P1) or in parallel if staffed.
+- US1 standalone queue (Phase 3, T011–T019): complete as historical evidence; SUPERSEDED — standalone Returns Queue removed from scope.
+- US1 Sheets-based identification (Phase 3B, T057–T070): depends on Phase 2; T057–T067 (removal) depend on T011–T019 being complete; T068 (Sheets indicator) depends on Phase 2 and server data availability decision.
+- US2 (Phase 4), US3 (Phase 5): depend on Phase 2; then proceed in priority order (all P1) or in parallel if staffed.
 - US4 (Phase 6): depends on Phase 2 (revisionId) and benefits from US1–US3 entry points; P2, after P1 stories.
 - Polish (Phase 7): depends on all desired stories.
 
@@ -547,7 +663,8 @@
 ### Parallel opportunities
 - Phase 1: T002 [P].
 - Phase 2: T007 [P], T010 [P] (contract edits T003→T004→T005 are sequential — same file).
-- US1: T017 [P].
+- US1 standalone queue (superseded): T017 [P] was parallel; now historical.
+- US1 Sheets-based identification: T069 [P], T070 [P] (read/verify only).
 - US2: T021 [P], T022 [P], T028 [P].
 - US3: T032 [P], T034 [P], T036 [P], T037 [P], T038 [P].
 - US4: T046 [P].
@@ -555,37 +672,38 @@
 
 ---
 
-## Parallel Example: US1
+## Parallel Example: US1 (superseded)
 
 ```bash
-# After Phase 2, US1 tasks that can run together (different files):
-Task: "T011 Create ReturnsSummaryCards.vue"
-Task: "T017 Add fa/en localization keys (l10n/fa.json, l10n/en.json)"
+# After Phase 2, US1 standalone queue tasks that ran together (different files):
+Task: "T011 Create ReturnsSummaryCards.vue"        [SUPERSEDED]
+Task: "T017 Add fa/en localization keys"            [SUPERSEDED]
 # Then sequential within the view:
-Task: "T012 Toolbar + state preservation (ReturnsQueueView.vue)"
-Task: "T013 Row columns (queueColumns.ts, ReturnsQueueView.vue)"
+Task: "T012 Toolbar + state preservation"           [SUPERSEDED]
+Task: "T013 Row columns"                            [SUPERSEDED]
 ```
 
 ---
 
 ## Implementation Strategy
 
-### MVP first (US1 only)
+### MVP first (US1 — revised)
 1. Phase 1 Setup.
-2. Phase 2 Foundational (additive API plumbing — CRITICAL).
-3. Phase 3 US1.
-4. STOP and VALIDATE US1 independently (T018/T019).
+2. Phase 2 Foundational (additive API plumbing).
+3. Phase 3B US1 Sheets-based identification (T057–T070): remove standalone queue (T057–T067), add minimal sheet-level returned indicator (T068), verify existing filtering/entry points unchanged (T069/T070).
+4. STOP — T068 is pending a server data availability decision (`SheetSummary` carries no per-sheet returned-transaction count; no new API property may be introduced merely for the indicator).
 
 ### Incremental delivery
 1. Setup + Foundational.
-2. US1 → test → demo (MVP).
-3. US2 → test → demo.
-4. US3 → test → demo.
-5. US4 → test → demo.
-6. Phase 7 cross-cutting gates + quickstart validation.
+2. US1 standalone queue removed (T057–T067, historical).
+3. US1 Sheets-based identification → T068 (pending server data availability) → T069/T070 (verify no new work needed).
+4. US2 → test → demo.
+5. US3 → test → demo.
+6. US4 → test → demo.
+7. Phase 7 cross-cutting gates + quickstart validation.
 
 ### Parallel team strategy
-- After Foundational: US1, US2, US3 can proceed in parallel (separate files); US4 after revisionId plumbing.
+- After Foundational: US1 Sheets-based identification (T068, pending data decision), US2, US3 can proceed in parallel (separate files); US4 after revisionId plumbing. Standalone queue removal (T057–T067) is independent of US2–US4.
 
 ---
 
@@ -604,7 +722,8 @@ These are verified baseline; no task recreates their fixes or investigations.
 
 | Story | Requirements | Success criteria | Tasks |
 |---|---|---|---|
-| US1 | FR-012-001–019 | SC-012-001/009/010/011 | T011–T019 |
+| US1 (revised — Sheets-based identification) | FR-012-100–108 (supersedes FR-012-001–019) | SC-012-001/009/010 | T057–T070 |
+| US1 (superseded — standalone queue) | FR-012-001–019 [SUPERSEDED] | SC-012-011 [SUPERSEDED] | T011–T019 [complete, superseded] |
 | US2 | FR-012-020–030 | SC-012-002/003/007/008/009 | T020–T030 |
 | US3 | FR-012-040–054 | SC-012-004/005/009/010/012 | T031–T040 |
 | US4 | FR-012-060–068 | SC-012-006/009/010 | T041–T048 |
@@ -616,3 +735,6 @@ These are verified baseline; no task recreates their fixes or investigations.
 - No new endpoint, schema, permission, or financial/settlement rule beyond the approved additive fields (FR-012-083).
 - Stop at any checkpoint to validate a story independently; a green test is not owner approval.
 - Commit only when explicitly authorized.
+- T011–T019 are complete as historical evidence; they are SUPERSEDED by the owner decision (2026-12-08) removing the standalone Returns Queue from scope. Their implemented code is scheduled for removal in T057–T067; no replacement functionality is falsely marked complete.
+- T057–T070 are new tasks for the revised US1: T057–T067 remove standalone queue components; T068 adds the minimal Sheets-level returned-transaction indicator; T069/T070 verify existing Sheets filtering and correction entry points require no new work.
+- T068 is pending a server data availability decision: `SheetSummary` carries no per-sheet returned-transaction count, and no new API property may be introduced merely to display the indicator (FR-012-103).

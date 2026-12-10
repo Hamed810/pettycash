@@ -60,7 +60,7 @@ const dashboardOrSheets = (session: NavigationSession): boolean =>
 /**
  * The single source of truth for in-app navigation, in display order.
  *
- * - `dashboard`, `sheets`, `accounts`, `review-queue-returns`: every
+ * - `dashboard`, `sheets`, `accounts`: every
  *   authenticated user (FR-018: any caller with app access is a purchaser, and
  *   the returns queue is scoped server-side to the caller's own returns).
  * - The three decision queues: owning role only. Finance deliberately requires
@@ -74,7 +74,6 @@ export const NAVIGATION_ENTRIES: NavigationEntry[] = [
 	{ name: 'review-queue-cost-center', labelKey: 'navigation.reviewCostCenter', testId: 'nav-review-cost-center', visibleFor: (s) => hasRole(s, 'COST_CENTER_MANAGER') },
 	{ name: 'review-queue-senior', labelKey: 'navigation.reviewSenior', testId: 'nav-review-senior', visibleFor: (s) => hasRole(s, 'SENIOR_MANAGER') },
 	{ name: 'review-queue-finance', labelKey: 'navigation.reviewFinance', testId: 'nav-review-finance', visibleFor: (s) => hasRole(s, 'FINANCE') },
-	{ name: 'review-queue-returns', labelKey: 'navigation.returns', testId: 'nav-returns', visibleFor: authenticated },
 	{ name: 'accounts', labelKey: 'navigation.accounts', testId: 'nav-accounts', visibleFor: authenticated },
 	{ name: 'reports', labelKey: 'navigation.reports', testId: 'nav-reports', visibleFor: authenticated },
 	{ name: 'admin-configuration', labelKey: 'navigation.administration', testId: 'nav-admin-configuration', visibleFor: adminOnly },

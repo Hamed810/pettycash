@@ -528,6 +528,9 @@ final readonly class TransactionPayloadFormatter
                 'role' => $decision->actorRole,
             ],
             'decidedAt' => $decision->decidedAt?->format(\DateTimeInterface::ATOM),
+            // FR-012-064: the immutable transaction revision this decision belongs to, taken from the
+            // domain's own revision identifier -- never inferred from ordering or timestamps.
+            'revisionId' => $decision->revisionId,
         ];
     }
 

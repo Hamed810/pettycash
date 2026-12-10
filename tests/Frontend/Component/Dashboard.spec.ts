@@ -622,7 +622,6 @@ describe('US7 Role-aware Dashboard — Vue Component Tests', () => {
 
 			expect(links.map((link) => link.attributes('data-testid'))).toEqual([
 				'dashboard-link-sheets',
-				'dashboard-link-review-queue-returns',
 				'dashboard-link-accounts',
 				'dashboard-link-reports',
 				'dashboard-link-personal-settings'

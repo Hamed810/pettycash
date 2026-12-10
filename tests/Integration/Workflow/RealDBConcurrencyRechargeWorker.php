@@ -12,7 +12,9 @@ declare(strict_types=1);
  *   scripts/dev/in-container --user www-data php tests/Integration/Workflow/RealDBConcurrencyRechargeWorker.php <workerId> <accountPublicId> <amountMinor> <commandId>
  */
 
-define('PHPUNIT_RUN', 1);
+if (!defined('PHPUNIT_RUN')) {
+    define('PHPUNIT_RUN', 1);
+}
 
 require_once '/var/www/html/lib/base.php';
 require_once '/var/www/html/custom_apps/pettycash/vendor/autoload.php';
@@ -43,7 +45,8 @@ require_once '/var/www/html/custom_apps/pettycash/tests/TestDoubles/InMemoryComm
 require_once '/var/www/html/custom_apps/pettycash/tests/TestDoubles/InMemoryAdministratorCheck.php';
 require_once '/var/www/html/custom_apps/pettycash/tests/TestDoubles/InMemoryAuditWriter.php';
 
-$workerId = (int) ($argv[1] ?? 1);
+if (PHP_SAPI === 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
+    $workerId = (int) ($argv[1] ?? 1);
 $accountPublicId = $argv[2] ?? '';
 $amountMinor = (int) ($argv[3] ?? 200000);
 $commandId = $argv[4] ?? 'conc-recharge-cmd';
@@ -132,3 +135,4 @@ try {
 }
 
 echo "Recharge worker $workerId: done\n";
+}

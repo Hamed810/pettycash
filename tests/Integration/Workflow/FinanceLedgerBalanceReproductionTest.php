@@ -24,7 +24,9 @@ declare(strict_types=1);
  * Run: scripts/dev/in-container --user www-data php tests/Integration/Workflow/FinanceLedgerBalanceReproductionTest.php
  */
 
-define('PHPUNIT_RUN', 1);
+if (!defined('PHPUNIT_RUN')) {
+    define('PHPUNIT_RUN', 1);
+}
 
 require_once '/var/www/html/lib/base.php';
 require_once '/var/www/html/custom_apps/pettycash/vendor/autoload.php';
@@ -61,17 +63,18 @@ use Psr\Log\NullLogger;
 require_once '/var/www/html/custom_apps/pettycash/tests/TestDoubles/InMemoryCommandResultRepository.php';
 require_once '/var/www/html/custom_apps/pettycash/lib/Application/Workflow/SupersededDecisionAudit.php';
 
-$db = \OCP\Server::get(IDBConnection::class);
-$userManager = \OCP\Server::get(IUserManager::class);
-$session = \OCP\Server::get(IUserSession::class);
-$actorUid = 'employee1';
-$actingUser = $userManager->get($actorUid);
-$session->setUser($actingUser);
-$currentUser = new NextcloudCurrentUser($session);
-$userDirectory = new NextcloudUserDirectory($userManager);
+if (PHP_SAPI === 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
+    $db = \OCP\Server::get(IDBConnection::class);
+    $userManager = \OCP\Server::get(IUserManager::class);
+    $session = \OCP\Server::get(IUserSession::class);
+    $actorUid = 'employee1';
+    $actingUser = $userManager->get($actorUid);
+    $session->setUser($actingUser);
+    $currentUser = new NextcloudCurrentUser($session);
+    $userDirectory = new NextcloudUserDirectory($userManager);
 
-$passes = [];
-$failures = [];
+    $passes = [];
+    $failures = [];
 
 function check(string $name, bool $condition, string $detail = ''): void {
     global $passes, $failures;
@@ -85,8 +88,8 @@ function check(string $name, bool $condition, string $detail = ''): void {
 }
 
 // --- Verify database identity ---
-$rows = $db->executeQuery('SELECT DATABASE() AS dbname')->fetchAllAssociative();
-$dbName = $rows[0]['dbname'];
+$config = \OCP\Server::get(\OCP\IConfig::class);
+$dbName = (string) ($config->getSystemValue('dbname') ?? 'unknown');
 echo "Database: $dbName\n";
 check('Database is isolated test DB (not production)', $dbName === 'nextcloud_iso_test', "actual: $dbName");
 
@@ -532,3 +535,4 @@ foreach ($failures as $f) { echo "  FAILED: $f\n"; }
 
 $exitCode = count($failures) > 0 ? 1 : 0;
 exit($exitCode);
+}
