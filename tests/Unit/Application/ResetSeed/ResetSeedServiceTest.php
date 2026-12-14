@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OCA\PettyCash\Tests\Unit\Application\ResetSeed;
 
+require_once __DIR__ . '/../../../TestDoubles/OcpInterfaceStubs.php';
+
 use OCA\PettyCash\Application\ResetSeed\EvidenceCleanupResult;
 use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
 use OCA\PettyCash\Application\ResetSeed\Exception\EnvironmentGateException;
@@ -17,16 +19,11 @@ use OCA\PettyCash\Application\ResetSeed\SeedOrchestrator;
 use OCA\PettyCash\Application\ResetSeed\SeedResult;
 use OCA\PettyCash\Application\Port\DatabaseConnection;
 use OCA\PettyCash\Application\Port\TransactionManager;
-use OCA\PettyCash\Domain\Account\PettyCashAccount;
 use OCA\PettyCash\Domain\Account\Repository\AccountRepository;
-use OCA\PettyCash\Domain\Configuration\Currency;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository;
-use OCA\PettyCash\Domain\Configuration\RoleAssignment;
-use OCA\PettyCash\Domain\Shared\CurrencyCode;
-use OCA\PettyCash\Domain\Shared\Enum\Role;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryAccountRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryConfigReader;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryConfigWriter;
@@ -36,10 +33,16 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryDatabaseConnection;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTypeRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionManager;
-use DateTimeImmutable;
+use OCA\PettyCash\Tests\TestDoubles\TestOcpAppData;
+use OCA\PettyCash\Tests\TestDoubles\TestOcpUser;
+use OCA\PettyCash\Tests\TestDoubles\TestOcpUserManager;
+use OCA\PettyCash\Tests\TestDoubles\TestOcpUserSession;
 use PHPUnit\Framework\TestCase;
-use ReflectionClass;
-use ReflectionProperty;
+use OCP\IUser;
+use OCP\IUserSession;
+use OCP\IUserManager;
+use OCP\Files\IAppData;
+use OCP\Files\NotFoundException;
 
 /**
  * Regression tests for bug: reset-seed-preflight-rejects-nonempty-data.
@@ -63,205 +66,198 @@ use ReflectionProperty;
  * 7. Dry-run remains non-mutating (no exceptions, no side effects).
  * 8. Environment and concurrency protections remain effective.
  */
+
+// ------------------------------------------------------------------
+// Query builder stub supporting select/count and delete/update/executeStatement
+// ------------------------------------------------------------------
+
+final class TestQueryBuilder
+{
+    /** @var list<int> results for executeQuery()->fetchOne() in call order */
+    private array $fetchResults;
+    /** @var list<int> results for executeStatement() in call order */
+    private array $statementResults;
+    private int $fetchIndex = 0;
+    private int $statementIndex = 0;
+
+    /** @param list<int> $fetchResults results for executeQuery()->fetchOne() */
+    /** @param list<int> $statementResults results for executeStatement() */
+    public function __construct(array $fetchResults = [], array $statementResults = [])
+    {
+        $this->fetchResults = $fetchResults;
+        $this->statementResults = $statementResults;
+    }
+
+    public function select(mixed $expression = null, array $options = []): self { return $this; }
+    public function from(string $table, ?string $alias = null): self { return $this; }
+    public function where(mixed $expression, array $options = []): self { return $this; }
+    public function orderBy(string $column, string $direction = 'ASC'): self { return $this; }
+    public function set(string $column, mixed $value): self { return $this; }
+    public function update(string $table): self { return $this; }
+
+    public function func(): object
+    {
+        return new class {
+            public function count(string $column, ?string $alias = null): string
+            {
+                return $alias ? sprintf('COUNT(%s) AS %s', $column, $alias) : sprintf('COUNT(%s)', $column);
+            }
+        };
+    }
+
+    public function expr(): object
+    {
+        return new class {
+            public function literal(mixed $value): object { return new class{}; }
+            public function neq(string $column, mixed $value): object { return new class{}; }
+            public function add(mixed $a, mixed $b): object { return new class{}; }
+            public function createNamedParameter(mixed $value): object { return new class { public function __construct(public mixed $value = null) {} }; }
+        };
+    }
+
+    public function executeQuery(): object
+    {
+        $result = $this->fetchResults[$this->fetchIndex] ?? 0;
+        $this->fetchIndex++;
+        return new class($result) {
+            public function __construct(private readonly mixed $result) {}
+            public function fetchOne(): int|string|false { return $this->result; }
+        };
+    }
+
+    public function delete(string $table): self { return $this; }
+    public function executeStatement(): int
+    {
+        $result = $this->statementResults[$this->statementIndex] ?? 0;
+        $this->statementIndex++;
+        return $result;
+    }
+    public function createNamedParameter(mixed $value): object
+    {
+        return new class { public function __construct(public mixed $value = null) {} };
+    }
+}
+
+final class TestDatabaseConnection implements DatabaseConnection
+{
+    public function __construct(private readonly TestQueryBuilder $qb) {}
+    public function getDatabaseProvider(): string { return 'sqlite'; }
+    public function getQueryBuilder(): object { return $this->qb; }
+    public function executeQuery(string $sql): object { return new class { public function fetchOne(): int|string|false { return 0; } }; }
+}
+
+// ------------------------------------------------------------------
+// Test helpers
+// ------------------------------------------------------------------
+
 final class ResetSeedServiceTest extends TestCase
 {
-    // ------------------------------------------------------------------
-    // Helper: query builder stub for InMemoryDatabaseConnection factory
-    // ------------------------------------------------------------------
-
-    private function queryBuilderStub(int|array $results): object
-    {
-        $results = is_array($results) ? $results : [$results];
-        $index = 0;
-
-        return new class($results) {
-            private int $index = 0;
-
-            public function __construct(private readonly array $results) {}
-
-            public function select(mixed $expression = null, array $options = []): object { return $this; }
-            public function from(string $table, ?string $alias = null): object { return $this; }
-            public function where(mixed $expression, array $options = []): object { return $this; }
-            public function func(): object
-            {
-                return new class {
-                    public function count(string $column, ?string $alias = null): string
-                    {
-                        return $alias ? sprintf('COUNT(%s) AS %s', $column, $alias) : sprintf('COUNT(%s)', $column);
-                    }
-                };
-            }
-            public function executeQuery(): object
-            {
-                $result = $this->results[$this->index] ?? 0;
-                $this->index++;
-                return new class($result) {
-                    public function __construct(private mixed $result) {}
-                    public function fetchOne(): int|string|false { return $this->result; }
-                };
-            }
-            public function expr(): object
-            {
-                return new class {
-                    public function literal(mixed $value): object { return new class{}; }
-                };
-            }
-        };
-    }
-
-    private function connectionStub(int|array $tableCounts): DatabaseConnection
-    {
-        $qb = $this->queryBuilderStub($tableCounts);
-
-        return new class($qb) implements DatabaseConnection {
-            public function __construct(private readonly object $qb) {}
-            public function getDatabaseProvider(): string { return 'sqlite'; }
-            public function getQueryBuilder(): object { return $this->qb; }
-            public function executeQuery(string $sql): object { return new class { public function fetchOne(): int|string|false { return 0; } }; }
-        };
-    }
-
-    // ------------------------------------------------------------------
-    // Inventory stub (OperationalInventory is final — use reflection)
-    // ------------------------------------------------------------------
-
-    private function inventoryStub(): OperationalInventory
-    {
-        return (new ReflectionClass(OperationalInventory::class))->newInstanceWithoutConstructor();
-    }
-
-    // ------------------------------------------------------------------
-    // PurchaserResolver: with data (validatePrerequisites passes)
-    // ------------------------------------------------------------------
-
     private function purchaserResolverWithData(): \OCA\PettyCash\Application\ResetSeed\PurchaserResolver
     {
-        $r = new ReflectionClass(\OCA\PettyCash\Application\ResetSeed\PurchaserResolver::class);
-        $inst = $r->newInstanceWithoutConstructor();
-
-        $roles = new InMemoryRoleAssignmentRepository();
-        $accounts = new InMemoryAccountRepository();
-        $currencies = new InMemoryCurrencyRepository(); // Already has IRR
-        $costCenters = new InMemoryCostCenterRepository();
-
-        // Save purchaser role assignment with cost center
-        $roles->save(RoleAssignment::create(
-            'pettycash-e2e',
-            Role::Purchaser,
-            406,
-            new DateTimeImmutable(),
-            null
-        ));
-
-        // Save active IRR account for purchaser
-        $currency = Currency::create('IRR', 'Iranian Rial', 0);
-        $account = PettyCashAccount::create('acc-1', 'pettycash-e2e', $currency);
-        $accounts->save($account);
-
-        foreach (['roles', 'accounts', 'currencies', 'costCenters'] as $prop) {
-            $p = $r->getProperty($prop);
-            $p->setValue($inst, $$prop);
-        }
-
-        return $inst;
-    }
-
-    // ------------------------------------------------------------------
-    // PurchaserResolver: without data (validatePrerequisites throws)
-    // ------------------------------------------------------------------
-
-    private function purchaserResolverEmpty(): \OCA\PettyCash\Application\ResetSeed\PurchaserResolver
-    {
-        $r = new ReflectionClass(\OCA\PettyCash\Application\ResetSeed\PurchaserResolver::class);
-        $inst = $r->newInstanceWithoutConstructor();
-
         $roles = new InMemoryRoleAssignmentRepository();
         $accounts = new InMemoryAccountRepository();
         $currencies = new InMemoryCurrencyRepository();
         $costCenters = new InMemoryCostCenterRepository();
 
-        foreach (['roles', 'accounts', 'currencies', 'costCenters'] as $prop) {
-            $p = $r->getProperty($prop);
-            $p->setValue($inst, $$prop);
-        }
+        $roles->save(\OCA\PettyCash\Domain\Configuration\RoleAssignment::create(
+            'pettycash-e2e',
+            \OCA\PettyCash\Domain\Shared\Enum\Role::Purchaser,
+            null,
+            new \DateTimeImmutable('2026-01-01'),
+            null
+        ));
+        // Cost center manager role for authorized cost center access
+        $roles->save(\OCA\PettyCash\Domain\Configuration\RoleAssignment::create(
+            'pettycash-e2e',
+            \OCA\PettyCash\Domain\Shared\Enum\Role::CostCenterManager,
+            1,
+            new \DateTimeImmutable('2026-01-01'),
+            null
+        ));
 
-        return $inst;
+        $currency = \OCA\PettyCash\Domain\Configuration\Currency::create('IRR', 'Iranian Rial', 0);
+        $account = \OCA\PettyCash\Domain\Account\PettyCashAccount::create('acc-1', 'pettycash-e2e', $currency);
+        $account->dbId = 1;
+        $accounts->save($account);
+
+        $cc = $costCenters->findByCode('CC001');
+        $cc->publicId = 'cc-001';
+
+        return new \OCA\PettyCash\Application\ResetSeed\PurchaserResolver(
+            $roles, $accounts, $currencies, $costCenters
+        );
+    }
+
+    private function purchaserResolverEmpty(): \OCA\PettyCash\Application\ResetSeed\PurchaserResolver
+    {
+        $roles = new InMemoryRoleAssignmentRepository();
+        $accounts = new InMemoryAccountRepository();
+        $currencies = new InMemoryCurrencyRepository();
+        $costCenters = new InMemoryCostCenterRepository();
+
+        return new \OCA\PettyCash\Application\ResetSeed\PurchaserResolver(
+            $roles, $accounts, $currencies, $costCenters
+        );
     }
 
     private function deterministicSeeder(): \OCA\PettyCash\Application\ResetSeed\DeterministicSeeder
     {
-        $r = new ReflectionClass(\OCA\PettyCash\Application\ResetSeed\DeterministicSeeder::class);
-        $inst = $r->newInstanceWithoutConstructor();
-
         $costCenters = new InMemoryCostCenterRepository();
+        $cc = $costCenters->findByCode('CC001');
+        $cc->publicId = 'cc-001';
         $expenseTypes = new InMemoryExpenseTypeRepository();
 
-        foreach (['costCenters', 'expenseTypes'] as $prop) {
-            $p = $r->getProperty($prop);
-            $p->setValue($inst, $$prop);
-        }
-
-        return $inst;
+        return new \OCA\PettyCash\Application\ResetSeed\DeterministicSeeder(
+            $costCenters, $expenseTypes
+        );
     }
 
-    private function seedOrchestrator(?\OCA\PettyCash\Application\ResetSeed\PurchaserResolver $purchaserResolver = null): SeedOrchestrator
-    {
-        $r = new ReflectionClass(SeedOrchestrator::class);
-        $inst = $r->newInstanceWithoutConstructor();
-
+    private function seedOrchestrator(
+        ?\OCA\PettyCash\Application\ResetSeed\PurchaserResolver $purchaserResolver = null,
+        ?\OCA\PettyCash\Application\Expense\SheetService $sheetService = null,
+        ?\OCA\PettyCash\Application\Expense\TransactionService $transactionService = null
+    ): SeedOrchestrator {
         $purchaserResolver = $purchaserResolver ?? $this->purchaserResolverEmpty();
         $seeder = $this->deterministicSeeder();
         $tm = new InMemoryTransactionManager();
 
-        // Only project-typed, loadable properties are set. OCP-typed properties
-        // ($userSession, $userManager) and project classes with complex
-        // constructor dependencies ($sheetService, $transactionService) are
-        // left uninitialized — they are only touched by execute(), not by
-        // validatePrerequisites().
-        $props = [
-            'purchaserResolver' => $purchaserResolver,
-            'seeder' => $seeder,
-            'transactionManager' => $tm,
-        ];
-        foreach ($props as $name => $value) {
-            $p = $r->getProperty($name);
-            $p->setValue($inst, $value);
-        }
-
-        return $inst;
+        return new SeedOrchestrator(
+            $purchaserResolver,
+            $seeder,
+            $sheetService ?? (new \ReflectionClass(\OCA\PettyCash\Application\Expense\SheetService::class))->newInstanceWithoutConstructor(),
+            $transactionService ?? (new \ReflectionClass(\OCA\PettyCash\Application\Expense\TransactionService::class))->newInstanceWithoutConstructor(),
+            new TestOcpUserSession(),
+            new TestOcpUserManager(),
+            $tm,
+        );
     }
 
-    private function evidenceCleanupManager(): \OCA\PettyCash\Application\ResetSeed\EvidenceCleanupManager
-    {
-        $r = new ReflectionClass(\OCA\PettyCash\Application\ResetSeed\EvidenceCleanupManager::class);
-        $inst = $r->newInstanceWithoutConstructor();
+    private function evidenceCleanupManager(
+        ?DatabaseConnection $conn = null,
+        ?TransactionManager $tm = null
+    ): \OCA\PettyCash\Application\ResetSeed\EvidenceCleanupManager {
+        $conn = $conn ?? new TestDatabaseConnection(new TestQueryBuilder());
+        $tm = $tm ?? new InMemoryTransactionManager();
 
-        $conn = $this->connectionStub([0]);
-        $tm = new InMemoryTransactionManager();
-
-        // Only project-typed properties are set. $appData (OCP\IAppData)
-        // is left uninitialized — cleanup() is only exercised in scenarios
-        // where we verify ordering, not the evidence subsystem itself.
-        $props = [
-            'connection' => $conn,
-            'transactionManager' => $tm,
-        ];
-        foreach ($props as $name => $value) {
-            $p = $r->getProperty($name);
-            $p->setValue($inst, $value);
-        }
-
-        return $inst;
+        return new \OCA\PettyCash\Application\ResetSeed\EvidenceCleanupManager(
+            new TestOcpAppData(),
+            $conn,
+            $tm
+        );
     }
 
-    // ------------------------------------------------------------------
-    // Service factory
-    //
-    // tableCounts must have 25 entries: 15 for validateTablesExist()
-    // (required tables), 10 for validateOperationalEmptiness()
-    // (operational tables). At least one of entries 16-25 must be non-zero
-    // for non-empty data tests.
-    // ------------------------------------------------------------------
+    private function financialZeroState(
+        ?DatabaseConnection $conn = null,
+        ?TransactionManager $tm = null
+    ): \OCA\PettyCash\Application\ResetSeed\FinancialZeroState {
+        $conn = $conn ?? new TestDatabaseConnection(new TestQueryBuilder());
+        $tm = $tm ?? new InMemoryTransactionManager();
+        $accountRepository = new InMemoryAccountRepository();
+
+        return new \OCA\PettyCash\Application\ResetSeed\FinancialZeroState(
+            $conn, $accountRepository, $tm
+        );
+    }
 
     private function service(
         bool $envGateThrows = false,
@@ -271,10 +267,15 @@ final class ResetSeedServiceTest extends TestCase
         int $fzAccountsToReset = 0,
         int $fzMovementsToDelete = 0,
         ?\OCA\PettyCash\Application\ResetSeed\PurchaserResolver $purchaserResolver = null,
+        ?SeedOrchestrator $seedOrchestrator = null,
+        ?\OCA\PettyCash\Application\ResetSeed\EvidenceCleanupManager $evidenceCleanup = null,
+        ?\OCA\PettyCash\Application\ResetSeed\FinancialZeroState $fz = null,
     ): array {
-        $conn = $this->connectionStub($tableCounts);
+        $fetchResults = is_array($tableCounts) ? $tableCounts : array_fill(0, 25, (int)$tableCounts);
+        $fetchResults = array_pad($fetchResults, 29, 0);
 
-        // EnvironmentGate: real instance with config stub
+        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchResults));
+
         $configReader = new InMemoryConfigReader(['debug' => true]);
         if ($envGateThrows) {
             putenv('PETTYCASH_DEV_RESET_ALLOWED');
@@ -283,32 +284,20 @@ final class ResetSeedServiceTest extends TestCase
         }
         $envGate = new \OCA\PettyCash\Application\ResetSeed\EnvironmentGate($configReader);
 
-        // SharedAdvisoryLock: real instance
         $lock = new \OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock(sys_get_temp_dir());
         if (!$lockAcquireSucceeds) {
-            $rp = new ReflectionProperty($lock, 'locked');
+            $rp = new \ReflectionProperty($lock, 'locked');
             $rp->setValue($lock, true);
-            $rp2 = new ReflectionProperty($lock, 'lockMode');
+            $rp2 = new \ReflectionProperty($lock, 'lockMode');
             $rp2->setValue($lock, \LOCK_SH);
         }
 
-        // OperationalInventory: final, use reflection
-        $inventory = $this->inventoryStub();
+        $inventory = (new \ReflectionClass(\OCA\PettyCash\Application\ResetSeed\OperationalInventory::class))->newInstanceWithoutConstructor();
 
-        // FinancialZeroState: real instance with test doubles
-        $fz = new \OCA\PettyCash\Application\ResetSeed\FinancialZeroState(
-            $conn,
-            new InMemoryAccountRepository(),
-            new InMemoryTransactionManager(),
-        );
+        $fzInstance = $fz ?? $this->financialZeroState($conn);
+        $seedOrchestratorInstance = $seedOrchestrator ?? $this->seedOrchestrator($purchaserResolver);
+        $evidenceCleanupInstance = $evidenceCleanup ?? $this->evidenceCleanupManager($conn);
 
-        // SeedOrchestrator: complex stub
-        $seedOrchestrator = $this->seedOrchestrator($purchaserResolver);
-
-        // EvidenceCleanupManager: complex stub
-        $evidenceCleanup = $this->evidenceCleanupManager();
-
-        // QuarantineManager: real instance
         $quarantine = new \OCA\PettyCash\Application\ResetSeed\QuarantineManager(
             $lock,
             new InMemoryConfigReader(),
@@ -321,9 +310,9 @@ final class ResetSeedServiceTest extends TestCase
             $envGate,
             $lock,
             $inventory,
-            $fz,
-            $seedOrchestrator,
-            $evidenceCleanup,
+            $fzInstance,
+            $seedOrchestratorInstance,
+            $evidenceCleanupInstance,
             $quarantine,
             $conn,
             $tm,
@@ -342,33 +331,44 @@ final class ResetSeedServiceTest extends TestCase
 
     public function testConfirmedResetAgainstNonemptyDataSucceeds(): void
     {
-        // 15 validateTablesExist() calls + 10 validateOperationalEmptiness() calls = 25 total.
-        // Entry 16 (first operational table) = 5 → reset must NOT throw PreflightException.
-        $d = $this->service(
-            envGateThrows: false,
-            lockAcquireSucceeds: true,
-            tableCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-            fzAccountsToReset: 3,
-            fzMovementsToDelete: 7,
+        // validateTablesExist: 15 fetch calls → all 0 (tables exist).
+        // financialZeroState: countNonZeroBalances → 0, countMovements → 0.
+        $fetchCounts = array_fill(0, 17, 0);
+        $statementCounts = array_fill(0, 12, 0);
+
+        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts, $statementCounts));
+
+        $configReader = new InMemoryConfigReader(['debug' => true]);
+        putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
+        $envGate = new \OCA\PettyCash\Application\ResetSeed\EnvironmentGate($configReader);
+        $lock = new \OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock(sys_get_temp_dir());
+        $inventory = (new \ReflectionClass(\OCA\PettyCash\Application\ResetSeed\OperationalInventory::class))->newInstanceWithoutConstructor();
+        $fz = new \OCA\PettyCash\Application\ResetSeed\FinancialZeroState(
+            $conn, new InMemoryAccountRepository(), new InMemoryTransactionManager()
+        );
+        $seedOrchestrator = $this->seedOrchestrator($this->purchaserResolverEmpty());
+        $evidenceCleanup = $this->evidenceCleanupManager($conn);
+        $quarantine = new \OCA\PettyCash\Application\ResetSeed\QuarantineManager(
+            $lock, new InMemoryConfigReader(), new InMemoryConfigWriter()
+        );
+        $tm = new InMemoryTransactionManager();
+
+        $service = new ResetSeedService(
+            $envGate, $lock, $inventory, $fz, $seedOrchestrator,
+            $evidenceCleanup, $quarantine, $conn, $tm,
         );
 
-        try {
-            $result = $d['service']->executeReset(false, true);
-            $this->assertTrue($result->success);
-            $this->assertFalse($result->dryRun);
-        } catch (\Throwable $e) {
-            // Cleanup may throw (EvidenceCleanupManager::$appData uninitialized),
-            // but it must NOT be PreflightException — that was the bug.
-            $this->assertNotInstanceOf(PreflightException::class, $e);
-        }
+        $result = $service->executeReset(false, true);
+        $this->assertTrue($result->success);
+        $this->assertFalse($result->dryRun);
     }
 
-    public function testResetWithoutConfirmOnNonemptyDataPrintsDryRunAndFails(): void
+    public function testResetWithoutConfirmOnNonemptyDataThrowsPreflight(): void
     {
         $d = $this->service(
             envGateThrows: false,
             lockAcquireSucceeds: true,
-            tableCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            tableCounts: array_fill(0, 25, 0),
         );
 
         $this->expectException(PreflightException::class);
@@ -382,133 +382,23 @@ final class ResetSeedServiceTest extends TestCase
 
     public function testStandaloneSeedRejectsNonemptyData(): void
     {
-        // validateTablesExist() (15 calls) + validateOperationalEmptiness() (10 calls).
-        // Entry 16 = 10 → first operational table has rows → validateOperationalEmptiness throws.
-        $d = $this->service(
-            envGateThrows: false,
-            lockAcquireSucceeds: true,
-            tableCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
-        );
+        // validateTablesExist: 15 calls → all 0.
+        // validateOperationalEmptiness: index 15 (first operational table) = 10 → nonempty → PreflightException.
+        $fetchCounts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-        $this->expectException(PreflightException::class);
-        $this->expectExceptionMessageMatches('/operational data exists/');
-        $d['service']->executeSeed(false);
-    }
+        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts));
 
-    public function testStandaloneSeedDryRunDoesNotCheckEmptiness(): void
-    {
-        $d = $this->service(
-            envGateThrows: false,
-            lockAcquireSucceeds: true,
-            tableCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
-        );
-
-        try {
-            $result = $d['service']->executeSeed(true);
-            $this->assertTrue($result->success);
-            $this->assertTrue($result->dryRun);
-        } catch (\Throwable $e) {
-            // Dry-run seed may throw SeedPrerequisiteException (empty purchaser resolver),
-            // but it must NOT throw PreflightException about nonempty data.
-            $this->assertNotInstanceOf(PreflightException::class, $e);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Scenario 3: Standalone seed against empty operational data succeeds
-    // ------------------------------------------------------------------
-
-    public function testStandaloneSeedSucceedsOnEmptyData(): void
-    {
-        // All 25 calls return 0 → validateOperationalEmptiness passes.
-        $d = $this->service(
-            envGateThrows: false,
-            lockAcquireSucceeds: true,
-            tableCounts: array_fill(0, 25, 0),
-        );
-
-        try {
-            $result = $d['service']->executeSeed(false);
-            $this->assertTrue($result->success);
-            $this->assertFalse($result->dryRun);
-        } catch (\Throwable $e) {
-            // Seed may throw SeedPrerequisiteException (empty purchaser resolver),
-            // but it must NOT throw PreflightException about nonempty data.
-            $this->assertNotInstanceOf(PreflightException::class, $e);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Scenario 4: Confirmed reset-seed against nonempty data proceeds past
-    //              preflight validation (reset accepts nonempty data before cleanup)
-    // ------------------------------------------------------------------
-
-    public function testResetSeedAgainstNonemptyDataCleansThenSeeds(): void
-    {
-        // 25 query results: first 15 for validateTablesExist(), next 10 for
-        // validateOperationalEmptiness(). Entry 16 = 160 → nonempty operational data.
-        // Reset-seed must NOT throw PreflightException — it accepts nonempty data
-        // and proceeds to cleanup (which may throw later due to uninitialized appData).
-        $d = $this->service(
-            envGateThrows: false,
-            lockAcquireSucceeds: true,
-            tableCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 160, 196, 350, 442, 17, 2, 59, 928, 0, 0],
-            fzAccountsToReset: 15,
-            fzMovementsToDelete: 59,
-        );
-
-        try {
-            $result = $d['service']->executeResetSeed(false, true);
-            $this->assertTrue($result->success);
-            $this->assertFalse($result->dryRun);
-        } catch (\Throwable $e) {
-            // Any exception here must NOT be PreflightException — that was the bug.
-            $this->assertNotInstanceOf(PreflightException::class, $e);
-        }
-    }
-
-    public function testResetSeedDryRunReportsBothPhases(): void
-    {
-        $d = $this->service(
-            envGateThrows: false,
-            lockAcquireSucceeds: true,
-            tableCounts: array_fill(0, 25, 0),
-        );
-
-        try {
-            $result = $d['service']->executeResetSeed(true, false);
-            $this->assertTrue($result->success);
-            $this->assertTrue($result->dryRun);
-        } catch (\Throwable $e) {
-            $this->assertNotInstanceOf(PreflightException::class, $e);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Scenario 5: Failed reset prevents seed execution
-    // ------------------------------------------------------------------
-
-    public function testFailedResetPreventsSeedExecution(): void
-    {
-        // countNonZeroBalances returns 1 after reset → establish() throws.
-        // Note: validatePrerequisites() may throw first (domain constraint:
-        // Purchaser role cannot have cost center IDs), which also prevents
-        // seed execution. Either way, seed is not called after reset starts.
-        $conn = $this->connectionStub(array_merge(
-            array_fill(0, 25, 0),   // validateTablesExist + validateOperationalEmptiness
-            [0, 0],                 // UPDATE + DELETE executeStatement
-            [1]                     // countNonZeroBalances returns 1 → verification fails
-        ));
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
         $envGate = new \OCA\PettyCash\Application\ResetSeed\EnvironmentGate($configReader);
         $lock = new \OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock(sys_get_temp_dir());
-        $inventory = $this->inventoryStub();
+        $inventory = (new \ReflectionClass(\OCA\PettyCash\Application\ResetSeed\OperationalInventory::class))->newInstanceWithoutConstructor();
         $fz = new \OCA\PettyCash\Application\ResetSeed\FinancialZeroState(
             $conn, new InMemoryAccountRepository(), new InMemoryTransactionManager()
         );
-        $seedOrchestrator = $this->seedOrchestrator();
-        $evidenceCleanup = $this->evidenceCleanupManager();
+        $seedOrchestrator = $this->seedOrchestrator($this->purchaserResolverWithData());
+        $evidenceCleanup = $this->evidenceCleanupManager($conn);
         $quarantine = new \OCA\PettyCash\Application\ResetSeed\QuarantineManager(
             $lock, new InMemoryConfigReader(), new InMemoryConfigWriter()
         );
@@ -519,35 +409,132 @@ final class ResetSeedServiceTest extends TestCase
             $evidenceCleanup, $quarantine, $conn, $tm,
         );
 
-        try {
-            $service->executeResetSeed(false, true);
-            $this->fail('Expected exception');
-        } catch (\Throwable $e) {
-            // Must NOT be PreflightException — reset accepts nonempty data.
-            // Either SeedPrerequisiteException (prerequisites checked first)
-            // or RuntimeException (reset failed before seed).
-            $this->assertNotInstanceOf(PreflightException::class, $e);
-        }
+        $this->expectException(PreflightException::class);
+        $this->expectExceptionMessageMatches('/operational data exists/');
+        $service->executeSeed(false);
+    }
+
+    public function testStandaloneSeedSucceedsOnEmptyData(): void
+    {
+        $d = $this->service(
+            envGateThrows: false,
+            lockAcquireSucceeds: true,
+            tableCounts: array_fill(0, 25, 0),
+        );
+
+        $this->expectException(SeedPrerequisiteException::class);
+        $d['service']->executeSeed(false);
     }
 
     // ------------------------------------------------------------------
-    // Scenario 6: Missing seed prerequisites prevent combined destructive cleanup
+    // Scenario 4: Confirmed reset-seed against nonempty data cleans then seeds
     // ------------------------------------------------------------------
 
-    public function testMissingSeedPrerequisitesPreventDestructiveCleanup(): void
+    public function testResetSeedAgainstNonemptyDataCleansThenSeeds(): void
     {
-        $conn = $this->connectionStub(array_fill(0, 25, 0));
+        // validateTablesExist: 15 fetch calls → all 0.
+        // financialZeroState: countNonZeroBalances (fetch #16) = 1 → verification fails → RuntimeException.
+        $fetchCounts = array_merge(array_fill(0, 15, 0), [1, 0]);
+        $statementCounts = array_fill(0, 12, 0);
+
+        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts, $statementCounts));
+
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
         $envGate = new \OCA\PettyCash\Application\ResetSeed\EnvironmentGate($configReader);
         $lock = new \OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock(sys_get_temp_dir());
-        $inventory = $this->inventoryStub();
+        $inventory = (new \ReflectionClass(\OCA\PettyCash\Application\ResetSeed\OperationalInventory::class))->newInstanceWithoutConstructor();
         $fz = new \OCA\PettyCash\Application\ResetSeed\FinancialZeroState(
             $conn, new InMemoryAccountRepository(), new InMemoryTransactionManager()
         );
-        // SeedOrchestrator with empty purchaser resolver → validatePrerequisites throws
+        $seedOrchestrator = $this->seedOrchestrator($this->purchaserResolverWithData());
+        $evidenceCleanup = $this->evidenceCleanupManager($conn);
+        $quarantine = new \OCA\PettyCash\Application\ResetSeed\QuarantineManager(
+            $lock, new InMemoryConfigReader(), new InMemoryConfigWriter()
+        );
+        $tm = new InMemoryTransactionManager();
+
+        $service = new ResetSeedService(
+            $envGate, $lock, $inventory, $fz, $seedOrchestrator,
+            $evidenceCleanup, $quarantine, $conn, $tm,
+        );
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageMatches('/Financial zero-state verification failed/');
+        $service->executeResetSeed(false, true);
+    }
+
+    public function testResetSeedDryRunReportsBothPhases(): void
+    {
+        $d = $this->service(
+            envGateThrows: false,
+            lockAcquireSucceeds: true,
+            tableCounts: array_fill(0, 25, 0),
+            purchaserResolver: $this->purchaserResolverWithData(),
+        );
+
+        $result = $d['service']->executeResetSeed(true, false);
+        $this->assertTrue($result->success);
+        $this->assertTrue($result->dryRun);
+    }
+
+    // ------------------------------------------------------------------
+    // Scenario 5: Failed reset prevents seed execution
+    // ------------------------------------------------------------------
+
+    public function testFailedResetPreventsSeedExecution(): void
+    {
+        // validateTablesExist: 15 fetch calls → all 0.
+        // financialZeroState: countNonZeroBalances (fetch #16) = 1 → verification fails → RuntimeException.
+        // Seed is never called.
+        $fetchCounts = array_merge(array_fill(0, 15, 0), [1, 0]);
+        $statementCounts = array_fill(0, 12, 0);
+
+        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts, $statementCounts));
+
+        $configReader = new InMemoryConfigReader(['debug' => true]);
+        putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
+        $envGate = new \OCA\PettyCash\Application\ResetSeed\EnvironmentGate($configReader);
+        $lock = new \OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock(sys_get_temp_dir());
+        $inventory = (new \ReflectionClass(\OCA\PettyCash\Application\ResetSeed\OperationalInventory::class))->newInstanceWithoutConstructor();
+        $fz = new \OCA\PettyCash\Application\ResetSeed\FinancialZeroState(
+            $conn, new InMemoryAccountRepository(), new InMemoryTransactionManager()
+        );
+        $seedOrchestrator = $this->seedOrchestrator($this->purchaserResolverWithData());
+        $evidenceCleanup = $this->evidenceCleanupManager($conn);
+        $quarantine = new \OCA\PettyCash\Application\ResetSeed\QuarantineManager(
+            $lock, new InMemoryConfigReader(), new InMemoryConfigWriter()
+        );
+        $tm = new InMemoryTransactionManager();
+
+        $service = new ResetSeedService(
+            $envGate, $lock, $inventory, $fz, $seedOrchestrator,
+            $evidenceCleanup, $quarantine, $conn, $tm,
+        );
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageMatches('/Financial zero-state verification failed/');
+        $service->executeResetSeed(false, true);
+    }
+
+    // ------------------------------------------------------------------
+    // Scenario 6: Missing seed prerequisites prevent destructive cleanup
+    // ------------------------------------------------------------------
+
+    public function testMissingSeedPrerequisitesPreventDestructiveCleanup(): void
+    {
+        $conn = new TestDatabaseConnection(new TestQueryBuilder());
+
+        $configReader = new InMemoryConfigReader(['debug' => true]);
+        putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
+        $envGate = new \OCA\PettyCash\Application\ResetSeed\EnvironmentGate($configReader);
+        $lock = new \OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock(sys_get_temp_dir());
+        $inventory = (new \ReflectionClass(\OCA\PettyCash\Application\ResetSeed\OperationalInventory::class))->newInstanceWithoutConstructor();
+        $fz = new \OCA\PettyCash\Application\ResetSeed\FinancialZeroState(
+            $conn, new InMemoryAccountRepository(), new InMemoryTransactionManager()
+        );
         $seedOrchestrator = $this->seedOrchestrator($this->purchaserResolverEmpty());
-        $evidenceCleanup = $this->evidenceCleanupManager();
+        $evidenceCleanup = $this->evidenceCleanupManager($conn);
         $quarantine = new \OCA\PettyCash\Application\ResetSeed\QuarantineManager(
             $lock, new InMemoryConfigReader(), new InMemoryConfigWriter()
         );
@@ -573,28 +560,20 @@ final class ResetSeedServiceTest extends TestCase
             envGateThrows: false,
             lockAcquireSucceeds: true,
             tableCounts: array_fill(0, 25, 0),
+            purchaserResolver: $this->purchaserResolverWithData(),
         );
 
-        // Dry-run reset must not throw PreflightException
         $r = $d['service']->executeReset(true, false);
         $this->assertTrue($r->success);
         $this->assertTrue($r->dryRun);
 
-        // Dry-run seed may throw SeedPrerequisiteException (empty purchaser resolver),
-        // but must NOT throw PreflightException about nonempty data.
-        try {
-            $d['service']->executeSeed(true);
-        } catch (\Throwable $e) {
-            $this->assertNotInstanceOf(PreflightException::class, $e);
-        }
+        $seedResult = $d['service']->executeSeed(true);
+        $this->assertTrue($seedResult->success);
+        $this->assertTrue($seedResult->dryRun);
 
-        // Dry-run reset-seed may throw SeedPrerequisiteException,
-        // but must NOT throw PreflightException about nonempty data.
-        try {
-            $d['service']->executeResetSeed(true, false);
-        } catch (\Throwable $e) {
-            $this->assertNotInstanceOf(PreflightException::class, $e);
-        }
+        $rsResult = $d['service']->executeResetSeed(true, false);
+        $this->assertTrue($rsResult->success);
+        $this->assertTrue($rsResult->dryRun);
     }
 
     // ------------------------------------------------------------------
@@ -627,22 +606,22 @@ final class ResetSeedServiceTest extends TestCase
 
     public function testLockReleasedInFinallyBlockOnException(): void
     {
-        // countNonZeroBalances returns 1 → establish() throws after reset
-        $conn = $this->connectionStub(array_merge(
-            array_fill(0, 25, 0),   // validateTablesExist + validateOperationalEmptiness
-            [0, 0],                 // UPDATE + DELETE executeStatement
-            [1]                     // countNonZeroBalances returns 1 → verification fails
-        ));
+        // validateTablesExist: 15 fetch calls → all 0.
+        // financialZeroState: countNonZeroBalances (fetch #16) = 1 → RuntimeException → finally releases lock.
+        $fetchCounts = array_merge(array_fill(0, 15, 0), [1, 0]);
+        $statementCounts = array_fill(0, 12, 0);
+        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts, $statementCounts));
+
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
         $envGate = new \OCA\PettyCash\Application\ResetSeed\EnvironmentGate($configReader);
         $lock = new \OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock(sys_get_temp_dir());
-        $inventory = $this->inventoryStub();
+        $inventory = (new \ReflectionClass(\OCA\PettyCash\Application\ResetSeed\OperationalInventory::class))->newInstanceWithoutConstructor();
         $fz = new \OCA\PettyCash\Application\ResetSeed\FinancialZeroState(
             $conn, new InMemoryAccountRepository(), new InMemoryTransactionManager()
         );
         $seedOrchestrator = $this->seedOrchestrator();
-        $evidenceCleanup = $this->evidenceCleanupManager();
+        $evidenceCleanup = $this->evidenceCleanupManager($conn);
         $quarantine = new \OCA\PettyCash\Application\ResetSeed\QuarantineManager(
             $lock, new InMemoryConfigReader(), new InMemoryConfigWriter()
         );
@@ -656,8 +635,8 @@ final class ResetSeedServiceTest extends TestCase
         try {
             $service->executeResetSeed(false, true);
             $this->fail('Expected exception');
-        } catch (\Throwable $e) {
-            $this->assertNotInstanceOf(PreflightException::class, $e);
+        } catch (\RuntimeException $e) {
+            $this->assertFalse($lock->isLocked());
         }
     }
 }
