@@ -12,7 +12,7 @@ import { useTransactionDeletion } from '@/composables/useTransactionDeletion'
 import { direction } from '@/utils/direction'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
 import { formatMoney } from '@/utils/money'
-import { stageKey } from '@/l10n'
+import { stageKey, roleKey } from '@/l10n'
 import type { Decision, Evidence, SheetStatus, TransactionStatus } from '@/types/api'
 
 /**
@@ -217,6 +217,12 @@ const effectiveTimelineDecisions = computed<EffectiveTimelineDecision[]>(() => {
 			outcomeLabelKey: decision.decision === 'APPROVE' ? 'reviews.decision.approve' : 'reviews.decision.reject',
 		}))
 })
+
+/** The decision that returned this transaction to the purchaser — return context for the surface. */
+const latestDecision = computed<Decision | null>(() => transaction.value?.latestDecision ?? null)
+
+/** Whether the surface should surface a prominent return context panel (returned transaction only). */
+const hasReturnContext = computed(() => isCorrection.value && !!latestDecision.value && latestDecision.value.decision === 'RETURN')
 
 async function loadData(): Promise<void> {
 	if (isCreating.value) return
@@ -542,33 +548,44 @@ function closePreview(): void {
 
 					<section class="transaction-surface__card" data-test="transaction-surface-decisions">
 						<h3 class="transaction-surface__section-title">{{ t('pettycash', 'transactions.decisions') }}</h3>
-						<!--
-							FR-005-074: the purchaser's effective-decision timeline, sourced
-							EXCLUSIVELY from the server-computed `effectiveDecisions` projection — never
-							derived from `decisions[]`, the status, or any frontend effectiveness rule.
-							A missing projection (pre-delivery server) renders as explicitly unavailable;
-							an empty collection renders one neutral section-level empty state; stages
-							without a recorded decision are omitted entirely; RETURN decisions are
-							excluded. The timeline is scoped to the purchaser surface and does not
-							touch the shared `PriorDecisionHistory` component, so managerial history
-							renders exactly as before.
-						-->
+
+						<!-- Return context shown separately when awaiting purchaser correction.
+						     RETURN decisions are never inserted into the effective-decision timeline
+						     (FR-005-074); this is a distinct informational block reusing the same
+						     authoritative return information as the correction form. -->
+						<div v-if="hasReturnContext" class="return-context" data-test="return-context">
+							<h3 class="return-context__title">{{ t('pettycash', 'transactions.returnContext') }}</h3>
+							<dl class="return-context__fields">
+								<dt>{{ t('pettycash', 'reviews.column.returnReason') }}</dt>
+								<dd>{{ latestDecision?.explanation ?? t('pettycash', 'common.notProvided') }}</dd>
+								<dt>{{ t('pettycash', 'reviews.column.returningReviewer') }}</dt>
+								<dd>
+									{{ latestDecision?.actor.displayName }}
+									<small>({{ t('pettycash', roleKey(latestDecision?.actor.role ?? '')) }})</small>
+								</dd>
+								<dt>{{ t('pettycash', 'reviews.column.returningStage') }}</dt>
+								<dd>{{ t('pettycash', stageKey(latestDecision?.stage ?? 'COST_CENTER')) }}</dd>
+								<dt>{{ t('pettycash', 'reviews.column.returnDate') }}</dt>
+								<dd>{{ formatSheetDateTime(latestDecision?.decidedAt ?? '') }}</dd>
+							</dl>
+						</div>
+
 						<p
-							v-if="effectiveDecisions === undefined"
+							v-if="effectiveDecisions === undefined && !hasReturnContext"
 							class="transaction-surface__muted"
 							data-test="transaction-surface-decisions-unavailable"
 						>
 							{{ t('pettycash', 'reviews.sheetQueue.unavailableField') }}
 						</p>
 						<div
-							v-else-if="effectiveTimelineDecisions.length === 0"
+							v-else-if="effectiveTimelineDecisions.length === 0 && !hasReturnContext"
 							class="transaction-surface__decision-empty"
 							data-test="transaction-surface-decisions-empty"
 						>
 							{{ t('pettycash', 'transactions.noDecisions') }}
 						</div>
 						<ul
-							v-else
+							v-else-if="effectiveTimelineDecisions.length > 0"
 							class="transaction-surface__decision-timeline"
 							data-test="transaction-surface-decision-timeline"
 						>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { direction } from '@/utils/direction'
+import { mdiChevronUp, mdiChevronDown } from '@mdi/js'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '@nextcloud/l10n'
-import { decisionKey, stageKey } from '@/l10n'
+import { decisionKey, roleKey, stageKey } from '@/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcChip from '@nextcloud/vue/components/NcChip'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
@@ -99,6 +100,7 @@ const errors = ref<Record<string, string>>({})
 const stagedReceipts = ref<File[]>([])
 const stagedUploadFailures = ref<Array<{ file: File; message: string }>>([])
 const createdTransactionId = ref('')
+const historyExpanded = ref(false)
 const lastPersistedTransaction = ref<TransactionDetail | null>(null)
 
 /** The named transactions in a correction-resubmission receipt refusal (FR-091). */
@@ -161,16 +163,15 @@ const hasReturnContext = computed(() =>
 	isCorrection.value && !!latestDecision.value)
 
 /** Whether any prior (non-latest) decisions exist to surface as read-only history. */
-const priorDecisions = computed(() =>
-	transactionStore.currentTransaction?.decisions.filter((d) => d.id !== latestDecision.value?.id) ?? [])
+const priorDecisions = computed(() => {
+	const tx = transactionStore.currentTransaction
+	const activeRevisionId = tx?.activeRevision?.id
+	if (!tx || activeRevisionId === undefined) return []
+	return tx.decisions.filter((d) => d.id !== latestDecision.value?.id && d.revisionId != null && d.revisionId !== activeRevisionId)
+})
 
-/** Revision options for the RevisionHistory component (T027). */
-const revisionOptions = computed(() =>
-	transactionStore.revisions.map((rev) => ({
-		id: rev.id,
-		number: rev.number,
-		expenseDate: rev.expenseDate
-	})))
+/** Revisions for the RevisionHistory component (T027, US4). Full Revision objects from the store. */
+const revisionOptions = computed(() => transactionStore.revisions)
 
 /**
  * FR-047's resubmission rule, as the button state: the full required dataset and evidence.
@@ -804,47 +805,13 @@ onMounted(() => {
 						<dt>{{ t('pettycash', 'reviews.column.returningReviewer') }}</dt>
 						<dd>
 							{{ latestDecision?.actor.displayName }}
-							<small>({{ latestDecision?.actor.role }})</small>
+							<small>({{ t('pettycash', roleKey(latestDecision?.actor.role ?? '')) }})</small>
 						</dd>
 						<dt>{{ t('pettycash', 'reviews.column.returningStage') }}</dt>
 						<dd>{{ t('pettycash', stageKey(latestDecision?.stage ?? 'COST_CENTER')) }}</dd>
 						<dt>{{ t('pettycash', 'reviews.column.returnDate') }}</dt>
 						<dd>{{ formatSheetDateTime(latestDecision?.decidedAt ?? '') }}</dd>
 					</dl>
-				</div>
-
-				<div v-if="priorDecisions.length > 0" class="historical-decisions" data-test="historical-decisions">
-					<h3 class="historical-decisions__title">{{ t('pettycash', 'transactions.decisions') }}</h3>
-					<div class="historical-decisions__list">
-						<div
-							v-for="decision in priorDecisions"
-							:key="decision.id"
-							class="historical-decision__item"
-							data-test="historical-decision"
-						>
-							<div class="historical-decision__header">
-								<NcChip no-close>{{ t('pettycash', decisionKey(decision.decision)) }}</NcChip>
-								<small>{{ t('pettycash', stageKey(decision.stage)) }}</small>
-								<small>{{ formatSheetDateTime(decision.decidedAt) }}</small>
-							</div>
-							<div class="historical-decision__body">
-								<span class="historical-decision__label">{{ t('pettycash', 'reviews.column.returningReviewer') }}:</span>
-								<span>{{ decision.actor.displayName }} ({{ decision.actor.role }})</span>
-								<span v-if="decision.explanation" class="historical-decision__reason">
-									{{ decision.explanation }}
-								</span>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<!-- T027: revision-history entry — prior revisions remain readable as read-only history. -->
-				<div v-if="revisionOptions.length > 0" class="revision-history-entry" data-test="revision-history-entry">
-					<RevisionHistory :revisions="revisionOptions" />
-				</div>
-
-				<div v-if="isCorrection && !hasReturnContext && priorDecisions.length === 0" class="alert alert--info correction-notice" role="status" data-test="correction-notice">
-					{{ t('pettycash', 'transactions.correctionNotice') }}
 				</div>
 
 				<div class="form-row form-row--amount">
@@ -966,6 +933,66 @@ onMounted(() => {
 						@preview="openEvidencePreview"
 						@changed="refreshTransactionEvidence"
 					/>
+				</div>
+
+				<!-- Collapsible revision history and historical decisions — default collapsed to
+				     reduce vertical space above editable fields; purchaser can expand on demand. -->
+				<div class="collapsible-section" data-test="collapsible-history">
+					<button
+						type="button"
+						class="collapsible-toggle"
+						:class="{ 'collapsible-toggle--open': historyExpanded }"
+						@click="historyExpanded = !historyExpanded"
+						data-test="history-expand-toggle"
+						:aria-expanded="historyExpanded"
+						aria-controls="collapsible-history-content"
+					>
+						<NcIconSvgWrapper
+							:path="historyExpanded ? mdiChevronUp : mdiChevronDown"
+							:size="16"
+							aria-hidden="true"
+						/>
+						<span>{{ historyExpanded ? t('pettycash', 'common.collapseHistory') : t('pettycash', 'common.expandHistory') }}</span>
+					</button>
+					<div
+						v-show="historyExpanded"
+						class="collapsible-content"
+						data-test="collapsible-history-content"
+					>
+						<div v-if="priorDecisions.length > 0" class="historical-decisions" data-test="historical-decisions">
+							<h3 class="historical-decisions__title">{{ t('pettycash', 'transactions.decisions') }}</h3>
+							<div class="historical-decisions__list">
+								<div
+									v-for="decision in priorDecisions"
+									:key="decision.id"
+									class="historical-decision__item"
+									data-test="historical-decision"
+								>
+									<div class="historical-decision__header">
+										<NcChip no-close>{{ t('pettycash', decisionKey(decision.decision)) }}</NcChip>
+										<small>{{ t('pettycash', stageKey(decision.stage)) }}</small>
+										<small>{{ formatSheetDateTime(decision.decidedAt) }}</small>
+									</div>
+									<div class="historical-decision__body">
+										<span class="historical-decision__label">{{ t('pettycash', 'reviews.column.returningReviewer') }}:</span>
+										<span>{{ decision.actor.displayName }} ({{ t('pettycash', roleKey(decision.actor.role)) }})</span>
+										<span v-if="decision.explanation" class="historical-decision__reason">
+											{{ decision.explanation }}
+										</span>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- T027: revision-history entry — prior revisions remain readable as read-only history. -->
+						<div v-if="revisionOptions.length > 0" class="revision-history-entry" data-test="revision-history-entry">
+							<RevisionHistory :revisions="revisionOptions" :transaction-id="transactionId" />
+						</div>
+
+						<div v-if="isCorrection && !hasReturnContext && priorDecisions.length === 0" class="alert alert--info correction-notice" role="status" data-test="correction-notice">
+							{{ t('pettycash', 'transactions.correctionNotice') }}
+						</div>
+					</div>
 				</div>
 
 				<!-- T054: creation already succeeded when this renders. The transaction is saved; only
@@ -1230,12 +1257,12 @@ onMounted(() => {
 	border: 1px solid var(--color-border);
 	border-radius: var(--border-radius-medium);
 	background-color: var(--color-background-hover);
-	padding: 1rem clamp(0.75rem, 2vw, 1.25rem);
-	margin-bottom: 1rem;
+	padding: 0.5rem clamp(0.5rem, 1vw, 0.75rem);
+	margin-bottom: 0.5rem;
 }
 
 .return-context__title {
-	margin: 0 0 0.75rem;
+	margin: 0 0 0.5rem;
 	font-size: var(--font-size-emphasis);
 	font-weight: 700;
 }
@@ -1243,7 +1270,7 @@ onMounted(() => {
 .return-context__fields {
 	display: grid;
 	grid-template-columns: 1fr;
-	gap: 0.25rem 1rem;
+	gap: 0.15rem 1rem;
 	margin: 0;
 	padding: 0;
 }
@@ -1261,6 +1288,11 @@ onMounted(() => {
 	margin: 0;
 	font-size: var(--font-size-floor);
 	color: var(--color-text-maxcontrast);
+}
+
+.historical-decision__header small {
+	color: var(--color-text-medium);
+	font-size: var(--font-size-floor);
 }
 
 .return-context__fields dd small {
@@ -1302,14 +1334,9 @@ onMounted(() => {
 	flex-wrap: wrap;
 	gap: 0.5rem;
 	align-items: center;
-}
+		}
 
-.historical-decision__header small {
-	color: var(--color-text-medium);
-	font-size: var(--font-size-floor);
-}
-
-.historical-decision__body {
+		.historical-decision__body {
 	display: flex;
 	flex-direction: column;
 	gap: 0.25rem;

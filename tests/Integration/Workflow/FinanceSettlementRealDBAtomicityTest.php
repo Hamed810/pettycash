@@ -28,6 +28,7 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Application\Workflow\FinanceSettlementService;
 use OCA\PettyCash\Application\Workflow\UnsettleableAccount;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Domain\Account\PettyCashAccount;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
@@ -183,12 +184,16 @@ $writer = new InMemoryAuditWriter();
 
 // --- Superseded decision audit ---
 $supersededAudit = new \OCA\PettyCash\Application\Workflow\SupersededDecisionAudit($writer, $txRepo, $txManager, new NullLogger());
+$lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+@mkdir($lockDir, 0777, true);
+$sharedAdvisoryLock = new SharedAdvisoryLock($lockDir);
 
 // --- Settlement service with REAL movement repository ---
 $service = new FinanceSettlementService(
     $txManager, $sheetRepo, $txRepo, $revRepo, $acctRepo, $movRepo,
     $costCenterRepo, $roleRepo, $decisionRepo, $writer,
-    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit
+    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit,
+    $sharedAdvisoryLock
 );
 
 // --- Helper: insert fixture data directly via SQL ---
@@ -421,7 +426,8 @@ $failingDecisionRepo->failOnSave = true;
 $service2 = new FinanceSettlementService(
     $txManager, $sheetRepo, $txRepo, $revRepo, $acctRepo, $movRepo,
     $costCenterRepo, $roleRepo, $failingDecisionRepo, $writer,
-    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit
+    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit,
+    $sharedAdvisoryLock
 );
 
 try {

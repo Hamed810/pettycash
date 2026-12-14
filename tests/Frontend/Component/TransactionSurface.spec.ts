@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { ApiError, type Evidence, type Revision, type SheetStatus, type TransactionDetail, type TransactionStatus } from '@/types/api'
+import { ApiError, type Evidence, type Revision, type SheetStatus, type TransactionDetail, type TransactionStatus, type Decision } from '@/types/api'
 import { routes } from '@/router'
 
 const transactionsApi = vi.hoisted(() => ({
@@ -244,6 +244,53 @@ describe('TransactionSurface (T066–T069)', () => {
 		expect(wrapper.find('[data-test="create-correction-btn"]').exists()).toBe(true)
 		expect(wrapper.find('[data-test="edit-transaction-btn"]').exists()).toBe(false)
 		expect(wrapper.find('[data-test="delete-transaction-btn"]').exists()).toBe(false)
+	})
+
+	it('shows return context instead of "No decisions" for a returned transaction with an empty effective-decision timeline', async () => {
+		const returnDecision: Decision = {
+			id: 'dec-return',
+			stage: 'COST_CENTER',
+			decision: 'RETURN',
+			explanation: 'Missing receipt',
+			actor: { userId: 'u1', displayName: 'Reviewer One', role: 'SENIOR_MANAGER' },
+			decidedAt: '2026-01-15T10:00:00Z',
+			revisionId: 'rev-1'
+		}
+
+		const { wrapper } = await mountSurface({
+			detail: detail({
+				status: 'AWAITING_PURCHASER_CORRECTION',
+				stage: 'CORRECTION',
+				allowedActions: { canEdit: false, canDelete: false, canCorrect: true },
+				effectiveDecisions: [],
+				latestDecision: returnDecision
+			}),
+			sheetStatus: 'COST_CENTER'
+		})
+
+		// Return context block is shown
+		expect(wrapper.find('[data-test="return-context"]').exists()).toBe(true)
+
+		// "No decisions" empty state is NOT shown (return context replaces it)
+		expect(wrapper.find('[data-test="transaction-surface-decisions-empty"]').exists()).toBe(false)
+
+		// Return reason is present
+		expect(wrapper.text()).toContain('Missing receipt')
+	})
+
+	it('shows "No decisions" when there is no return context and no effective decisions', async () => {
+		const { wrapper } = await mountSurface({
+			detail: detail({
+				status: 'AWAITING_PURCHASER_CORRECTION',
+				stage: 'CORRECTION',
+				allowedActions: { canEdit: false, canDelete: false, canCorrect: true },
+				effectiveDecisions: []
+			}),
+			sheetStatus: 'COST_CENTER'
+		})
+
+		expect(wrapper.find('[data-test="return-context"]').exists()).toBe(false)
+		expect(wrapper.find('[data-test="transaction-surface-decisions-empty"]').exists()).toBe(true)
 	})
 
 	it('shows a local not-found state on 404 without requesting revisions', async () => {

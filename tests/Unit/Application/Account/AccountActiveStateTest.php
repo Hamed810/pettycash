@@ -23,7 +23,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrencyRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionManager;
-use PHPUnit\Framework\TestCase;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Audit\ConfigurationAuditService;
 
 /**
@@ -51,11 +51,16 @@ final class AccountActiveStateTest extends TestCase
     private InMemoryAccountRepository $accounts;
     private InMemoryAuditWriter $audit;
     private AccountService $service;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     protected function setUp(): void
     {
         $this->accounts = new InMemoryAccountRepository();
         $this->audit = new InMemoryAuditWriter();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
 
         $roles = new InMemoryRoleAssignmentRepository();
         $roles->save(RoleAssignment::create(
@@ -78,7 +83,8 @@ final class AccountActiveStateTest extends TestCase
             new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
                 public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
             },
-            $this->audit
+            $this->audit,
+            $this->sharedAdvisoryLock
         );
     }
 

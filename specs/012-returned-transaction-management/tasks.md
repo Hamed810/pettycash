@@ -204,28 +204,28 @@
 
 ### 3B.1 Removal of standalone Returns Queue components
 
-- [ ] T057 [US1] Remove standalone `ReturnsQueueView.vue` page — File: `src/views/reviews/ReturnsQueueView.vue`
+- [x] T057 [US1] Remove standalone `ReturnsQueueView.vue` page — File: `src/views/reviews/ReturnsQueueView.vue`
   - Refs: FR-012-100–108 (supersedes FR-012-001–019); owner decision 2026-12-08
   - Dependencies: T011–T019 (complete, superseded)
   - Acceptance: `ReturnsQueueView.vue` no longer present in source; no import or route reference remains
   - Regression tests: `routeNameIntegrity.spec.ts` confirms `review-queue-returns` route name removed
   - Verification: `npm run typecheck`; `npm run test`
 
-- [ ] T058 [US1] Remove `ReturnsSummaryCards.vue` component — File: `src/components/review/ReturnsSummaryCards.vue`
+- [x] T058 [US1] Remove `ReturnsSummaryCards.vue` component — File: `src/components/review/ReturnsSummaryCards.vue`
   - Refs: FR-012-100–108 (supersedes four-summary-cards requirement)
   - Dependencies: T011 (complete, superseded)
   - Acceptance: `ReturnsSummaryCards.vue` no longer present; no import remains in any source file
   - Regression tests: `npm run typecheck`; `npm run test`
   - Verification: `npm run typecheck`
 
-- [ ] T059 [US1] Remove router route for `review-queue-returns` — File: `src/router/index.ts`
+- [x] T059 [US1] Remove router route for `review-queue-returns` — File: `src/router/index.ts`
   - Refs: FR-012-100–108 (dedicated navigation removed)
   - Dependencies: T057
   - Acceptance: `/reviews/returns` route entry removed from `routes[]`; `ReturnsQueueView` import removed
   - Regression tests: `routeNameIntegrity.spec.ts`; `npm run typecheck`
   - Verification: `npm run typecheck`
 
-- [ ] T060 [US1] Remove navigation entry for `review-queue-returns` — File: `src/types/navigation.ts`
+- [x] T060 [US1] Remove navigation entry for `review-queue-returns` — File: `src/types/navigation.ts`
   - Refs: FR-012-100–108 (dedicated navigation entry removed)
   - Dependencies: T059
   - Acceptance: `review-queue-returns` entry removed from `NAVIGATION_ENTRIES`
@@ -253,21 +253,21 @@
   - Regression tests: `tests/Frontend/l10nCatalog.spec.ts`; `npm run typecheck`
   - Verification: `npm run test`
 
-- [ ] T064 [US1] Remove ReturnsQueueView Vitest tests — File: `tests/Frontend/Component/ReturnsQueueView.spec.ts`
+- [x] T064 [US1] Remove ReturnsQueueView Vitest tests — File: `tests/Frontend/Component/ReturnsQueueView.spec.ts`
   - Refs: T018 (superseded)
   - Dependencies: T057
   - Acceptance: test file removed; no references to `ReturnsQueueView` remain in test suite
   - Regression tests: `npm run test`
   - Verification: `npm run test`
 
-- [ ] T065 [US1] Remove ReturnsSummaryCards Vitest tests — File: `tests/Frontend/Component/ReturnsSummaryCards.spec.ts`
+- [x] T065 [US1] Remove ReturnsSummaryCards Vitest tests — File: `tests/Frontend/Component/ReturnsSummaryCards.spec.ts`
   - Refs: T011 (superseded)
   - Dependencies: T058
   - Acceptance: test file removed; no references to `ReturnsSummaryCards` remain in test suite
   - Regression tests: `npm run test`
   - Verification: `npm run test`
 
-- [ ] T066 [US1] Remove ReturnsQueue E2E acceptance test — File: `tests/E2E/012-us1-returns-queue.spec.ts`
+- [x] T066 [US1] Remove ReturnsQueue E2E acceptance test — File: `tests/E2E/012-us1-returns-queue.spec.ts`
   - Refs: T019 (superseded)
   - Dependencies: T057
   - Acceptance: E2E test file removed; no references to `/reviews/returns` route remain in E2E suite
@@ -283,7 +283,7 @@
 
 ### 3B.2 Minimal Sheets-level returned-transaction indicator
 
-- [ ] T068 [US1] Add sheet-level returned-transaction indicator to Sheets list — File: `src/views/sheets/SheetListView.vue`
+- [x] T068 [US1] Add sheet-level returned-transaction indicator to Sheets list — File: `src/views/sheets/SheetListView.vue`
   - Refs: FR-012-100, FR-012-101, FR-012-102, FR-012-103, FR-012-107, FR-012-108
   - Dependencies: Phase 2; T057 (queue removed)
   - Acceptance: each sheet row containing one or more transactions currently awaiting purchaser correction displays a returned-transaction indicator; sheets without such transactions show no misleading indicator; indicator updates after successful resubmission or refresh; preserves Persian RTL, English LTR, responsive layout, keyboard focus, accessibility; no new API property introduced merely for the indicator (derived from existing authorized sheet/transaction data only)
@@ -292,14 +292,14 @@
   - Regression tests: `npm run test`; `npm run typecheck`
   - Verification: `npm run test`; `npm run typecheck`
 
-- [ ] T069 [P] [US1] Confirm existing returned-transaction filtering requires no new work — Files: `src/views/sheets/SheetListView.vue` (read/verify)
+- [x] T069 [P] [US1] Confirm existing returned-transaction filtering requires no new work — Files: `src/views/sheets/SheetListView.vue` (read/verify)
   - Refs: FR-012-104
   - Dependencies: none
   - Acceptance: verified that existing Sheets list filtering (status, date range, etc.) remains functional and is not degraded by the returned-transaction indicator
   - Regression tests: `npm run test`
   - Verification: `npm run test`
 
-- [ ] T070 [P] [US1] Confirm existing correction/resubmission entry points remain functional — Files: `src/views/transactions/TransactionFormView.vue` (read/verify)
+- [x] T070 [P] [US1] Confirm existing correction/resubmission entry points remain functional — Files: `src/views/transactions/TransactionFormView.vue` (read/verify)
   - Refs: FR-012-105
   - Dependencies: none
   - Acceptance: verified that existing correction (`isCorrection`) and resubmission (`handleResubmit`) entry points remain functional for returned transactions accessed through the Sheets experience; authorization unchanged (`allowedActions.canCorrect` + `AWAITING_PURCHASER_CORRECTION`)
@@ -314,7 +314,7 @@
 
 **Independent Test**: Start a correction, confirm return context, edit fields, save a draft, attempt to leave with unsaved changes, simulate 409, attach/remove evidence, resubmit receipt-exempt (succeeds) and receipt-required without receipt (refused naming offenders), confirm prior revision/decisions retained and review restarts at Cost Center.
 
-- [ ] T020 [US2] Confirm canonical correction path and draft lifecycle — Category: Frontend
+- [x] T020 [US2] Confirm canonical correction path and draft lifecycle — Category: Frontend
   - Files: `src/views/transactions/TransactionFormView.vue`
   - Refs: FR-012-020/021/023/029
   - Dependencies: Phase 2
@@ -322,11 +322,12 @@
   - Regression tests: Vitest (T029)
   - Verification: `npm run test`
 
-- [ ] T021 [P] [US2] Prominent return panel and read-only historical decisions — Category: Frontend
+- [x] T021 [P] [US2] Prominent return panel and read-only historical decisions — Category: Frontend
   - Files: `src/views/transactions/TransactionFormView.vue`
   - Refs: FR-012-020; SC-012-002
   - Dependencies: T020
   - Acceptance: return reason, reviewer, stage, timestamp prominent; authorized historical decisions read-only
+  - Bug: `decision-revision-predicate` verified — `priorDecisions` now uses explicit `revisionId` association; unknown revision associations are not treated as confirmed historical (FR-012-066)
   - Regression tests: Vitest (T029)
   - Verification: `npm run test`
 
@@ -370,7 +371,7 @@
   - Regression tests: Vitest (T029)
   - Verification: `npm run test`
 
-- [ ] T027 [US2] Revision-history entry from correction — Category: Frontend
+- [x] T027 [US2] Revision-history entry from correction — Category: Frontend
   - Files: `src/components/audit/RevisionHistory.vue` (entry wired from `TransactionFormView.vue`)
   - Refs: FR-012-028
   - Dependencies: T020
@@ -386,7 +387,7 @@
   - Regression tests: Vitest (T029)
   - Verification: `npm run test`
 
-- [ ] T029 [US2] Vitest tests for US2 — Category: Testing
+- [x] T029 [US2] Vitest tests for US2 — Category: Testing
   - Files: `src/views/transactions/__tests__/TransactionFormView.correction.spec.ts`
   - Refs: FR-012-020–030; SC-012-002/003/007/008
   - Dependencies: T026, T027, T028

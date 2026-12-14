@@ -42,6 +42,7 @@ use OCA\PettyCash\Domain\Account\Repository\AccountMovementRepository;
 use OCA\PettyCash\Domain\Workflow\Repository\WorkflowDecisionRepository;
 use OCA\PettyCash\Domain\Shared\Clock;
 use OCA\PettyCash\Infrastructure\Nextcloud\SystemClock;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionManager;
@@ -198,6 +199,12 @@ $container->register(CurrencyService::class, fn($c) => new CurrencyService(
     $c->query(AccountRepository::class)
 ));
 
+// The shared advisory lock is shared by every mutating service and by QuarantineManager; a single
+// instance (one lock file) is what makes mutual exclusion real across CLI, HTTP and background.
+$container->register(SharedAdvisoryLock::class, fn() => new SharedAdvisoryLock(
+    sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true)
+));
+
 // FR-020's account rule (T358): none provisions, one resolves, several refuse. `SheetService` resolves
 // an absent `accountId` through this rather than reimplementing the rule, so the idempotency and
 // concurrent-insert handling T085 wrote stays on the only path that provisions.
@@ -216,7 +223,8 @@ $container->register(SheetService::class, fn($c) => new SheetService(
     $c->query(AccountRepository::class),
     $c->query(CurrentUser::class),
     $c->query(TransactionManager::class),
-    $c->query(AccountAdministrationService::class)
+    $c->query(AccountAdministrationService::class),
+    $c->query(SharedAdvisoryLock::class)
 ));
 
 $container->register(TransactionService::class, fn($c) => new TransactionService(
@@ -230,7 +238,8 @@ $container->register(TransactionService::class, fn($c) => new TransactionService
     $c->query(CurrentUser::class),
     $c->query(TransactionManager::class),
     $c->query(AuditWriter::class),
-    $c->query(IdempotencyService::class)
+    $c->query(IdempotencyService::class),
+    $c->query(SharedAdvisoryLock::class)
 ));
 
 $container->register(EvidenceService::class, fn($c) => new EvidenceService(
@@ -239,7 +248,8 @@ $container->register(EvidenceService::class, fn($c) => new EvidenceService(
     $c->query(CurrentUser::class),
     $c->query(AuditWriter::class),
     $c->query(UserDirectory::class),
-    $c->query(IdempotencyService::class)
+    $c->query(IdempotencyService::class),
+    $c->query(SharedAdvisoryLock::class)
 ));
 
 $container->register(SubmitSheet::class, fn($c) => new SubmitSheet(
@@ -251,7 +261,8 @@ $container->register(SubmitSheet::class, fn($c) => new SubmitSheet(
     $c->query(CostCenterRepository::class),
     $c->query(ExpenseTransactionRepository::class),
     $c->query(RoleAssignmentRepository::class),
-    $c->query(ExpenseTypeRepository::class)
+    $c->query(ExpenseTypeRepository::class),
+    $c->query(SharedAdvisoryLock::class)
 ));
 
 $container->register(ResubmitCorrection::class, fn($c) => new ResubmitCorrection(
@@ -291,7 +302,8 @@ $container->register(ManagementReviewService::class, fn($c) => new ManagementRev
     $c->query(CurrentUser::class),
     $c->query(UserDirectory::class),
     $c->query(AuthorizationService::class),
-    $c->query(SupersededDecisionAudit::class)
+    $c->query(SupersededDecisionAudit::class),
+    $c->query(SharedAdvisoryLock::class)
 ));
 
 $container->register(FinanceSettlementService::class, fn($c) => new FinanceSettlementService(
@@ -309,7 +321,8 @@ $container->register(FinanceSettlementService::class, fn($c) => new FinanceSettl
     $c->query(CurrentUser::class),
     $c->query(UserDirectory::class),
     $c->query(AuthorizationService::class),
-    $c->query(SupersededDecisionAudit::class)
+    $c->query(SupersededDecisionAudit::class),
+    $c->query(SharedAdvisoryLock::class)
 ));
 
 // Helper to get container in tests

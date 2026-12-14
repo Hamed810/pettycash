@@ -25,6 +25,7 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Application\Workflow\FinanceSettlementService;
 use OCA\PettyCash\Application\Workflow\SupersededDecisionAudit;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Workflow\UnsettleableAccount;
 use OCA\PettyCash\Domain\Account\Repository\AccountRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
@@ -114,11 +115,15 @@ $roleRepo->save(RoleAssignment::create($actorUid, Role::Finance, null, $now, nul
 
 $writer = new InMemoryAuditWriter();
 $supersededAudit = new SupersededDecisionAudit($writer, $txRepo, $txManager, new NullLogger());
+$lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+@mkdir($lockDir, 0777, true);
+$sharedAdvisoryLock = new SharedAdvisoryLock($lockDir);
 
 $service = new FinanceSettlementService(
     $txManager, $sheetRepo, $txRepo, $revRepo, $acctRepo, $movRepo,
     $costCenterRepo, $roleRepo, $decisionRepo, $writer,
-    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit
+    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit,
+    $sharedAdvisoryLock
 );
 
 function insertSheet(string $publicId, string $title, string $ownerUid, int $accountDbId, int $currencyDbId, string $status, IDBConnection $db): int {

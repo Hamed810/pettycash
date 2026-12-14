@@ -14,6 +14,7 @@ use OCA\PettyCash\Application\Port\TransactionManager;
 use OCA\PettyCash\Application\Port\UserDirectory;
 use OCA\PettyCash\Application\Workflow\SubmitSheet;
 use OCA\PettyCash\Application\Workflow\ManagementReviewService;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Domain\Account\PettyCashAccount;
 use OCA\PettyCash\Domain\Audit\Repository\AuditEventRepository;
@@ -273,7 +274,8 @@ final class ManagementDecisionTest extends TestCase
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),
             $this->container->query(AuthorizationService::class),
-            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class)
+            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+                $this->container->query(SharedAdvisoryLock::class)
         );
 
         $commandId = 'cmd-senior-approve-' . Uuid::random();
@@ -329,7 +331,8 @@ final class ManagementDecisionTest extends TestCase
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),
             $this->container->query(AuthorizationService::class),
-            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class)
+            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+                $this->container->query(SharedAdvisoryLock::class)
         );
 
         $commandId = 'cmd-senior-approve-' . Uuid::random();
@@ -392,7 +395,8 @@ final class ManagementDecisionTest extends TestCase
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),
             $this->container->query(AuthorizationService::class),
-            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class)
+            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+                $this->container->query(SharedAdvisoryLock::class)
         );
 
         $commandId = 'cmd-multi-role-' . Uuid::random();
@@ -439,7 +443,8 @@ final class ManagementDecisionTest extends TestCase
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),
             $this->container->query(AuthorizationService::class),
-            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class)
+            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+                $this->container->query(SharedAdvisoryLock::class)
         );
         $commandId = 'cmd-senior-' . Uuid::random();
         $tx = $managementReview->recordDecision($tx->id, WorkflowStage::Senior, Decision::Approve, 'OK', $commandId, $tx->lockVersion)->transaction;
@@ -459,7 +464,8 @@ final class ManagementDecisionTest extends TestCase
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),
             $this->container->query(AuthorizationService::class),
-            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class)
+            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+                $this->container->query(SharedAdvisoryLock::class)
         );
         // Note: InMemoryCurrentUser doesn't simulate admin check, this would need proper setup
 
@@ -551,7 +557,8 @@ final class ManagementDecisionTest extends TestCase
                 $this->container->query(CurrentUser::class),
                 $this->container->query(UserDirectory::class),
                 $this->container->query(\OCA\PettyCash\Application\Security\AuthorizationService::class),
-                $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class)
+                $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+                $this->container->query(SharedAdvisoryLock::class)
             );
 
             $service->recordDecision(

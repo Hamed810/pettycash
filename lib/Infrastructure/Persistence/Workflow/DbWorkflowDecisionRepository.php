@@ -67,7 +67,11 @@ final class DbWorkflowDecisionRepository implements WorkflowDecisionRepository
             ->join('d', 'pettycash_transaction_revisions', 'r', $qb->expr()->eq('d.revision_id', 'r.id'))
             ->join('r', 'pettycash_transactions', 't', $qb->expr()->eq('r.transaction_id', 't.id'))
             ->where($qb->expr()->eq('t.id', $qb->createNamedParameter($transactionId)))
-            ->orderBy('d.decided_at', 'ASC');
+            // Decisions recorded in the same second must still read in the order they were
+            // recorded: `latestDecision` is the last row, and a timestamp-only sort made that
+            // projection depend on database row order when two stages decided within one second.
+            ->orderBy('d.decided_at', 'ASC')
+            ->addOrderBy('d.id', 'ASC');
         $rows = $qb->executeQuery()->fetchAllAssociative();
         return array_map([$this, 'mapRow'], $rows);
     }
@@ -102,7 +106,8 @@ final class DbWorkflowDecisionRepository implements WorkflowDecisionRepository
             ->join('r', 'pettycash_transactions', 't', $qb->expr()->eq('r.transaction_id', 't.id'))
             ->where($qb->expr()->in('t.id', $qb->createNamedParameter($transactionDbIds, IQueryBuilder::PARAM_INT_ARRAY)))
             ->orderBy('t.id', 'ASC')
-            ->addOrderBy('d.decided_at', 'ASC');
+            ->addOrderBy('d.decided_at', 'ASC')
+            ->addOrderBy('d.id', 'ASC');
         $rows = $qb->executeQuery()->fetchAllAssociative();
         return array_map([$this, 'mapRow'], $rows);
     }

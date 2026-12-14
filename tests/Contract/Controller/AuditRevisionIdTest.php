@@ -74,6 +74,17 @@ final class AuditRevisionIdTest extends TestCase
         return $data['items'];
     }
 
+    /** @return list<array<string, mixed>> */
+    private function revisions(): array
+    {
+        $response = $this->client->request('GET', $this->transactionUrl('/revisions'));
+        self::assertSame(200, $response->getStatusCode(), 'the revisions endpoint must answer 200');
+        $data = json_decode((string) $response->getBody(), true)['ocs']['data'] ?? [];
+        self::assertIsArray($data, 'the revisions response is a list');
+
+        return $data;
+    }
+
     public function testDecisionAuditEventCarriesRevisionId(): void
     {
         ContractFixtures::prepare('draft');
@@ -88,10 +99,24 @@ final class AuditRevisionIdTest extends TestCase
         ));
         self::assertNotEmpty($decisionEvents, 'the audit trail must contain the recorded approval');
 
+        $revisions = $this->revisions();
+        self::assertNotEmpty($revisions, 'the transaction must expose its revisions');
+        $revisionIds = array_map(static fn (array $r): mixed => $r['id'] ?? null, $revisions);
+        self::assertNotContains(null, $revisionIds, 'every revision must carry a public id');
+
         $decisionEvent = $decisionEvents[0];
         self::assertArrayHasKey('revisionId', $decisionEvent, 'a decision audit event must carry revisionId');
-        self::assertIsInt($decisionEvent['revisionId'], 'revisionId must be the stored revision identifier');
-        self::assertNotEmpty($decisionEvent['revisionId']);
+        self::assertIsString($decisionEvent['revisionId'], 'revisionId must be the revision public uuid, not a surrogate key');
+        self::assertMatchesRegularExpression(
+            '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i',
+            $decisionEvent['revisionId'],
+            'revisionId must match the contract uuid shape'
+        );
+        self::assertContains(
+            $decisionEvent['revisionId'],
+            $revisionIds,
+            'the audit event revisionId must identify one of the transaction revisions'
+        );
     }
 
     public function testRevisionIdIsOmittedWhenAnEventCarriesNone(): void

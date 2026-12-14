@@ -275,7 +275,7 @@
 				</div>
 			</template>
 
-			<template #tab-transactions>
+			<template #tab-transactions="{ activeFilter }">
 				<div v-if="openSheetItem && isDetailLoading(openSheetItem)" class="cc-review-state" data-testid="sheet-details-modal-loading">
 					<NcLoadingIcon :size="28" />
 					<p>{{ t('pettycash', 'reviews.quickReview.loading') }}</p>
@@ -291,7 +291,7 @@
 				<template v-else-if="openSheetItem">
 					<ul class="cc-transactions" data-testid="transaction-review-cards">
 						<li
-							v-for="transaction in panelTransactions(openSheetItem)"
+							v-for="transaction in filteredPanelTransactions(openSheetItem, activeFilter)"
 							:key="transaction.id"
 							:data-testid="`sheet-transaction-${transaction.id}`"
 						>
@@ -324,7 +324,7 @@
 						</li>
 					</ul>
 
-					<p v-if="panelTransactions(openSheetItem).length === 0" class="cc-review-note" data-testid="sheet-details-modal-no-transactions">
+					<p v-if="filteredPanelTransactions(openSheetItem, activeFilter).length === 0" class="cc-review-note" data-testid="sheet-details-modal-no-transactions">
 						{{ t('pettycash', 'reviews.quickReview.noTransactions') }}
 					</p>
 				</template>
@@ -974,20 +974,38 @@ function sheetReturnedCount(sheet: SheetQueueItem): number {
 	return sheetReview(sheet)?.correctedAwaitingDecisionCount ?? 0
 }
 
-/**
- * The panel shows every transaction in this manager's sheet scope once the manager read has
- * answered. While it has not, the queue's proven pending set is the fallback — never an empty list.
- */
-function panelTransactions(sheet: SheetQueueItem): ManagerTransactionSummary[] {
-	const review = sheetReview(sheet)
-	if (review && Array.isArray(review.transactions)) return review.transactions
+	/**
+	 * The panel shows every transaction in this manager's sheet scope once the manager read has
+	 * answered. While it has not, the queue's proven pending set is the fallback — never an empty list.
+	 */
+	function panelTransactions(sheet: SheetQueueItem): ManagerTransactionSummary[] {
+		const review = sheetReview(sheet)
+		if (review && Array.isArray(review.transactions)) return review.transactions
 
-	return sheet.transactions.map((transaction): ManagerTransactionSummary => ({
-		...transaction,
-		managerState: 'AWAITING_MANAGER_DECISION',
-		managerDecision: null,
-	}))
-}
+		return sheet.transactions.map((transaction): ManagerTransactionSummary => ({
+			...transaction,
+			managerState: 'AWAITING_MANAGER_DECISION',
+			managerDecision: null,
+		}))
+	}
+
+	/**
+	 * FR-012-045: partition the panel's current-revision transactions by the shared filter.
+	 * All = Initial ∪ Corrected; Initial (revision 1) and Corrected (revision > 1) are
+	 * mutually exclusive and together cover every current-revision transaction.
+	 */
+	function filteredPanelTransactions(
+		sheet: SheetQueueItem | null,
+		activeFilter: 'all' | 'initial' | 'corrected'
+	): ManagerTransactionSummary[] {
+		if (!sheet) return []
+		const transactions = panelTransactions(sheet)
+		if (activeFilter === 'all') return transactions
+		if (activeFilter === 'initial') {
+			return transactions.filter((tx) => (tx.activeRevision?.number ?? 1) === 1)
+		}
+		return transactions.filter((tx) => (tx.activeRevision?.number ?? 1) > 1)
+	}
 
 function openTransaction(transactionId: string): void {
 	router.push({ name: 'review-detail', params: { transactionId, stage: 'cost-center' } })

@@ -176,7 +176,7 @@
 				<span v-else data-testid="sheet-details-modal-owner">{{ t('pettycash', 'reviews.financeSheet.modal.ownerUnavailable') }}</span>
 			</template>
 
-			<template #tab-transactions>
+			<template #tab-transactions="{ activeFilter }">
 				<div v-if="reviewLoading" class="finance-review-state" data-testid="sheet-details-modal-loading">
 					<NcLoadingIcon :size="44" />
 					<p>{{ t('pettycash', 'reviews.financeSheet.modal.loading') }}</p>
@@ -197,16 +197,16 @@
 					data-testid="sheet-details-modal-no-transactions"
 				/>
 
-				<template v-else>
-					<p class="finance-review-count" data-testid="sheet-details-modal-transaction-count">
-						{{ t('pettycash', 'reviews.seniorSheet.filter.count', { count: formatNumber(entries.length) }) }}
-					</p>
-					<ul class="finance-transactions" data-testid="transaction-review-cards">
-						<li
-							v-for="entry in entries"
-							:key="entry.id"
-							:data-testid="`sheet-transaction-${entry.id}`"
-						>
+			<template v-else>
+				<p class="finance-review-count" data-testid="sheet-details-modal-transaction-count">
+					{{ t('pettycash', 'reviews.seniorSheet.filter.count', { count: formatNumber(filteredEntries(activeFilter).length) }) }}
+				</p>
+				<ul class="finance-transactions" data-testid="transaction-review-cards">
+					<li
+						v-for="entry in filteredEntries(activeFilter)"
+						:key="entry.id"
+						:data-testid="`sheet-transaction-${entry.id}`"
+					>
 							<!--
 								The shared compact review card (UXC-5-02, v2 interaction per UXC-V2-11): summary
 								fields, transaction-scoped evidence summary, stage-separated previous-decision
@@ -703,6 +703,19 @@ const entries = computed<TransactionSummary[]>(() => {
 	return sheetReview.transactions
 		.map((tx) => patchedTransactions.value[tx.id] ?? tx)
 })
+
+/**
+ * FR-012-045: partition Finance-visible entries by the shared transaction filter.
+ * All = Initial ∪ Corrected; Initial (revision 1) and Corrected (revision > 1) are mutually
+ * exclusive and together cover every current-revision transaction.
+ */
+function filteredEntries(activeFilter: 'all' | 'initial' | 'corrected'): TransactionSummary[] {
+	if (activeFilter === 'all') return entries.value
+	if (activeFilter === 'initial') {
+		return entries.value.filter((tx) => (tx.activeRevision?.number ?? 1) === 1)
+	}
+	return entries.value.filter((tx) => (tx.activeRevision?.number ?? 1) > 1)
+}
 
 /** Per-transaction detail reads (evidence, decisions, capabilities), from the bounded prefetch. */
 function transactionDetail(transactionId: string): TransactionDetail | null {

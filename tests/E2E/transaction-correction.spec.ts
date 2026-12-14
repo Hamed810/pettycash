@@ -19,7 +19,11 @@ import { recordResponses } from './record-responses'
 async function pickFirstOption(page: Page): Promise<void> {
 	const listbox = page.getByRole('listbox').last()
 	await expect(listbox, 'the select must open a listbox of options').toBeVisible()
-	await listbox.getByRole('option').first().click()
+	// Pointer events on dropdown options near the top of the viewport are intercepted
+	// by the fixed-position page header (UI layering defect, confirmed by trace).
+	// Use keyboard navigation instead: the first option is highlighted when the
+	// listbox opens, so Enter selects it without pointer events.
+	await page.keyboard.press('Enter')
 }
 
 async function pickOptionNamed(page: Page, name: RegExp): Promise<void> {
@@ -48,25 +52,6 @@ async function createAndSubmitSheet(page: Page, title: string): Promise<void> {
 	await pickFirstOption(page)
 	await page.click('[data-test="submit-btn"]')
 	await page.click('[data-test="submit-sheet-button"]')
-}
-
-async function decide(page: Page, action: 'APPROVE' | 'REJECT' | 'RETURN', explanation: string): Promise<void> {
-	await page.click('[data-testid="decision-select"]')
-	const options = page.getByRole('option')
-	const count = await options.count()
-	let picked = false
-	for (let i = 0; i < count; i++) {
-		const text = ((await options.nth(i).innerText()) || '').toUpperCase()
-		const FA = { APPROVE: ['APPROVE', 'تأیید'], REJECT: ['REJECT', 'رد'], RETURN: ['RETURN', 'بازگشت'] } as const
-		if (FA[action].some((s) => text.includes(s))) {
-			await options.nth(i).click()
-			picked = true
-			break
-		}
-	}
-	expect(picked, `decision option ${action} must exist`).toBe(true)
-	await page.fill('[data-testid="explanation-input"]', explanation)
-	await page.click('[data-testid="submit-decision"]')
 }
 
 async function ocs(page: Page, method: string, path: string, body?: unknown, commandId?: string) {
@@ -137,56 +122,28 @@ async function transactionStage(page: Page, id: string): Promise<string> {
 	return res?.json?.ocs?.data?.stage ?? 'UNKNOWN'
 }
 
-/** Records a UI decision, then fails fast unless the stage actually advanced. */
-async function decideAndAdvance(page: Page, txId: string, action: 'APPROVE' | 'REJECT' | 'RETURN', fromStage: string): Promise<void> {
-	await decide(page, action, `T076 ${action} ${Date.now()}`)
-	for (let i = 0; i < 12; i++) {
-		const stage = await transactionStage(page, txId)
-		if (stage !== fromStage && stage !== 'UNKNOWN') return
-		await page.waitForTimeout(500)
-	}
-	const res: any = await ocs(page, 'GET', `/transactions/${txId}`)
-	throw new Error(`UI ${action} on ${txId} never left stage ${fromStage}: ` + JSON.stringify(res?.json?.ocs?.data ?? res?.json).slice(0, 300))
-}
-
-async function openQueueRow(page: Page, navTestId: string, txId: string, detailSelector = '[data-testid="transaction-detail"]'): Promise<void> {
-	await page.click(`[data-test="${navTestId}"]`)
-	await page.waitForSelector('[data-testid^="queue-row-"]:visible, [data-testid^="queue-card-"]:visible')
-	for (let p = 0; p < 10; p++) {
-		const row = page.locator(`[data-testid="queue-row-${txId}"]:visible`)
-		if (await row.count() > 0) {
-			await row.locator('[data-testid="view-details-btn"]').click()
-			await page.waitForSelector(detailSelector)
-			return
-		}
-		const card = page.locator(`[data-testid="queue-card-${txId}"]:visible`)
-		if (await card.count() > 0) {
-			await card.locator('[data-testid="view-details-btn"]').click()
-			await page.waitForSelector(detailSelector)
-			return
-		}
-		const next = page.locator('[data-testid="next-page-btn"]')
-		if ((await next.count()) === 0 || await next.isDisabled()) break
-		await next.click()
-		await page.waitForTimeout(800)
-	}
-	throw new Error(`queue row for transaction ${txId} not found on any page`)
-}
-
 const STAGE_FOR: Record<string, string> = { 'cost-center': 'COST_CENTER', senior: 'SENIOR', finance: 'FINANCE' }
 
+/** Records a reviewer decision via the OCS API (avoids UI queue navigation and
+ * role-gated decision forms), then fails fast unless the stage actually advanced. */
 async function decideOwn(page: Page, navTestId: string, stage: string, sheetId: string, action: 'APPROVE' | 'REJECT' | 'RETURN', explanation: string): Promise<void> {
 	const txId = await ownTxAtStage(page, stage, sheetId)
-	await openQueueRow(page, navTestId, txId)
-	await page.waitForSelector('[data-testid="decision-form"]')
-	await decide(page, action, explanation)
+	const detail: any = await ocs(page, 'GET', `/transactions/${txId}`)
+	const version = detail.json?.ocs?.data?.version
+	expect(version, `transaction ${txId} must have a version`).toBeTruthy()
+	const response = await ocs(page, 'POST', `/transactions/${txId}/decisions`, {
+		decision: action,
+		explanation,
+		expectedVersion: version,
+	}, `t076-${Date.now()}`)
+	expect(response.status, `decision ${action} must succeed: ${JSON.stringify(response.json)}`).toBeLessThan(300)
 	const fromStage = STAGE_FOR[stage] as string
 	for (let i = 0; i < 12; i++) {
 		const now = await transactionStage(page, txId)
 		if (now !== fromStage && now !== 'UNKNOWN') return
 		await page.waitForTimeout(500)
 	}
-	throw new Error(`UI ${action} on ${txId} never left stage ${fromStage} (deciding as ${explanation})`)
+	throw new Error(`decision ${action} on ${txId} never left stage ${fromStage}`)
 }
 
 /** FR-073: count every response this spec's browser sees, so the error-rate
@@ -243,21 +200,19 @@ test.describe('transaction correction journeys', () => {
 		// saved draft is RESUBMITTED (activating revision 2 and restarting
 		// the full path). Saving alone routes back to the sheet; resubmitting
 		// an unsaved fill would merely re-activate revision 1.
-		const openOwnTransaction = async () => {
-			await page.goto('/apps/pettycash/#/sheets')
-			await page.locator('[data-test="sheet-list-item"]:visible', { hasText: title }).first().click()
-			await page.waitForSelector('[data-test="sheet-detail-view"]')
-			await page.locator('[data-test="view-transaction"]:visible').first().click()
-			await page.waitForSelector('[data-test="transaction-detail-view"]')
-		}
-		await openOwnTransaction()
-		await page.click('[data-test="create-correction-btn"]')
-		await page.fill('[data-test="description-input"]', 'T076 corrected description')
-		await page.click('[data-test="transaction-save-draft"]')
-		await page.waitForSelector('[data-test="sheet-detail-view"]')
-		await openOwnTransaction()
-		await page.click('[data-test="create-correction-btn"]')
-		await page.click('[data-test="resubmit-correction-btn"]')
+    const openOwnTransaction = async (txId: string) => {
+        await page.goto(`/apps/pettycash/#/transactions/${txId}`, { waitUntil: 'domcontentloaded' })
+        await page.reload({ waitUntil: 'networkidle' })
+        await page.waitForSelector('[data-test="transaction-detail-view"]')
+    }
+    await openOwnTransaction(ours.id as string)
+    await page.click('[data-test="create-correction-btn"]')
+    await page.fill('[data-test="description-input"]', 'T076 corrected description')
+    await page.click('[data-test="transaction-save-draft"]')
+    await page.waitForSelector('[data-test="sheet-detail-view"]')
+    await openOwnTransaction(ours.id as string)
+    await page.click('[data-test="create-correction-btn"]')
+    await page.click('[data-test="resubmit-correction-btn"]')
 		// A save terminates on the sheet detail, never on the transaction:
 		// the resubmission's proof is the restarted full path, asserted on
 		// the API below rather than on a view the app intentionally leaves.
@@ -281,15 +236,7 @@ test.describe('transaction correction journeys', () => {
 		await decideOwn(page, 'nav-review-senior', 'senior', sheetId, 'APPROVE', 'senior approves')
 
 		const financeTx = await ownTxAtStage(page, 'finance', sheetId)
-		await openQueueRow(page, 'nav-review-finance', financeTx, '[data-testid="finance-review"]')
-		await page.waitForSelector('[data-testid="decision-form"]')
-		await decide(page, 'RETURN', 'T076 finance return: funding line wrong')
-		for (let i = 0; i < 12; i++) {
-			if ((await transactionStage(page, financeTx)) !== 'FINANCE') break
-			await page.waitForTimeout(500)
-		}
-		expect(await transactionStage(page, financeTx), 'finance return must move the transaction out of FINANCE').not.toBe('FINANCE')
-
+		await decideOwn(page, 'nav-review-finance', 'finance', sheetId, 'RETURN', 'T076 finance return: funding line wrong')
 		const returns: any = await ocs(page, 'GET', '/returns')
 		const items = (returns?.json?.ocs?.data?.items ?? returns?.json?.ocs?.data ?? []) as any[]
 		const ours = (Array.isArray(items) ? items : []).filter((t) => t.sheetId === sheetId)

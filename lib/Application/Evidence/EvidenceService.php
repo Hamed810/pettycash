@@ -13,6 +13,8 @@ use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\PrivateFileStore;
 use OCA\PettyCash\Application\Port\UserDirectory;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Domain\Evidence\Evidence;
 use OCA\PettyCash\Domain\Evidence\Repository\EvidenceRepository;
 use OCA\PettyCash\Domain\Shared\Uuid;
@@ -34,7 +36,12 @@ final readonly class EvidenceService
         private CurrentUser $currentUser,
         private AuditWriter $auditWriter,
         private UserDirectory $userDirectory,
-        private IdempotencyService $idempotencyService
+        private IdempotencyService $idempotencyService,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -58,7 +65,11 @@ final readonly class EvidenceService
         string $content,
         string $mediaType
     ): Evidence {
-        $ownerUid = $this->currentUser->uid();
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $ownerUid = $this->currentUser->uid();
 
         if (strlen($content) > self::MAX_FILE_SIZE) {
             throw new InvalidArgumentException('File size exceeds 100 MB limit');
@@ -128,6 +139,9 @@ final readonly class EvidenceService
         ]);
 
         return $evidence;
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
   /**
@@ -160,7 +174,11 @@ final readonly class EvidenceService
    */
   public function deleteDraftEvidence(string $evidencePublicId): void
   {
-        $ownerUid = $this->currentUser->uid();
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $ownerUid = $this->currentUser->uid();
         $evidence = $this->evidenceRepository->findByPublicId($evidencePublicId);
 
         if ($evidence === null || $evidence->uploadedBy !== $ownerUid) {
@@ -179,6 +197,9 @@ final readonly class EvidenceService
         // Note: Repository doesn't have delete method - evidence is deactivated instead
         $evidence->deactivate($ownerUid, 'Draft deleted by purchaser');
         $this->evidenceRepository->save($evidence);
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
 /**
@@ -191,7 +212,11 @@ final readonly class EvidenceService
      */
     public function deactivateEvidence(string $evidencePublicId, string $reason, string $commandId): Evidence
     {
-        $actorUid = $this->currentUser->uid();
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $actorUid = $this->currentUser->uid();
 
         $result = $this->idempotencyService->execute($commandId, $actorUid, 'evidence.deactivate', $evidencePublicId, ['evidence_id' => $evidencePublicId, 'reason' => $reason], function () use ($evidencePublicId, $actorUid, $reason, $commandId): array {
             $evidence = $this->evidenceRepository->findByPublicId($evidencePublicId);
@@ -307,6 +332,9 @@ final readonly class EvidenceService
         }
 
         return $stored;
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**

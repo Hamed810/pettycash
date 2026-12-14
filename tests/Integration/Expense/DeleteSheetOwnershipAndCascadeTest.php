@@ -23,6 +23,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseSheetRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTransactionRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryPrivateFileStore;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionManager;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -70,6 +71,8 @@ final class DeleteSheetOwnershipAndCascadeTest extends TestCase
     private InMemoryCurrentUser $currentUser;
     private DeleteSheet $command;
     private InMemoryAuditWriter $audit;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     protected function setUp(): void
     {
@@ -79,6 +82,9 @@ final class DeleteSheetOwnershipAndCascadeTest extends TestCase
         $this->files = new InMemoryPrivateFileStore();
         $this->currentUser = new InMemoryCurrentUser(self::OWNER);
         $this->audit = new InMemoryAuditWriter();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
 
         $this->command = new DeleteSheet(
             $this->currentUser,
@@ -88,6 +94,7 @@ final class DeleteSheetOwnershipAndCascadeTest extends TestCase
             $this->files,
             new InMemoryTransactionManager(),
             new IdempotencyService(new InMemoryCommandResultRepository()),
+            $this->sharedAdvisoryLock,
         );
     }
 
@@ -251,6 +258,7 @@ final class DeleteSheetOwnershipAndCascadeTest extends TestCase
             $this->files,
             new InMemoryTransactionManager(),
             new IdempotencyService(new InMemoryCommandResultRepository()),
+            $this->sharedAdvisoryLock,
         );
 
         try {

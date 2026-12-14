@@ -21,7 +21,7 @@ import TransactionDetailView from '@/views/transactions/TransactionDetailView.vu
 import TransactionFormView from '@/views/transactions/TransactionFormView.vue'
 import { useTransactionStore } from '@/stores/transactions'
 import { routes } from '@/router'
-import type { Revision, TransactionDetail } from '@/types/api'
+import type { Decision, Revision, TransactionDetail } from '@/types/api'
 
 // The transport is stubbed at the axios boundary rather than per service. Stubbing
 // `@/services/transactionsApi` was the alternative and it does not work here: the store calls the
@@ -692,6 +692,112 @@ describe('Transaction Correction - Vue Component Tests (RED: behavior not implem
 
 			expect(wrapper.find('[data-test="delete-transaction-btn"]').exists()).toBe(false)
 			expect(wrapper.find('[data-test="revision-delete-btn"]').exists()).toBe(false)
+		})
+	})
+
+	// ===== DECISION-TO-REVISION CLASSIFICATION (decision-revision-predicate bug) =====
+
+	describe('priorDecisions revision-aware classification', () => {
+		function decisionFixture(overrides: Partial<Decision> = {}): Decision {
+			return {
+				id: 'dec-1',
+				stage: 'COST_CENTER',
+				decision: 'APPROVE',
+				explanation: 'Looks good',
+				actor: { userId: 'u1', displayName: 'Reviewer One', role: 'COST_CENTER_MANAGER' },
+				decidedAt: '2026-01-15T10:00:00Z',
+				...overrides
+			}
+		}
+
+		function givenTransactionWithDecisions(decisions: Decision[], latestDecision?: Decision) {
+			const tx = transactionFixture({
+				decisions,
+				latestDecision,
+				activeRevision: revisionFixture({ id: 'rev-active' })
+			})
+			useTransactionStore().currentTransaction = tx
+			ocsRequest.mockImplementation((config: unknown) => {
+				const { method = 'GET', url = '' } = (config ?? {}) as { method?: string; url?: string }
+				if (method.toUpperCase() === 'GET' && url.includes('/transactions/tx-1')) {
+					return Promise.resolve(ocsOk(tx))
+				}
+				return Promise.resolve(ocsOk(transactionFixture()))
+			})
+		}
+
+		beforeEach(() => {
+			ocsRequest.mockImplementation(() => Promise.resolve(ocsOk(transactionFixture())))
+		})
+
+		it('excludes decisions on the active revision from historical decisions', async () => {
+			givenTransactionWithDecisions([
+				decisionFixture({ id: 'dec-active', revisionId: 'rev-active', decision: 'APPROVE' }),
+				decisionFixture({ id: 'dec-latest', revisionId: 'rev-active', decision: 'RETURN' })
+			], decisionFixture({ id: 'dec-latest', revisionId: 'rev-active', decision: 'RETURN' }))
+
+			const wrapper = await mountView(TransactionFormView, '/transactions/tx-1/edit')
+
+			const historical = wrapper.findAll('[data-test="historical-decision"]')
+			expect(historical).toHaveLength(0)
+		})
+
+		it('includes decisions on a superseded revision in historical decisions', async () => {
+			givenTransactionWithDecisions([
+				decisionFixture({ id: 'dec-super', revisionId: 'rev-super', decision: 'APPROVE' }),
+				decisionFixture({ id: 'dec-latest', revisionId: 'rev-active', decision: 'RETURN' })
+			], decisionFixture({ id: 'dec-latest', revisionId: 'rev-active', decision: 'RETURN' }))
+
+			const wrapper = await mountView(TransactionFormView, '/transactions/tx-1/edit')
+
+			const historical = wrapper.findAll('[data-test="historical-decision"]')
+			expect(historical).toHaveLength(1)
+		})
+
+		it('does not treat a decision with missing revisionId as confirmed historical', async () => {
+			givenTransactionWithDecisions([
+				decisionFixture({ id: 'dec-unknown', decision: 'APPROVE' }),
+				decisionFixture({ id: 'dec-latest', revisionId: 'rev-active', decision: 'RETURN' })
+			], decisionFixture({ id: 'dec-latest', revisionId: 'rev-active', decision: 'RETURN' }))
+
+			const wrapper = await mountView(TransactionFormView, '/transactions/tx-1/edit')
+
+			const historical = wrapper.findAll('[data-test="historical-decision"]')
+			expect(historical).toHaveLength(0)
+		})
+
+		it('excludes the latest return decision from historical decisions', async () => {
+			givenTransactionWithDecisions([
+				decisionFixture({ id: 'dec-active', revisionId: 'rev-active', decision: 'APPROVE' }),
+				decisionFixture({ id: 'dec-latest', revisionId: 'rev-active', decision: 'RETURN' })
+			], decisionFixture({ id: 'dec-latest', revisionId: 'rev-active', decision: 'RETURN' }))
+
+			const wrapper = await mountView(TransactionFormView, '/transactions/tx-1/edit')
+
+			expect(wrapper.find('[data-test="return-context"]').exists()).toBe(true)
+			const historical = wrapper.findAll('[data-test="historical-decision"]')
+			expect(historical).toHaveLength(0)
+		})
+
+		it('returns no historical decisions when active revision identity is missing', async () => {
+			const tx = transactionFixture({
+			decisions: [decisionFixture({ id: 'dec-1', revisionId: 'rev-1', decision: 'APPROVE' })],
+				activeRevision: revisionFixture({ id: 'rev-active' })
+			})
+			;(tx.activeRevision as { id?: string }).id = undefined
+			useTransactionStore().currentTransaction = tx
+			ocsRequest.mockImplementation((config: unknown) => {
+				const { method = 'GET', url = '' } = (config ?? {}) as { method?: string; url?: string }
+				if (method.toUpperCase() === 'GET' && url.includes('/transactions/tx-1')) {
+					return Promise.resolve(ocsOk(tx))
+				}
+				return Promise.resolve(ocsOk(transactionFixture()))
+			})
+
+			const wrapper = await mountView(TransactionFormView, '/transactions/tx-1/edit')
+
+			const historical = wrapper.findAll('[data-test="historical-decision"]')
+			expect(historical).toHaveLength(0)
 		})
 	})
 })

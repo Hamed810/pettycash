@@ -28,6 +28,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionManager;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionRevisionRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryUserDirectory;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -58,6 +59,8 @@ final class AuditEventCoverageTest extends TestCase
     private InMemoryTransactionRevisionRepository $revisions;
     private InMemoryCostCenterRepository $costCenters;
     private InMemoryRoleAssignmentRepository $assignments;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     protected function setUp(): void
     {
@@ -67,6 +70,9 @@ final class AuditEventCoverageTest extends TestCase
         $this->revisions = new InMemoryTransactionRevisionRepository();
         $this->costCenters = new InMemoryCostCenterRepository();
         $this->assignments = new InMemoryRoleAssignmentRepository();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
     }
 
     /** @return array<int, array<string,mixed>> */
@@ -435,7 +441,8 @@ final class AuditEventCoverageTest extends TestCase
             new InMemoryCurrentUser(self::OWNER),
             new InMemoryTransactionManager(),
             $this->audit,
-            new IdempotencyService(new InMemoryCommandResultRepository())
+            new IdempotencyService(new InMemoryCommandResultRepository()),
+            $this->sharedAdvisoryLock
         );
     }
 
@@ -447,7 +454,8 @@ final class AuditEventCoverageTest extends TestCase
             new InMemoryCurrentUser(self::OWNER),
             $this->audit,
             new InMemoryUserDirectory(),
-            new IdempotencyService(new InMemoryCommandResultRepository())
+            new IdempotencyService(new InMemoryCommandResultRepository()),
+            $this->sharedAdvisoryLock
         );
     }
 
@@ -462,7 +470,8 @@ final class AuditEventCoverageTest extends TestCase
             $this->costCenters,
             $this->transactions,
             $this->assignments,
-            new InMemoryExpenseTypeRepository()
+            new InMemoryExpenseTypeRepository(),
+            $this->sharedAdvisoryLock
         );
     }
 }

@@ -22,6 +22,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrencyRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseSheetRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionManager;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -48,12 +49,17 @@ final class SheetAccountUpdateTest extends TestCase
     private InMemoryAccountRepository $accounts;
     private InMemoryCurrencyRepository $currencies;
     private SheetService $service;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     protected function setUp(): void
     {
         $this->sheets = new InMemoryExpenseSheetRepository();
         $this->accounts = new InMemoryAccountRepository();
         $this->currencies = new InMemoryCurrencyRepository();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
         $this->service = $this->buildService(self::OWNER);
     }
 
@@ -166,7 +172,8 @@ final class SheetAccountUpdateTest extends TestCase
             $this->accounts,
             new InMemoryCurrentUser($uid),
             new InMemoryTransactionManager(),
-            $administration
+            $administration,
+            $this->sharedAdvisoryLock
         );
     }
 

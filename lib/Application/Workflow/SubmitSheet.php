@@ -12,6 +12,8 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\TransactionManager;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Application\StaleRecordVersion;
 use OCA\PettyCash\Domain\Audit\AuditEvent;
@@ -38,7 +40,12 @@ final readonly class SubmitSheet
         private CostCenterRepository $costCenterRepository,
         private ExpenseTransactionRepository $transactionRepository,
         private RoleAssignmentRepository $roleAssignmentRepository,
-        private ExpenseTypeRepository $expenseTypeRepository
+        private ExpenseTypeRepository $expenseTypeRepository,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -51,7 +58,11 @@ final readonly class SubmitSheet
      */
     public function execute(string $sheetId, string $commandId, int $expectedVersion): ExpenseSheet
     {
-        $ownerUid = $this->currentUser->uid();
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $ownerUid = $this->currentUser->uid();
 
         return $this->transactionManager->transactional(function () use ($sheetId, $ownerUid, $commandId, $expectedVersion): ExpenseSheet {
             // Check idempotency
@@ -234,6 +245,9 @@ final readonly class SubmitSheet
 
             return $sheet;
         });
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     private function currentUserDisplayName(): string

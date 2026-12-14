@@ -51,3 +51,21 @@
 5. `scripts/package.sh` (T132) writes `dist/pettycash-<version>.tar.gz`
    without dev dependencies or source maps.
 6. Record `quickstart-validation.md` (T133) + `release-readiness.md` (T135).
+
+## PettyCash Development & Test Reset and Seed
+
+The PettyCash Development & Test Reset and Seed capability provides OCC-based operational commands for resetting operational data and rebuilding a standardized development/testing dataset.
+
+**Documentation:** `docs/operations/reset-and-seed.md`
+
+**Commands:**
+
+| Command | Purpose |
+|---------|---------|
+| `occ pettycash:reset [--dry-run] [--confirm]` | Remove all PettyCash operational data and zero financial balances |
+| `occ pettycash:seed [--dry-run]` | Create standardized development dataset (20 sheets, 100 transactions, all IRR, all draft) |
+| `occ pettycash:reset-seed [--dry-run] [--confirm]` | Combined reset then seed |
+
+**Prerequisites:** Nextcloud `debug` mode enabled and `PETTYCASH_DEV_RESET_ALLOWED=1` environment variable set.
+
+**Destructive warning:** Permanently deletes all PettyCash operational data. No backup or restoration functionality is provided. Recovery of permanently deleted data is not guaranteed.

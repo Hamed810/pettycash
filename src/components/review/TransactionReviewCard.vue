@@ -63,6 +63,14 @@
 		<span v-if="!suppressStatusBadge" class="transaction-review-card__status" data-testid="transaction-card-status">
 			<StatusBadge :status="transaction.status" />
 		</span>
+		<span v-if="isCorrected" class="transaction-review-card__corrected" data-testid="transaction-card-corrected">
+			<span class="transaction-review-card__corrected-badge" data-testid="transaction-card-corrected-badge">
+				{{ t('pettycash', 'reviews.quickReview.card.corrected') }}
+			</span>
+			<span class="transaction-review-card__revision-chip" data-testid="transaction-card-revision-chip">
+				{{ t('pettycash', 'reviews.revisionChip', { number: formatNumber(revisionNumber) }) }}
+			</span>
+		</span>
 		</div>
 
 		<!--
@@ -417,6 +425,12 @@ const formattedExpenseDate = computed(() =>
 )
 
 const formattedAmount = computed(() => formatMoney(props.transaction.activeRevision?.amount ?? null))
+
+/** Supplementary corrected/resubmitted indicator: derived from authoritative `activeRevision.number` (>1 ⇒ corrected). Independent of the returning reviewer role. */
+const isCorrected = computed<boolean>(() => (props.transaction.activeRevision?.number ?? 1) > 1)
+
+/** The active revision number, shown as the revision chip alongside the corrected indicator. */
+const revisionNumber = computed<number>(() => props.transaction.activeRevision?.number ?? 1)
 </script>
 
 <style scoped>
@@ -556,6 +570,38 @@ const formattedAmount = computed(() => formatMoney(props.transaction.activeRevis
 .transaction-review-card__status {
 	display: inline-flex;
 	max-inline-size: 100%;
+}
+
+.transaction-review-card__corrected {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 2px;
+	margin-block-start: 6px;
+}
+
+.transaction-review-card__corrected-badge {
+	font-size: var(--font-size-floor);
+	font-weight: 600;
+	padding: 2px 8px;
+	border-radius: 10px;
+	border: 1px solid var(--color-border);
+	background-color: var(--color-main-background);
+	color: var(--color-main-text);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	overflow-wrap: anywhere;
+}
+
+.transaction-review-card__revision-chip {
+	font-size: var(--font-size-floor);
+	font-weight: 500;
+	padding: 1px 8px;
+	border-radius: 10px;
+	border: 1px solid color-mix(in srgb, var(--color-primary-element) 35%, transparent);
+	background-color: color-mix(in srgb, var(--color-primary-element) 8%, var(--color-main-background));
+	color: var(--color-primary-element);
+	overflow-wrap: anywhere;
 }
 
 /*

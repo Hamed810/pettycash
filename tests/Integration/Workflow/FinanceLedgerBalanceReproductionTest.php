@@ -37,6 +37,7 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Application\Workflow\FinanceSettlementService;
 use OCA\PettyCash\Application\Workflow\SupersededDecisionAudit;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Domain\Account\Repository\AccountRepository;
 use OCA\PettyCash\Domain\Account\Repository\AccountMovementRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
@@ -122,12 +123,16 @@ $writer = new InMemoryAuditWriter();
 
 // --- Superseded decision audit ---
 $supersededAudit = new SupersededDecisionAudit($writer, $txRepo, $txManager, new NullLogger());
+$lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+@mkdir($lockDir, 0777, true);
+$sharedAdvisoryLock = new SharedAdvisoryLock($lockDir);
 
 // --- FinanceSettlementService (real DB) ---
 $settlementService = new FinanceSettlementService(
     $txManager, $sheetRepo, $txRepo, $revRepo, $acctRepo, $movRepo,
     $costCenterRepo, $roleRepo, $decisionRepo, $writer,
-    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit
+    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit,
+    $sharedAdvisoryLock
 );
 
 // --- AccountService (manual wiring — not in container) ---
@@ -137,7 +142,8 @@ $accountService = new AccountService(
     new \OCA\PettyCash\Infrastructure\Nextcloud\NextcloudAdministratorCheck($groupManager),
     $idempotency, $currentUser, new AccountPayloadFormatter(),
     new \OCA\PettyCash\Infrastructure\Persistence\Account\DbAccountSheetRead($db, $userDirectory, $currentUser),
-    $writer
+    $writer,
+    $sharedAdvisoryLock
 );
 
 // --- Cleanup helper ---

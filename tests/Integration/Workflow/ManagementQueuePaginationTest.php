@@ -12,6 +12,7 @@ use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\TransactionManager;
 use OCA\PettyCash\Application\Port\UserDirectory;
 use OCA\PettyCash\Application\Security\AuthorizationService;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Workflow\ManagementReviewService;
 use OCA\PettyCash\Application\Workflow\SupersededDecisionAudit;
 use OCA\PettyCash\Domain\Audit\Repository\AuditEventRepository;
@@ -397,7 +398,8 @@ final class ManagementQueuePaginationTest extends TestCase
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),
             $this->container->query(AuthorizationService::class),
-            $this->container->query(SupersededDecisionAudit::class)
+            $this->container->query(SupersededDecisionAudit::class),
+            $this->container->query(SharedAdvisoryLock::class)
         );
     }
 }

@@ -109,6 +109,7 @@ use OCA\PettyCash\Application\Configuration\CurrencyService;
 use OCA\PettyCash\Application\Configuration\ExpenseTypeService;
 use OCA\PettyCash\Application\DataIntegrity\UnreadableRecordData;
 use OCA\PettyCash\Application\Expense\SheetService;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Finance\CompletedSheetScope;
 use OCA\PettyCash\Application\Finance\FinanceLedgerService;
 use OCA\PettyCash\Application\Audit\AuditWriterService;
@@ -1108,7 +1109,8 @@ try {
                 // FR-020's rule (T358). The sheet-list scenario always passes an explicit `accountId`, so
                 // this dependency is never exercised here -- it is wired because the constructor requires
                 // it and a sheet list that cannot construct its service tests nothing.
-                new AccountAdministrationService($accounts, (new CurrencyService($currencies, $administrators, $configurationAudit, $accounts)), new InMemoryAuditWriter())
+                new AccountAdministrationService($accounts, (new CurrencyService($currencies, $administrators, $configurationAudit, $accounts)), new InMemoryAuditWriter()),
+                new SharedAdvisoryLock(sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true))
             )),
             // T333's date facet compares a `created_at` written by `save()` (always `now()`) against a
             // back-dated one, so the scenario needs the same instant the dispatch stamped. Passing it
@@ -1137,7 +1139,8 @@ try {
                 $accounts,
                 new InMemoryCurrentUser($ownerUid),
                 $transactionManager,
-                new AccountAdministrationService($accounts, (new CurrencyService($currencies, $administrators, $configurationAudit, $accounts)), new InMemoryAuditWriter())
+                new AccountAdministrationService($accounts, (new CurrencyService($currencies, $administrators, $configurationAudit, $accounts)), new InMemoryAuditWriter()),
+                new SharedAdvisoryLock(sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true))
             )
         ),
         // T388: FR-020's observable outcome, over the real repositories. T358 delivered the trigger and
@@ -5011,7 +5014,8 @@ function scenarioProvisioning(
         $accounts,
         new InMemoryCurrentUser($probe),
         $transactionManager,
-        $accountAdministration
+        $accountAdministration,
+        new SharedAdvisoryLock(sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true))
     );
 
     $before = $accounts->findActiveByUserUid($probe);

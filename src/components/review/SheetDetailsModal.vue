@@ -146,7 +146,28 @@
 							class="sheet-details-modal__tab-panel"
 							data-testid="sheet-details-modal-panel-transactions"
 						>
-							<slot name="tab-transactions">
+							<div class="sheet-details-modal__transaction-filters" data-testid="sheet-details-modal-transaction-filters">
+								<span class="sheet-details-modal__filter-label">
+									{{ t('pettycash', 'reviews.sheetQueue.transactionFilter.label') }}
+								</span>
+								<button
+									v-for="filter in transactionFilters"
+									:key="filter.key"
+									type="button"
+									class="sheet-details-modal__filter-btn"
+									:class="{ 'sheet-details-modal__filter-btn--active': transactionFilter === filter.key }"
+									:aria-pressed="transactionFilter === filter.key"
+									:data-testid="`sheet-details-modal-filter-${filter.key}`"
+									@click="setTransactionFilter(filter.key)"
+								>
+									{{ t('pettycash', filter.labelKey) }}
+								</button>
+							</div>
+							<slot
+								name="tab-transactions"
+								:active-filter="transactionFilter"
+								:set-filter="setTransactionFilter"
+							>
 								<div class="sheet-details-modal__empty">
 									{{ t('pettycash', 'reviews.noTransactionsInQueue') }}
 								</div>
@@ -278,6 +299,20 @@ const emit = defineEmits<{
 const dialogEl = ref<HTMLElement | null>(null)
 const tabPanelsEl = ref<HTMLElement | null>(null)
 const activeTab = ref<'transactions' | 'approvals' | 'overview' | 'history'>('transactions')
+
+/** Transaction filter state for the re-review surfaces (FR-012-045). */
+const transactionFilter = ref<'all' | 'initial' | 'corrected'>('all')
+
+/** The three filter options: All = union of Initial and Corrected; the two are mutually exclusive. */
+const transactionFilters = [
+	{ key: 'all' as const, labelKey: 'reviews.sheetQueue.transactionFilter.all' },
+	{ key: 'initial' as const, labelKey: 'reviews.sheetQueue.transactionFilter.initial' },
+	{ key: 'corrected' as const, labelKey: 'reviews.sheetQueue.transactionFilter.corrected' },
+]
+
+function setTransactionFilter(key: (typeof transactionFilters)[number]['key']): void {
+	transactionFilter.value = key
+}
 
 const FOCUSABLE =
 	'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -564,6 +599,48 @@ onBeforeUnmount(() => {
 
 .sheet-details-modal__tab-panel {
 	flex: none;
+}
+
+/* Transaction filters shared by all three re-review roles (FR-012-045). */
+.sheet-details-modal__transaction-filters {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin: 12px 0 -1px;
+	font-size: var(--font-size-floor);
+	color: var(--color-text-maxcontrast);
+}
+
+.sheet-details-modal__filter-label {
+	font-weight: 600;
+	flex: none;
+	white-space: nowrap;
+}
+
+.sheet-details-modal__filter-btn {
+	padding: 6px 12px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 8px);
+	background-color: var(--color-main-background);
+	color: var(--color-main-text);
+	font-family: inherit;
+	font-size: var(--font-size-floor);
+	font-weight: 600;
+	cursor: pointer;
+	min-block-size: 44px;
+	white-space: nowrap;
+}
+
+.sheet-details-modal__filter-btn:hover {
+	color: var(--color-primary-element);
+	border-color: var(--color-primary-element);
+}
+
+.sheet-details-modal__filter-btn--active {
+	border-color: var(--color-primary-element);
+	background-color: var(--color-primary-light, var(--color-primary));
+	color: var(--color-main-text);
 }
 
 .sheet-details-modal__empty {

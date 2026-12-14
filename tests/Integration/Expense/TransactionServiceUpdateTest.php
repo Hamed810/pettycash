@@ -31,6 +31,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTypeRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryPrivateFileStore;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionManager;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionRevisionRepository;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -90,6 +91,9 @@ final class TransactionServiceUpdateTest extends TestCase
         $this->costCenters = new InMemoryCostCenterRepository();
         $this->expenseTypes = new InMemoryExpenseTypeRepository();
         $this->evidence = new InMemoryEvidenceRepository();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
 
         $this->seedCostCenters();
         $this->seedExpenseTypes();
@@ -143,7 +147,8 @@ final class TransactionServiceUpdateTest extends TestCase
             // one. The in-memory writer is used rather than the real service so these tests stay focused
             // on the revision semantics they were written for.
             new InMemoryAuditWriter(),
-            new IdempotencyService(new InMemoryCommandResultRepository())
+            new IdempotencyService(new InMemoryCommandResultRepository()),
+            $this->sharedAdvisoryLock
         );
     }
 

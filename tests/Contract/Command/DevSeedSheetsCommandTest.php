@@ -11,6 +11,7 @@ use OCA\PettyCash\Application\Configuration\CurrencyService;
 use OCA\PettyCash\Application\Evidence\EvidenceService;
 use OCA\PettyCash\Application\Expense\SheetService;
 use OCA\PettyCash\Application\Expense\TransactionService;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Command\DevSeedSheetsCommand;
 use OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository;
 use OCA\PettyCash\Domain\Expense\Repository\ExpenseSheetRepository;
@@ -277,6 +278,10 @@ final class DevSeedSheetsCommandTest extends TestCase
         $userDirectory = new InMemoryUserDirectory();
         $userDirectory->addUser(self::UID, 'Fixture Owner');
 
+        $lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($lockDir, 0777, true);
+        $sharedAdvisoryLock = new SharedAdvisoryLock($lockDir);
+
         $configurationAudit = new ConfigurationAuditService($audit, $transactionManager);
         $currencyService = new CurrencyService(
             $currencies,
@@ -290,7 +295,8 @@ final class DevSeedSheetsCommandTest extends TestCase
             $accounts,
             $currentUser,
             $transactionManager,
-            $accountAdministration
+            $accountAdministration,
+            $sharedAdvisoryLock
         );
         $idempotency = new IdempotencyService($commandResults);
         $transactionService = new TransactionService(
@@ -304,7 +310,8 @@ final class DevSeedSheetsCommandTest extends TestCase
             $currentUser,
             $transactionManager,
             $audit,
-            $idempotency
+            $idempotency,
+            $sharedAdvisoryLock
         );
         $evidenceService = new EvidenceService(
             $fileStore,
@@ -312,7 +319,8 @@ final class DevSeedSheetsCommandTest extends TestCase
             $currentUser,
             $audit,
             $userDirectory,
-            $idempotency
+            $idempotency,
+            $sharedAdvisoryLock
         );
 
         $user = $this->createMock(IUser::class);

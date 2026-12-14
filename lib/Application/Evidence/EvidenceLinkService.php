@@ -12,6 +12,8 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Port\AdministratorCheck;
 use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Domain\Evidence\EvidenceLink;
 use OCA\PettyCash\Domain\Evidence\Repository\EvidenceLinkRepository;
 use OCA\PettyCash\Domain\Evidence\Repository\EvidenceRepository;
@@ -83,6 +85,11 @@ final class EvidenceLinkService
         private readonly CommandResultRepository $commandResults,
         private readonly CurrentUser $currentUser,
         private readonly Clock $clock,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -91,7 +98,11 @@ final class EvidenceLinkService
      */
     public function create(string $evidencePublicId, ?string $expiresAtIso, ?string $commandId): CreatedEvidenceLink
     {
-        $actorUid = $this->currentUser->uid();
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $actorUid = $this->currentUser->uid();
 
         if (!$this->administrators->isAdministrator($actorUid)) {
             throw EvidenceLinkRefusal::becauseCreationIsAdministratorsOnly();
@@ -219,6 +230,9 @@ final class EvidenceLinkService
             // creation", which is exactly this shape.
             $isReplay ? null : $token,
         );
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**
@@ -235,7 +249,11 @@ final class EvidenceLinkService
      */
     public function deactivate(string $linkPublicId, ?string $commandId): array
     {
-        $actorUid = $this->currentUser->uid();
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $actorUid = $this->currentUser->uid();
 
         if (!$this->administrators->isAdministrator($actorUid)) {
             throw EvidenceLinkRefusal::becauseDeactivationIsAdministratorsOnly();
@@ -294,6 +312,9 @@ final class EvidenceLinkService
             ],
             'already_inactive' => $alreadyInactive,
         ];
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**

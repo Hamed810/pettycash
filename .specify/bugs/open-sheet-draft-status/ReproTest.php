@@ -28,6 +28,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTypeRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryPrivateFileStore;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionManager;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionRevisionRepository;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -53,6 +54,8 @@ final class OpenSheetDraftStatusReproTest extends TestCase
     private InMemoryExpenseTransactionRepository $transactions;
     private ExpenseSheet $sheet;
     private TransactionService $service;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     protected function setUp(): void
     {
@@ -61,6 +64,9 @@ final class OpenSheetDraftStatusReproTest extends TestCase
         $revisions = new InMemoryTransactionRevisionRepository();
         $costCenters = new InMemoryCostCenterRepository();
         $expenseTypes = new InMemoryExpenseTypeRepository();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
 
         $costCenter = CostCenter::create('CC-100', 'Cost Center', null, new DateTimeImmutable('2026-01-01'), null);
         $costCenter->id = 1;
@@ -116,7 +122,8 @@ final class OpenSheetDraftStatusReproTest extends TestCase
             new InMemoryCurrentUser(self::OWNER),
             new InMemoryTransactionManager(),
             new InMemoryAuditWriter(),
-            new IdempotencyService(new InMemoryCommandResultRepository())
+            new IdempotencyService(new InMemoryCommandResultRepository()),
+            $this->sharedAdvisoryLock
         );
     }
 

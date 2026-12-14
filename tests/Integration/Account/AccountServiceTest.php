@@ -13,6 +13,7 @@ use OCA\PettyCash\Domain\Configuration\Currency;
 use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository;
 use OCA\PettyCash\Domain\Shared\Uuid;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -60,7 +61,8 @@ final class AccountServiceTest extends TestCase
             new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
                 public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
             },
-            $this->container->query(\OCA\PettyCash\Application\Port\AuditWriter::class)
+            $this->container->query(\OCA\PettyCash\Application\Port\AuditWriter::class),
+            $this->container->query(SharedAdvisoryLock::class)
         );
         $this->userUid = 'account-service-test-user';
         // minorUnit 3 is deliberately a scale no hardcoded currency table would guess, so a

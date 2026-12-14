@@ -17,6 +17,7 @@ use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\TransactionManager;
 use OCA\PettyCash\Application\Port\UserDirectory;
 use OCA\PettyCash\Application\Security\AuthorizationService;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Workflow\FinanceSettlementService;
 use OCA\PettyCash\Application\Workflow\UnsettleableAccount;
 use OCA\PettyCash\Application\Reporting\ChargedAccountScope;
@@ -2390,7 +2391,8 @@ private function lockVersionOf(string $transactionId): int
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),
             new AuthorizationService(),
-            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class)
+            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+            $this->container->query(SharedAdvisoryLock::class)
         );
     }
 
@@ -2423,7 +2425,8 @@ private function lockVersionOf(string $transactionId): int
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),
             new AuthorizationService(),
-            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class)
+            $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+            $this->container->query(SharedAdvisoryLock::class)
         );
     }
 

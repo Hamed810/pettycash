@@ -12,7 +12,8 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\TransactionManager;
-use OCA\PettyCash\Application\Port\UserDirectory;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Application\Security\AuthorizationContext;
 use OCA\PettyCash\Application\StaleRecordVersion;
@@ -50,6 +51,11 @@ final readonly class ManagementReviewService
         private UserDirectory $userDirectory,
         private AuthorizationService $authorizationService,
         private SupersededDecisionAudit $supersededDecisionAudit,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -70,39 +76,46 @@ final readonly class ManagementReviewService
         string $explanation,
         string $commandId,
         int $expectedVersion
-    ): DecisionOutcome {
-        $actorUid = $this->currentUser->uid();
-
-        // Carried out of the idempotency callback, which does not run at all on a replay.
-        $recordedDecision = null;
-
-        // FR-085. The refusal is raised inside the transaction below so that the read and the
-        // attempted write are one unit, and caught here because the business transaction has to roll
-        // back *before* the `SUPERSEDED_ATTEMPT` event is written — an event written before the
-        // rollback would be discarded with it, and a reviewer who acted would leave no trace.
-        //
-        // Re-thrown unchanged: the caller is answered 409 by `OcsErrorMapper`'s existing `Conflict`
-        // arm, which is where FR-085's status comes from.
+        ): DecisionOutcome {
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
         try {
-            return $this->recordDecisionInTransaction(
-                $transactionPublicId,
-                $actorUid,
-                $stage,
-                $decision,
-                $explanation,
-                $commandId,
-                $expectedVersion,
-                $recordedDecision
-            );
-        } catch (SupersededDecisionAttempt $superseded) {
-            $this->supersededDecisionAudit->record(
-                $superseded,
-                $actorUid,
-                $this->getUserRole($actorUid, null),
-                $commandId,
-            );
+            $actorUid = $this->currentUser->uid();
 
-            throw $superseded;
+            // Carried out of the idempotency callback, which does not run at all on a replay.
+            $recordedDecision = null;
+
+            // FR-085. The refusal is raised inside the transaction below so that the read and the
+            // attempted write are one unit, and caught here because the business transaction has to roll
+            // back *before* the `SUPERSEDED_ATTEMPT` event is written — an event written before the
+            // rollback would be discarded with it, and a reviewer who acted would leave no trace.
+            //
+            // Re-thrown unchanged: the caller is answered 409 by `OcsErrorMapper`'s existing `Conflict`
+            // arm, which is where FR-085's status comes from.
+            try {
+                return $this->recordDecisionInTransaction(
+                    $transactionPublicId,
+                    $actorUid,
+                    $stage,
+                    $decision,
+                    $explanation,
+                    $commandId,
+                    $expectedVersion,
+                    $recordedDecision
+                );
+            } catch (SupersededDecisionAttempt $superseded) {
+                $this->supersededDecisionAudit->record(
+                    $superseded,
+                    $actorUid,
+                    $this->getUserRole($actorUid, null),
+                    $commandId,
+                );
+
+                throw $superseded;
+            }
+        } finally {
+            $this->sharedAdvisoryLock->release();
         }
     }
 

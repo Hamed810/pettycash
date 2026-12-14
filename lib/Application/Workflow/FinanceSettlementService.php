@@ -13,6 +13,8 @@ use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\TransactionManager;
 use OCA\PettyCash\Application\Port\UserDirectory;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Application\Security\AuthorizationContext;
 use OCA\PettyCash\Application\StaleRecordVersion;
@@ -61,6 +63,11 @@ final readonly class FinanceSettlementService
         private UserDirectory $userDirectory,
         private AuthorizationService $authorizationService,
         private SupersededDecisionAudit $supersededDecisionAudit,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -80,37 +87,44 @@ final readonly class FinanceSettlementService
         string $commandId,
         int $expectedVersion
     ): DecisionOutcome {
-        $actorUid = $this->currentUser->uid();
-
-        // Carried out of the idempotency callback, which does not run at all on a replay.
-        $recordedDecision = null;
-        $recordedMovement = null;
-        $recordedAccount = null;
-
-        // FR-085. Same shape and the same reason as `ManagementReviewService`: the refusal is raised
-        // inside the transaction below, and caught here because the `SUPERSEDED_ATTEMPT` event has to
-        // be written *after* the rollback that the refusal causes.
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
         try {
-            return $this->recordDecisionInTransaction(
-                $transactionPublicId,
-                $actorUid,
-                $decision,
-                $explanation,
-                $commandId,
-                $expectedVersion,
-                $recordedDecision,
-                $recordedMovement,
-                $recordedAccount
-            );
-        } catch (SupersededDecisionAttempt $superseded) {
-            $this->supersededDecisionAudit->record(
-                $superseded,
-                $actorUid,
-                $this->getUserRole($actorUid, null),
-                $commandId,
-            );
+            $actorUid = $this->currentUser->uid();
 
-            throw $superseded;
+            // Carried out of the idempotency callback, which does not run at all on a replay.
+            $recordedDecision = null;
+            $recordedMovement = null;
+            $recordedAccount = null;
+
+            // FR-085. Same shape and the same reason as `ManagementReviewService`: the refusal is raised
+            // inside the transaction below, and caught here because the `SUPERSEDED_ATTEMPT` event has to
+            // be written *after* the rollback that the refusal causes.
+            try {
+                return $this->recordDecisionInTransaction(
+                    $transactionPublicId,
+                    $actorUid,
+                    $decision,
+                    $explanation,
+                    $commandId,
+                    $expectedVersion,
+                    $recordedDecision,
+                    $recordedMovement,
+                    $recordedAccount
+                );
+            } catch (SupersededDecisionAttempt $superseded) {
+                $this->supersededDecisionAudit->record(
+                    $superseded,
+                    $actorUid,
+                    $this->getUserRole($actorUid, null),
+                    $commandId,
+                );
+
+                throw $superseded;
+            }
+        } finally {
+            $this->sharedAdvisoryLock->release();
         }
     }
 

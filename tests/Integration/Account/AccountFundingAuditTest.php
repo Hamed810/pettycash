@@ -25,6 +25,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTransactionRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryUserDirectory;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryWorkflowDecisionRepository;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -74,6 +75,8 @@ final class AccountFundingAuditTest extends TestCase
     private InMemoryExpenseTransactionRepository $transactions;
     private InMemoryWorkflowDecisionRepository $decisions;
     private AccountService $service;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     private const OWNER = 'the-account-owner';
     private const CURRENCY = 'FND';
@@ -85,6 +88,9 @@ final class AccountFundingAuditTest extends TestCase
         $this->accounts = new InMemoryAccountRepository();
         $this->movements = new InMemoryAccountMovementRepository();
         $this->roleAssignments = new InMemoryRoleAssignmentRepository();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
         // The configuration stream. A funding event goes here and nowhere else — FR-056 requires the
         // two streams to stay separately identifiable — so the transaction stream is a separate double.
         $this->configurationAudit = new InMemoryAuditEventRepository();
@@ -110,7 +116,8 @@ final class AccountFundingAuditTest extends TestCase
                 new InMemoryCurrentUser(self::FINANCE),
                 new InMemoryUserDirectory(),
                 $this->configurationAudit
-            )
+            ),
+            $this->sharedAdvisoryLock
         );
     }
 

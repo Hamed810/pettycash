@@ -87,6 +87,56 @@
 					</div>
 
 					<!--
+						FR-012-044: authorized return context — returning stage, reviewer identity,
+						reason, timestamp, and active revision number. Each field is shown to the
+						extent authorized; the returning stage may remain visible when other return
+						fields are restricted (Clarification 2026-12-07). Honest unavailable states
+						are used for restricted or absent information; nothing is inferred or
+						fabricated.
+					-->
+					<section class="transaction-inline-detail__section" data-testid="inline-section-return-context">
+						<h3 class="transaction-inline-detail__section-title">{{ t('pettycash', 'reviews.quickReview.drawer.returnContext') }}</h3>
+						<dl class="transaction-inline-detail__grid" data-testid="inline-return-context-grid">
+							<div class="transaction-inline-detail__item">
+								<dt>{{ t('pettycash', 'reviews.quickReview.drawer.returningStage') }}</dt>
+								<dd data-testid="inline-field-returning-stage">
+									<span v-if="returningStageLabel !== null" class="transaction-inline-detail__value">{{ returningStageLabel }}</span>
+									<span v-else class="transaction-inline-detail__value--unavailable">{{ t('pettycash', 'reviews.sheetQueue.unavailableField') }}</span>
+								</dd>
+							</div>
+							<div class="transaction-inline-detail__item">
+								<dt>{{ t('pettycash', 'reviews.quickReview.drawer.returningReviewer') }}</dt>
+								<dd data-testid="inline-field-returning-reviewer">
+									<span v-if="returningReviewerName !== ''" class="transaction-inline-detail__value">
+										{{ returningReviewerName }} <span class="transaction-inline-detail__role">({{ returningReviewerRole }})</span>
+									</span>
+									<span v-else class="transaction-inline-detail__value--unavailable">{{ t('pettycash', 'reviews.sheetQueue.purchaserUnavailable') }}</span>
+								</dd>
+							</div>
+							<div class="transaction-inline-detail__item">
+								<dt>{{ t('pettycash', 'reviews.quickReview.drawer.returnReason') }}</dt>
+								<dd data-testid="inline-field-return-reason">
+									<span v-if="returnReason !== null" class="transaction-inline-detail__value">{{ returnReason }}</span>
+									<span v-else class="transaction-inline-detail__value--unavailable">{{ t('pettycash', 'reviews.quickReview.card.noExplanation') }}</span>
+								</dd>
+							</div>
+							<div class="transaction-inline-detail__item">
+								<dt>{{ t('pettycash', 'reviews.quickReview.drawer.returnedAt') }}</dt>
+								<dd data-testid="inline-field-returned-at">
+									<span v-if="returnedAtLabel !== null" class="transaction-inline-detail__value">{{ returnedAtLabel }}</span>
+									<span v-else class="transaction-inline-detail__value--unavailable">{{ t('pettycash', 'reviews.sheetQueue.submittedUnavailable') }}</span>
+								</dd>
+							</div>
+							<div class="transaction-inline-detail__item">
+								<dt>{{ t('pettycash', 'reviews.revisionNumber') }}</dt>
+								<dd data-testid="inline-field-active-revision">
+									<span class="transaction-inline-detail__value">{{ revisionNumber }}</span>
+								</dd>
+							</div>
+						</dl>
+					</section>
+
+					<!--
 						Evidence is summary presentation plus entry into the established preview overlay:
 						the expanded region renders the transaction's own returned attachments with their
 						metadata and emits `preview`; it never renders file content inline and never offers a
@@ -336,6 +386,59 @@ const effectiveProjectionUnknown = computed<boolean>(() =>
 function effectiveForStage(stage: Decision['stage']): Decision | null {
 	return effectiveDecisions.value?.find((decision) => decision.stage === stage) ?? null
 }
+
+/**
+ * The RETURN decision that sent this transaction back for correction. Prefer `latestDecision`
+ * when it is a RETURN; otherwise scan the full decision history for the most recent RETURN.
+ * The returning stage may remain visible when other return fields are restricted
+ * (Clarification 2026-12-07); each sub-field is independently shown or marked unavailable.
+ */
+const returnDecision = computed<Decision | null>(() => {
+	const tx = props.transaction
+	if (!tx) return null
+	if (tx.latestDecision?.decision === 'RETURN') {
+		return tx.latestDecision ?? null
+	}
+	const returns = (tx.decisions ?? []).filter((decision) => decision.decision === 'RETURN')
+	return returns.length > 0 ? (returns[returns.length - 1] ?? null) : null
+})
+
+/** The returning review stage label, or `null` when no return decision is available. */
+const returningStageLabel = computed<string | null>(() => {
+	const decision = returnDecision.value
+	if (!decision) return null
+	const stageKey = decision.stage === 'COST_CENTER' ? 'costCenter' : decision.stage.toLowerCase()
+	return t('pettycash', `reviews.decisionStage.${stageKey}`)
+})
+
+/** The returning reviewer's display name, or empty string when unavailable. */
+const returningReviewerName = computed<string>(() => {
+	const actor = returnDecision.value?.actor
+	const name = actor?.displayName?.trim() ?? ''
+	return name !== '' ? name : ''
+})
+
+/** The returning reviewer's role, or empty string when unavailable. */
+const returningReviewerRole = computed<string>(() => {
+	const actor = returnDecision.value?.actor
+	const role = actor?.role?.trim() ?? ''
+	return role !== '' ? role : ''
+})
+
+/** The return reason (explanation), or `null` when unavailable. */
+const returnReason = computed<string | null>(() => {
+	const explanation = returnDecision.value?.explanation
+	return typeof explanation === 'string' && explanation.trim() !== '' ? explanation.trim() : null
+})
+
+/** The formatted return timestamp, or `null` when unavailable. */
+const returnedAtLabel = computed<string | null>(() => {
+	const decidedAt = returnDecision.value?.decidedAt
+	return typeof decidedAt === 'string' && decidedAt !== '' ? formatSheetDateTime(decidedAt) : null
+})
+
+/** The active revision number (1 for initial submissions, >1 for corrected/resubmitted). */
+const revisionNumber = computed<number>(() => props.transaction?.activeRevision?.number ?? 1)
 
 /** The outcome catalogue key for a stage's effective decision (effective decisions are APPROVE/REJECT). */
 function effectiveOutcomeKey(stage: Decision['stage']): string | null {

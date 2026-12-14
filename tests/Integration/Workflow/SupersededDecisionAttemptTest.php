@@ -12,6 +12,7 @@ use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\TransactionManager;
 use OCA\PettyCash\Application\Port\UserDirectory;
 use OCA\PettyCash\Application\Security\AuthorizationService;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Workflow\FinanceSettlementService;
 use OCA\PettyCash\Application\Workflow\ManagementReviewService;
 use OCA\PettyCash\Application\Workflow\SupersededDecisionAttempt;
@@ -585,6 +586,7 @@ public function testASupersededAttemptIsNotReachableSequentially(): void
             $this->container->query(UserDirectory::class),
             $this->container->query(AuthorizationService::class),
             $supersededAudit ?? $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+            $this->container->query(SharedAdvisoryLock::class)
         );
     }
 
@@ -606,6 +608,7 @@ public function testASupersededAttemptIsNotReachableSequentially(): void
             $this->container->query(UserDirectory::class),
             $this->container->query(AuthorizationService::class),
             $this->container->query(\OCA\PettyCash\Application\Workflow\SupersededDecisionAudit::class),
+            $this->container->query(SharedAdvisoryLock::class)
         );
     }
 

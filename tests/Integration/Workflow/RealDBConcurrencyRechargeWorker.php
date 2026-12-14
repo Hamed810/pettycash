@@ -21,6 +21,7 @@ require_once '/var/www/html/custom_apps/pettycash/vendor/autoload.php';
 
 use OCA\PettyCash\Application\Account\AccountPayloadFormatter;
 use OCA\PettyCash\Application\Account\AccountService;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Domain\Account\Repository\AccountMovementRepository;
 use OCA\PettyCash\Domain\Account\Repository\AccountRepository;
@@ -93,11 +94,15 @@ $payload = new AccountPayloadFormatter();
 $sheetRead = new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
     public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
 };
+$lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+@mkdir($lockDir, 0777, true);
+$sharedAdvisoryLock = new SharedAdvisoryLock($lockDir);
 
 // --- AccountService ---
 $service = new AccountService(
     $acctRepo, $movRepo, $currencyRepo, $roleRepo,
-    $administrators, $idempotency, $currentUser, $payload, $sheetRead, $auditWriter
+    $administrators, $idempotency, $currentUser, $payload, $sheetRead, $auditWriter,
+    $sharedAdvisoryLock
 );
 
 // --- Barrier: wait for both workers to be ready ---

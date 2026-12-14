@@ -34,6 +34,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryUserDirectory;
 use OCA\PettyCash\Application\Workflow\SupersededDecisionAudit;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCommandResultRepository;
 use OCA\PettyCash\Domain\Configuration\RoleAssignment;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -59,6 +60,8 @@ final class FinanceSheetRetentionLifecycleTest extends TestCase
     private InMemoryWorkflowDecisionRepository $decisions;
     private InMemoryExpenseSheetRepository $sheets;
     private InMemoryRoleAssignmentRepository $roles;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     protected function setUp(): void
     {
@@ -71,6 +74,9 @@ final class FinanceSheetRetentionLifecycleTest extends TestCase
         $this->roles->save(
             RoleAssignment::create('finance-user', Role::Finance, null, $this->now(), null)
         );
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
     }
 
     private function now(): DateTimeImmutable
@@ -243,7 +249,8 @@ final class FinanceSheetRetentionLifecycleTest extends TestCase
                 $this->transactions,
                 new InMemoryTransactionManager(),
                 new NullLogger()
-            )
+            ),
+            $this->sharedAdvisoryLock
         );
     }
 
@@ -454,7 +461,8 @@ final class FinanceSheetRetentionLifecycleTest extends TestCase
                 $this->transactions,
                 new InMemoryTransactionManager(),
                 new NullLogger()
-            )
+            ),
+            $this->sharedAdvisoryLock
         );
 
         $this->sheet(6);

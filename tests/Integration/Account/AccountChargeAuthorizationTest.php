@@ -17,6 +17,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCommandResultRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrencyRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -51,6 +52,8 @@ final class AccountChargeAuthorizationTest extends TestCase
     private InMemoryAccountMovementRepository $movements;
     private InMemoryRoleAssignmentRepository $roleAssignments;
     private AccountService $service;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     /**
      * T369: the configuration stream this service now writes to on a funding charge.
@@ -69,6 +72,9 @@ final class AccountChargeAuthorizationTest extends TestCase
         $this->accounts = new InMemoryAccountRepository();
         $this->movements = new InMemoryAccountMovementRepository();
         $this->roleAssignments = new InMemoryRoleAssignmentRepository();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
 
         $this->service = new AccountService(
             $this->accounts,
@@ -82,7 +88,8 @@ final class AccountChargeAuthorizationTest extends TestCase
             new class implements \OCA\PettyCash\Application\Account\AccountSheetRead {
                 public function contextsFor(string $viewerUid, array $sourceRevisionPublicIds): array { return []; }
             },
-            $this->auditWriter = new InMemoryAuditWriter()
+            $this->auditWriter = new InMemoryAuditWriter(),
+            $this->sharedAdvisoryLock
         );
     }
 

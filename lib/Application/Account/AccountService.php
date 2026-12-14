@@ -12,6 +12,8 @@ use OCA\PettyCash\Application\Account\AccountSheetRead;
 use OCA\PettyCash\Application\Port\AdministratorCheck;
 use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Domain\Account\Repository\AccountMovementRepository;
 use OCA\PettyCash\Domain\Account\Repository\AccountRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
@@ -54,7 +56,12 @@ final class AccountService
         private CurrentUser $currentUser,
         private AccountPayloadFormatter $payload,
         private AccountSheetRead $sheetRead,
-        private AuditWriter $auditWriter
+        private AuditWriter $auditWriter,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -218,7 +225,11 @@ final class AccountService
      */
     public function createFor(string $actorUid, string $userUid, string $currencyCode): array
     {
-        if (trim($userUid) === '') {
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            if (trim($userUid) === '') {
             throw new InvalidArgumentException('userId is required');
         }
 
@@ -275,6 +286,9 @@ final class AccountService
         $this->recordCreationAudit($account, $actorUid, $userUid, $currency->code());
 
         return ['account' => $this->payload->account($account), 'created' => true];
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**
@@ -358,7 +372,11 @@ final class AccountService
         int $expectedVersion,
         ?string $explanation = null
     ): array {
-        if (!$this->hasRole($actorUid, Role::Administrator)) {
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            if (!$this->hasRole($actorUid, Role::Administrator)) {
             throw new LogicException('Only administrators may change an account\'s active state');
         }
 
@@ -400,6 +418,9 @@ final class AccountService
         ]);
 
         return $this->payload->account($account);
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**
@@ -428,7 +449,11 @@ final class AccountService
         int $expectedVersion,
         string $commandId
     ): array {
-        if ($amountMinor < 1) {
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            if ($amountMinor < 1) {
             throw new InvalidArgumentException('amountMinor must be at least 1');
         }
         if (trim($description) === '') {
@@ -540,6 +565,9 @@ final class AccountService
             },
             201
         );
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     private function hasRole(string $userUid, Role $role): bool

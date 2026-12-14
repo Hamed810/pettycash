@@ -208,7 +208,7 @@
 				</NcButton>
 			</template>
 
-			<template #tab-transactions>
+			<template #tab-transactions="{ activeFilter }">
 				<div v-if="reviewUnavailable" class="sheet-details-modal__state" data-testid="sheet-details-modal-unavailable">
 					<h4 class="sheet-details-modal__state-title">{{ t('pettycash', 'reviews.seniorSheet.modal.unavailableTitle') }}</h4>
 					<p class="sheet-details-modal__state-body">{{ t('pettycash', 'reviews.seniorSheet.modal.unavailableBody') }}</p>
@@ -220,7 +220,7 @@
 					<NcLoadingIcon :size="44" />
 					<p>{{ t('pettycash', 'reviews.seniorSheet.modal.loading') }}</p>
 				</div>
-				<div v-else-if="visibleEntries.length > 0" class="senior-transactions-toolbar" data-testid="senior-transactions-toolbar">
+				<div v-else-if="filteredEntries(activeFilter).length > 0" class="senior-transactions-toolbar" data-testid="senior-transactions-toolbar">
 					<div class="senior-filter" data-testid="senior-filter-panel">
 						<label class="senior-filter__field senior-filter__field--search" data-testid="senior-filter-search-field">
 							<span class="senior-filter__label">{{ t('pettycash', 'reviews.seniorSheet.filter.searchLabel') }}</span>
@@ -300,9 +300,9 @@
 					</div>
 				</div>
 
-				<ul v-if="visibleEntries.length > 0" class="senior-transactions" data-testid="transaction-review-cards">
+				<ul v-if="filteredEntries(activeFilter).length > 0" class="senior-transactions" data-testid="transaction-review-cards">
 					<li
-						v-for="entry in visibleEntries"
+						v-for="entry in filteredEntries(activeFilter)"
 						:key="entry.transaction.id"
 						class="senior-transaction"
 						:data-testid="`sheet-transaction-${entry.transaction.id}`"
@@ -1075,6 +1075,19 @@ const visibleEntries = computed<ModalTransactionEntry[]>(() => {
 		.map((transaction) => byId.get(transaction.id))
 		.filter((entry): entry is ModalTransactionEntry => entry !== undefined)
 })
+
+/**
+ * FR-012-045: partition visible entries by the shared transaction filter.
+ * All = Initial ∪ Corrected; Initial (revision 1) and Corrected (revision > 1) are mutually
+ * exclusive and together cover every current-revision transaction.
+ */
+function filteredEntries(activeFilter: 'all' | 'initial' | 'corrected'): ModalTransactionEntry[] {
+	if (activeFilter === 'all') return visibleEntries.value
+	if (activeFilter === 'initial') {
+		return visibleEntries.value.filter((entry) => (entry.transaction.activeRevision?.number ?? 1) === 1)
+	}
+	return visibleEntries.value.filter((entry) => (entry.transaction.activeRevision?.number ?? 1) > 1)
+}
 
 function onSearchInput(event: Event): void {
 	filter.value = { ...filter.value, query: (event.target as HTMLInputElement).value }

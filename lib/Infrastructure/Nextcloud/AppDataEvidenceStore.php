@@ -128,15 +128,7 @@ final readonly class AppDataEvidenceStore implements PrivateFileStore
         }
     }
 
-    /**
-     * Store evidence file with opaque key structure: evidence/<transaction-uuid>/<revision>/<filename>
-     *
-     * @param string $transactionUuid
-     * @param int $revisionNumber
-     * @param string $originalFilename
-     * @param string $content
-     * @return string The stored key
-     */
+    #[\Override]
     public function putEvidence(string $transactionUuid, int $revisionNumber, string $originalFilename, string $content): string
     {
         if (strlen($content) > self::MAX_FILE_SIZE) {

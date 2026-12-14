@@ -760,3 +760,9 @@ online documentation matches installed dependencies.
 - Serena tools: https://oraios.github.io/serena/01-about/035_tools.html
 - Context7 MCP: https://context7.com/docs/resources/all-clients
 - Spec Kit: https://github.github.com/spec-kit/quickstart
+
+<!-- SPECKIT START -->
+For additional context about technologies to be used, project structure,
+shell commands, and other important information, read the current plan
+at specs/012-returned-transaction-management/plan.md
+<!-- SPECKIT END -->

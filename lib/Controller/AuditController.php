@@ -90,9 +90,24 @@ class AuditController extends OCSController
             $read = $this->auditQueries->readTransactionAudit($transaction, $bounds->offset, $bounds->pageSize);
             $auditEvents = $read['items'];
 
+            // The stored audit row carries the revision's internal integer id, while the
+            // contract declares `AuditEvent.revisionId` as the revision's public uuid. Resolve
+            // the page against the transaction's own revisions rather than emitting the
+            // surrogate key into a uuid field (FR-012-065). An event whose revision cannot be
+            // resolved omits the field, which is the honest-unavailable case.
+            $revisionPublicIds = [];
+            foreach ($this->auditQueries->readRevisions($transaction) as $revision) {
+                if ($revision->dbId !== null) {
+                    $revisionPublicIds[$revision->dbId] = $revision->id();
+                }
+            }
+
             return new DataResponse(
                 $bounds->pageMeta($read['total']) + [
-                    'items' => array_map([$this, 'formatAuditEvent'], $auditEvents),
+                    'items' => array_map(
+                        fn (AuditEvent $event): array => $this->formatAuditEvent($event, $revisionPublicIds),
+                        $auditEvents
+                    ),
                 ]
             );
         } catch (\Throwable $e) {
@@ -106,7 +121,8 @@ class AuditController extends OCSController
         return $this->payloadFormatter->revision($rev);
     }
 
-    private function formatAuditEvent(AuditEvent $event): array
+    /** @param array<int, string> $revisionPublicIds */
+    private function formatAuditEvent(AuditEvent $event, array $revisionPublicIds): array
     {
         $result = [
             'id' => $event->id,
@@ -123,11 +139,14 @@ class AuditController extends OCSController
             'after' => json_decode($event->afterJson, true),
             'occurredAt' => $event->occurredAt->format(\DateTimeInterface::ATOM),
         ];
-        // FR-012-065: the immutable transaction revision this event belongs to, taken from the
-        // event's own revision identifier -- never inferred from ordering or timestamps.
-        // Omitted when the event carries none.
+        // FR-012-065: the immutable transaction revision this event belongs to, emitted as the
+        // revision's public uuid -- never inferred from ordering or timestamps. Omitted when the
+        // event carries none, or when its stored revision cannot be resolved.
         if ($event->revisionId !== null) {
-            $result['revisionId'] = $event->revisionId;
+            $publicRevisionId = $revisionPublicIds[$event->revisionId] ?? null;
+            if ($publicRevisionId !== null) {
+                $result['revisionId'] = $publicRevisionId;
+            }
         }
 
         return $result;

@@ -1675,7 +1675,11 @@ async function confirmDelete() {
 	gap: 0.25rem;
 	margin-inline-start: 0.5rem;
 	font-size: var(--font-size-floor);
-	color: var(--color-text-maxcontrast);
+	color: var(--color-warning-text);
+	background-color: color-mix(in srgb, var(--color-warning-element) 8%, var(--color-main-background));
+	border: 1px solid color-mix(in srgb, var(--color-warning-element) 40%, transparent);
+	border-radius: var(--border-radius-large, 8px);
+	padding: 1px 6px;
 	white-space: nowrap;
 }
 
@@ -1687,9 +1691,10 @@ async function confirmDelete() {
 }
 
 .sheet-list-panel :deep(.sheet-identity__returned-text) {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	max-inline-size: 18ch;
+	color: var(--color-warning-text);
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
 }
 
 .sheet-list-panel :deep(.amounts-cell) {

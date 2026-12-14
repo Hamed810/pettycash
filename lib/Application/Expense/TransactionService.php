@@ -12,6 +12,8 @@ use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\PrivateFileStore;
 use OCA\PettyCash\Application\Port\TransactionManager;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\StaleRecordVersion;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository;
@@ -42,7 +44,13 @@ final readonly class TransactionService
         private CurrentUser $currentUser,
         private TransactionManager $transactionManager,
         private AuditWriter $auditWriter,
-        private IdempotencyService $idempotencyService
+        private IdempotencyService $idempotencyService,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation; internal seed calls reuse the
+         * already-held exclusive ownership via lock nesting.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -90,7 +98,11 @@ final readonly class TransactionService
         ?string $costCenterId = null,
         ?string $expenseTypeId = null
     ): ExpenseTransaction {
-        $payload = [
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $payload = [
             'sheet_id' => $sheetId,
             'expense_date' => $expenseDate,
             'amount_minor' => $amountMinor,
@@ -224,6 +236,9 @@ final readonly class TransactionService
 
             return $transaction;
         });
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**
@@ -263,7 +278,11 @@ final readonly class TransactionService
         int $expectedVersion,
         string $commandId
     ): ExpenseTransaction {
-        $payload = [
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $payload = [
             'transaction_id' => $transactionId,
             'expense_date' => $expenseDate,
             'amount_minor' => $amountMinor,
@@ -483,6 +502,9 @@ final readonly class TransactionService
 
             return $stored;
         });
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**
@@ -511,8 +533,12 @@ final readonly class TransactionService
      */
     public function deleteTransaction(string $transactionId, string $commandId, int $expectedVersion): void
     {
-        $ownerUid = $this->currentUser->uid();
-        $payload = [
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $ownerUid = $this->currentUser->uid();
+            $payload = [
             'transaction_id' => $transactionId,
             'expected_version' => $expectedVersion,
         ];
@@ -532,6 +558,9 @@ final readonly class TransactionService
                 204
             );
         });
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**

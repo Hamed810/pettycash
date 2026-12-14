@@ -130,7 +130,7 @@ async function loadDetail() {
 				<strong>{{ t('pettycash', 'transactions.workingCorrection') }} — {{ t('pettycash', 'transactions.revision') }} {{ workingCorrection.number }}</strong>
 				<p>{{ t('pettycash', 'transactions.workingCorrectionHint') }}</p>
 			</div>
-			<RevisionHistory :revisions="officialRevisions" />
+			<RevisionHistory :revisions="officialRevisions" :transaction-id="transactionId" />
 		</section>
 
 		<section :aria-label="t('pettycash', 'evidence.list')">

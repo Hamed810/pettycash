@@ -30,6 +30,7 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Application\Workflow\FinanceSettlementService;
 use OCA\PettyCash\Application\Workflow\SupersededDecisionAudit;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository;
@@ -111,12 +112,16 @@ $writer = new InMemoryAuditWriter();
 
 // --- Superseded decision audit ---
 $supersededAudit = new \OCA\PettyCash\Application\Workflow\SupersededDecisionAudit($writer, $txRepo, $txManager, new NullLogger());
+$lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+@mkdir($lockDir, 0777, true);
+$sharedAdvisoryLock = new SharedAdvisoryLock($lockDir);
 
 // --- Settlement service ---
 $service = new FinanceSettlementService(
     $txManager, $sheetRepo, $txRepo, $revRepo, $acctRepo, $movRepo,
     $costCenterRepo, $roleRepo, $decisionRepo, $writer,
-    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit
+    $idempotency, $currentUser, $userDirectory, $authService, $supersededAudit,
+    $sharedAdvisoryLock
 );
 
 // --- Barrier: wait for both workers to be ready ---

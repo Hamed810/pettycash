@@ -81,6 +81,11 @@ export function statusKey(status: string): string {
 	return `status.${camel}`
 }
 
+/** Canonical key for a role value in any spelling (`SENIOR_MANAGER`, `senior_manager`). */
+export function roleKey(role: string): string {
+	return `roles.${lowerToken(role)}`
+}
+
 /** Canonical key for a decision value in any spelling. */
 export function decisionKey(decision: string): string {
 	return `reviews.decision.${lowerToken(decision)}`

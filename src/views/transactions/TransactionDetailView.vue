@@ -4,14 +4,14 @@ import { onMounted, computed, watch, ref, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTransactionStore } from '@/stores/transactions'
 import { useSheetStore } from '@/stores/sheets'
-import type { Evidence } from '@/types/api'
+import type { Decision, Evidence } from '@/types/api'
 import { NcButton, NcChip, NcIconSvgWrapper, NcBreadcrumbs, NcSelect, NcDialog } from '@nextcloud/vue'
 import { mdiPencil, mdiUndoVariant, mdiPlus, mdiLock } from '@mdi/js'
 import EvidenceUploader from '@/components/evidence/EvidenceUploader.vue'
 import EvidenceList from '@/components/evidence/EvidenceList.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
 import { t } from '@nextcloud/l10n'
-import { decisionKey, stageKey } from '@/l10n'
+import { decisionKey, roleKey, stageKey } from '@/l10n'
 import { formatMoney } from '@/utils/money'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
 import { selectOptionKey, selectOptionValue } from '@/utils/selectOption'
@@ -189,6 +189,18 @@ const selectedRevision = computed(() => {
 
 const selectedRevisionIndex = computed(() => {
 	return officialRevisions.value.findIndex((r) => r.id === selectedRevision.value?.id)
+})
+
+/** All decisions presentable in the detail view: the `decisions[]` array plus `latestDecision`
+     when it is not already in the array. Prevents "No decisions" when `latestDecision` is
+     populated but `decisions[]` is empty (presentation-only; no data synthesis). */
+const displayDecisions = computed<Decision[]>(() => {
+	const tx = transactionStore.currentTransaction
+	const decisions = tx?.decisions ?? []
+	const latest = tx?.latestDecision
+	if (!latest) return decisions
+	if (decisions.some((d) => d.id === latest.id)) return decisions
+	return [...decisions, latest]
 })
 
 /** Open the hosted preview and remember the control focus returns to (T068). */
@@ -447,8 +459,8 @@ watch(transactionId, () => { loadData() })
 
 		<section class="detail-card" data-test="decision-list">
 			<h3 class="detail-card__title">{{ t('pettycash', 'transactions.decisions') }}</h3>
-			<div v-if="transactionStore.currentTransaction?.decisions?.length" class="decision-list">
-				<div v-for="decision in transactionStore.currentTransaction.decisions" :key="decision.id" class="decision-item" data-test="decision-item">
+		<div v-if="displayDecisions.length > 0" class="decision-list">
+			<div v-for="decision in displayDecisions" :key="decision.id" class="decision-item" data-test="decision-item">
 					<div class="decision-header">
 						<NcChip no-close>
 							{{ t('pettycash', decisionKey(decision.decision)) }}
@@ -463,7 +475,7 @@ watch(transactionId, () => { loadData() })
 						     dropped the identifier, so a decision could not be traced back. -->
 						<span class="actor-snapshot" data-test="actor-snapshot">
 							<span data-test="actor-display-name">{{ decision.actor.displayName }}</span>
-							<span data-test="actor-role">({{ decision.actor.role }})</span>
+							<span data-test="actor-role">({{ t('pettycash', roleKey(decision.actor.role)) }})</span>
 							<small class="actor-snapshot__id" data-test="actor-user-id">{{ decision.actor.userId }}</small>
 						</span>
 						<span v-if="decision.explanation" data-test="decision-explanation">{{ decision.explanation }}</span>

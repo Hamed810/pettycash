@@ -9,6 +9,7 @@ use OCA\PettyCash\Domain\Audit\Repository\AuditEventRepository;
 use OCA\PettyCash\Domain\Expense\ExpenseTransaction;
 use OCA\PettyCash\Domain\Expense\Repository\ExpenseTransactionRepository;
 use OCA\PettyCash\Domain\Expense\Repository\TransactionRevisionRepository;
+use OCA\PettyCash\Domain\Expense\TransactionRevision;
 
 /**
  * Role-scoped reads over one transaction's history (FR-051, FR-055, FR-056).
@@ -88,7 +89,7 @@ final readonly class AuditQueryService
     /**
      * The transaction's immutable revisions, in stored order.
      *
-     * @return list<object>
+     * @return list<TransactionRevision>
      */
     public function readRevisions(ExpenseTransaction $transaction): array
     {

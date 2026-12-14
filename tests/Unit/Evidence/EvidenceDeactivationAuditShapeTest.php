@@ -15,6 +15,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryEvidenceRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryPrivateFileStore;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryUserDirectory;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -41,6 +42,8 @@ final class EvidenceDeactivationAuditShapeTest extends TestCase
         $this->evidence = new InMemoryEvidenceRepository();
         $this->written = new InMemoryAuditWriter();
         $this->stored = new InMemoryAuditEventRepository();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
 
         $this->service = new EvidenceService(
             new InMemoryPrivateFileStore(),
@@ -48,8 +51,18 @@ final class EvidenceDeactivationAuditShapeTest extends TestCase
             new InMemoryCurrentUser('officer1'),
             $this->written,
             new InMemoryUserDirectory(),
-            new IdempotencyService(new InMemoryCommandResultRepository())
+            new IdempotencyService(new InMemoryCommandResultRepository()),
+            new SharedAdvisoryLock($this->lockDir)
         );
+    }
+
+    protected function tearDown(): void
+    {
+        $lockFile = $this->lockDir . '/pettycash-reset.lock';
+        if (file_exists($lockFile)) {
+            @unlink($lockFile);
+        }
+        @rmdir($this->lockDir);
     }
 
     private function seedEvidence(): Evidence

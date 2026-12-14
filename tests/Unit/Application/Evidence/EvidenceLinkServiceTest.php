@@ -24,6 +24,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryEvidenceLinkRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryEvidenceRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryUserDirectory;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -485,6 +486,8 @@ final class EvidenceLinkServiceTest extends TestCase
 
     private function service(string $uid = self::ADMIN_UID): EvidenceLinkService
     {
+        $lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($lockDir, 0777, true);
         return new EvidenceLinkService(
             $this->links,
             $this->evidence,
@@ -499,6 +502,7 @@ final class EvidenceLinkServiceTest extends TestCase
             $this->commandResults,
             new InMemoryCurrentUser($uid),
             $this->clock,
+            new SharedAdvisoryLock($lockDir)
         );
     }
 

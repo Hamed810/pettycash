@@ -31,6 +31,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCommandResultRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrencyRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -45,6 +46,8 @@ final class AccountServiceMovementFilterTest extends TestCase
     private AccountService $service;
     private string $userUid = 'svc-filter-user';
     private string $accountPublicId;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     protected function setUp(): void
     {
@@ -55,6 +58,9 @@ final class AccountServiceMovementFilterTest extends TestCase
         $administrators = new InMemoryAdministratorCheck();
         $currentUser = new InMemoryCurrentUser($this->userUid);
         $auditWriter = new InMemoryAuditWriter();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
         $idempotency = new IdempotencyService(new InMemoryCommandResultRepository());
 
         $currency = Currency::create('TST', 'Test Currency', 2);
@@ -93,7 +99,8 @@ final class AccountServiceMovementFilterTest extends TestCase
             $idempotency,
             $currentUser,
             new AccountPayloadFormatter(),
-            $auditWriter
+            $auditWriter,
+            $this->sharedAdvisoryLock
         );
     }
 

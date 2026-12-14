@@ -20,6 +20,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrencyRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryUserDirectory;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -58,6 +59,8 @@ final class AccountOpenAuditTest extends TestCase
     private InMemoryRoleAssignmentRepository $roleAssignments;
 
     private InMemoryAuditEventRepository $configurationAudit;
+    private string $lockDir;
+    private SharedAdvisoryLock $sharedAdvisoryLock;
 
     private const HOLDER = 'the-account-holder';
     private const ADMINISTRATOR = 'the-administrator';
@@ -69,6 +72,9 @@ final class AccountOpenAuditTest extends TestCase
         $this->currencies = new InMemoryCurrencyRepository();
         $this->roleAssignments = new InMemoryRoleAssignmentRepository();
         $this->configurationAudit = new InMemoryAuditEventRepository();
+        $this->lockDir = sys_get_temp_dir() . '/pettycash-test-lock-' . uniqid('', true);
+        @mkdir($this->lockDir, 0777, true);
+        $this->sharedAdvisoryLock = new SharedAdvisoryLock($this->lockDir);
 
         $this->currencies->save(Currency::create(self::CURRENCY, 'Account Open Test Currency', 2));
     }
@@ -101,7 +107,8 @@ final class AccountOpenAuditTest extends TestCase
                 new InMemoryCurrentUser($actorUid),
                 new InMemoryUserDirectory(),
                 $this->configurationAudit
-            )
+            ),
+            $this->sharedAdvisoryLock
         );
     }
 

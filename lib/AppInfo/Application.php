@@ -32,6 +32,9 @@ use OCA\PettyCash\Application\Port\TransientExportStore;
 use OCA\PettyCash\Application\Port\TransactionManager;
 use OCA\PettyCash\Application\Port\SheetPostedAmountsReader;
 use OCA\PettyCash\Application\Port\UserDirectory;
+use OCA\PettyCash\Application\Port\ConfigReader;
+use OCA\PettyCash\Application\Port\ConfigWriter;
+use OCA\PettyCash\Application\Port\DatabaseConnection;
 use OCA\PettyCash\Application\Audit\RetentionPolicyService;
 use OCA\PettyCash\Controller\ExportController;
 use OCA\PettyCash\Controller\ReportController;
@@ -107,6 +110,7 @@ use OCA\PettyCash\Infrastructure\Persistence\NextcloudTransactionManager;
 use OCA\PettyCash\Infrastructure\Persistence\Workflow\DbWorkflowDecisionRepository;
 use OCP\AppFramework\App;
 use OCP\IAppConfig;
+use OCP\IConfig;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
@@ -117,6 +121,21 @@ use OCP\IUserSession;
 use OCP\IDBConnection;
 use OCP\User\Events\UserDeletedEvent;
 use Psr\Log\LoggerInterface;
+
+use OCA\PettyCash\Application\ResetSeed\DeterministicSeeder;
+use OCA\PettyCash\Application\ResetSeed\EnvironmentGate;
+use OCA\PettyCash\Application\ResetSeed\EvidenceCleanupManager;
+use OCA\PettyCash\Application\ResetSeed\FinancialZeroState;
+use OCA\PettyCash\Application\ResetSeed\OperationalInventory;
+use OCA\PettyCash\Application\ResetSeed\PurchaserResolver;
+use OCA\PettyCash\Application\ResetSeed\QuarantineManager;
+use OCA\PettyCash\Application\ResetSeed\ResetSeedService;
+use OCA\PettyCash\Application\ResetSeed\ResetSeedServiceInterface;
+use OCA\PettyCash\Application\ResetSeed\SeedOrchestrator;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
+use OCA\PettyCash\Infrastructure\Nextcloud\NextcloudConfigReader;
+use OCA\PettyCash\Infrastructure\Nextcloud\NextcloudConfigWriter;
+use OCA\PettyCash\Infrastructure\Persistence\NextcloudDatabaseConnection;
 
 final class Application extends App implements IBootstrap
 {
@@ -645,9 +664,8 @@ final class Application extends App implements IBootstrap
                 $c->query(\OCA\PettyCash\Domain\Account\Repository\AccountRepository::class),
                 $c->query(CurrentUser::class),
                 $c->query(TransactionManager::class),
-                // FR-020's account rule (T358). Injected rather than reimplemented in the sheet path, so
-                // provisioning keeps the idempotency and concurrent-insert handling T085 gave it.
-                $c->query(AccountAdministrationService::class)
+                $c->query(AccountAdministrationService::class),
+                $c->query(SharedAdvisoryLock::class)
             );
         });
 
@@ -662,7 +680,8 @@ final class Application extends App implements IBootstrap
                 $c->query(\OCA\PettyCash\Domain\Evidence\Repository\EvidenceRepository::class),
                 $c->query(PrivateFileStore::class),
                 $c->query(TransactionManager::class),
-                $c->query(\OCA\PettyCash\Application\Command\IdempotencyService::class)
+                $c->query(\OCA\PettyCash\Application\Command\IdempotencyService::class),
+                $c->query(SharedAdvisoryLock::class)
             );
         });
 
@@ -678,7 +697,8 @@ final class Application extends App implements IBootstrap
                 $c->query(CurrentUser::class),
                 $c->query(TransactionManager::class),
                 $c->query(AuditWriter::class),
-                $c->query(IdempotencyService::class)
+                $c->query(IdempotencyService::class),
+                $c->query(SharedAdvisoryLock::class)
             );
         });
 
@@ -689,7 +709,8 @@ final class Application extends App implements IBootstrap
                 $c->query(CurrentUser::class),
                 $c->query(AuditWriter::class),
                 $c->query(UserDirectory::class),
-                $c->query(IdempotencyService::class)
+                $c->query(IdempotencyService::class),
+                $c->query(SharedAdvisoryLock::class)
             );
         });
 
@@ -756,7 +777,8 @@ final class Application extends App implements IBootstrap
                 $c->query(CostCenterRepository::class),
                 $c->query(ExpenseTransactionRepository::class),
                 $c->query(RoleAssignmentRepository::class),
-                $c->query(ExpenseTypeRepository::class)
+                $c->query(ExpenseTypeRepository::class),
+                $c->query(SharedAdvisoryLock::class)
             );
         });
 
@@ -943,7 +965,8 @@ final class Application extends App implements IBootstrap
                 $c->query(IdempotencyService::class),
                 $c->query(\OCA\PettyCash\Application\Command\CommandResultRepository::class),
                 $c->query(CurrentUser::class),
-                $c->query(\OCA\PettyCash\Domain\Shared\Clock::class)
+                $c->query(\OCA\PettyCash\Domain\Shared\Clock::class),
+                $c->query(SharedAdvisoryLock::class)
             );
         });
 
@@ -963,7 +986,99 @@ final class Application extends App implements IBootstrap
                 $c->query(CurrentUser::class),
                 $c->query(UserDirectory::class),
                 $c->query(AuthorizationService::class),
-                $c->query(SupersededDecisionAudit::class)
+                $c->query(SupersededDecisionAudit::class),
+                $c->query(SharedAdvisoryLock::class)
+            );
+        });
+
+        $context->registerService(ConfigReader::class, function ($c) {
+            return new NextcloudConfigReader($c->query(IConfig::class));
+        });
+
+        $context->registerService(ConfigWriter::class, function ($c) {
+            return new NextcloudConfigWriter($c->query(IConfig::class));
+        });
+
+        $context->registerService(DatabaseConnection::class, function ($c) {
+            return new NextcloudDatabaseConnection($c->query(IDBConnection::class));
+        });
+
+        $context->registerService(EnvironmentGate::class, function ($c) {
+            return new EnvironmentGate($c->query(ConfigReader::class));
+        });
+
+        $context->registerService(SharedAdvisoryLock::class, function ($c) {
+            $dataDir = $c->query(\OCP\IConfig::class)->getSystemValue('datadirectory');
+            return new SharedAdvisoryLock((string) $dataDir);
+        });
+
+        $context->registerService(OperationalInventory::class, function () {
+            return new OperationalInventory();
+        });
+
+        $context->registerService(FinancialZeroState::class, function ($c) {
+            return new FinancialZeroState(
+                $c->query(DatabaseConnection::class),
+                $c->query(AccountRepository::class),
+                $c->query(TransactionManager::class)
+            );
+        });
+
+        $context->registerService(PurchaserResolver::class, function ($c) {
+            return new PurchaserResolver(
+                $c->query(RoleAssignmentRepository::class),
+                $c->query(AccountRepository::class),
+                $c->query(CurrencyRepository::class),
+                $c->query(CostCenterRepository::class)
+            );
+        });
+
+        $context->registerService(DeterministicSeeder::class, function ($c) {
+            return new DeterministicSeeder(
+                $c->query(CostCenterRepository::class),
+                $c->query(ExpenseTypeRepository::class)
+            );
+        });
+
+        $context->registerService(SeedOrchestrator::class, function ($c) {
+            return new SeedOrchestrator(
+                $c->query(PurchaserResolver::class),
+                $c->query(DeterministicSeeder::class),
+                $c->query(SheetService::class),
+                $c->query(TransactionService::class),
+                $c->query(IUserSession::class),
+                $c->query(IUserManager::class),
+                $c->query(TransactionManager::class)
+            );
+        });
+
+        $context->registerService(EvidenceCleanupManager::class, function ($c) {
+            return new EvidenceCleanupManager(
+                $c->query(IAppData::class),
+                $c->query(DatabaseConnection::class),
+                $c->query(TransactionManager::class)
+            );
+        });
+
+        $context->registerService(QuarantineManager::class, function ($c) {
+            return new QuarantineManager(
+                $c->query(SharedAdvisoryLock::class),
+                $c->query(ConfigReader::class),
+                $c->query(ConfigWriter::class)
+            );
+        });
+
+        $context->registerService(ResetSeedServiceInterface::class, function ($c) {
+            return new ResetSeedService(
+                $c->query(EnvironmentGate::class),
+                $c->query(SharedAdvisoryLock::class),
+                $c->query(OperationalInventory::class),
+                $c->query(FinancialZeroState::class),
+                $c->query(SeedOrchestrator::class),
+                $c->query(EvidenceCleanupManager::class),
+                $c->query(QuarantineManager::class),
+                $c->query(DatabaseConnection::class),
+                $c->query(TransactionManager::class)
             );
         });
     }

@@ -11,6 +11,8 @@ use OCA\PettyCash\Application\Account\AccountAdministrationService;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\TransactionManager;
 use OCA\PettyCash\Application\Port\UserDirectory;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\StaleRecordVersion;
 use OCA\PettyCash\Domain\Account\Repository\AccountRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
@@ -36,7 +38,13 @@ final readonly class SheetService
          * give provisioning two homes, and the one without the duplicate-key handling would lose a race
          * the other one survives.
          */
-        private AccountAdministrationService $accountAdministration
+        private AccountAdministrationService $accountAdministration,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation; internal seed calls reuse the
+         * already-held exclusive ownership via lock nesting.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -64,9 +72,13 @@ final readonly class SheetService
      */
     public function createSheet(string $title, ?string $accountId = null): ExpenseSheet
     {
-        $ownerUid = $this->currentUser->uid();
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $ownerUid = $this->currentUser->uid();
 
-        $account = ($accountId === null || trim($accountId) === '')
+            $account = ($accountId === null || trim($accountId) === '')
             // No choice offered, so FR-020 decides. A blank string is treated as "none" rather than as a
             // public id, because `trim($accountId) === ''` is exactly how an omitted field arrives from a
             // client that sent an empty input.
@@ -97,6 +109,9 @@ final readonly class SheetService
             $this->sheetRepository->save($sheet);
             return $sheet;
         });
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**
@@ -169,8 +184,12 @@ final readonly class SheetService
      */
     public function updateSheet(string $sheetId, string $title, int $expectedVersion): ExpenseSheet
     {
-        $ownerUid = $this->currentUser->uid();
-        $sheet = $this->sheetRepository->findByPublicId($sheetId);
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $ownerUid = $this->currentUser->uid();
+            $sheet = $this->sheetRepository->findByPublicId($sheetId);
 
         if ($sheet === null || $sheet->ownerUid !== $ownerUid) {
             throw new InvalidArgumentException('Sheet not found');
@@ -199,5 +218,8 @@ final readonly class SheetService
             $this->sheetRepository->save($sheet);
             return $sheet;
         });
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 }

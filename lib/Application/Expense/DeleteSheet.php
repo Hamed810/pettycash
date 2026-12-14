@@ -10,6 +10,8 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\PrivateFileStore;
 use OCA\PettyCash\Application\Port\TransactionManager;
+use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\StaleRecordVersion;
 use OCA\PettyCash\Domain\Evidence\Repository\EvidenceRepository;
 use OCA\PettyCash\Domain\Expense\Repository\ExpenseSheetRepository;
@@ -71,6 +73,11 @@ final class DeleteSheet
         private readonly PrivateFileStore $fileStore,
         private readonly TransactionManager $transactionManager,
         private readonly IdempotencyService $idempotencyService,
+        /**
+         * Operational lock (T065). Required: a nullable dependency would silently disable protection.
+         * The shared advisory lock is acquired for the entire mutation.
+         */
+        private SharedAdvisoryLock $sharedAdvisoryLock,
     ) {}
 
     /**
@@ -80,7 +87,11 @@ final class DeleteSheet
      */
     public function execute(string $sheetId, string $commandId, int $expectedVersion): void
     {
-        $actorUid = $this->currentUser->uid();
+        if (!$this->sharedAdvisoryLock->acquireShared()) {
+            throw new ConcurrencyException('A reset/seed operation is in progress. Try again later.');
+        }
+        try {
+            $actorUid = $this->currentUser->uid();
         // FR-084 replay safety, and deliberately **not** the exemption `DELETE /transactions/{id}`
         // claims. That operation treats a draft-row delete as repeatable because the second attempt has
         // nothing left to remove. A sheet delete is different: without this gate a retried command
@@ -105,6 +116,9 @@ final class DeleteSheet
             },
             204
         );
+        } finally {
+            $this->sharedAdvisoryLock->release();
+        }
     }
 
     /**

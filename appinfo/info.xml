@@ -62,6 +62,9 @@
     -->
     <commands>
         <command>OCA\PettyCash\Command\DevSeedSheetsCommand</command>
+        <command>OCA\PettyCash\Command\ResetCommand</command>
+        <command>OCA\PettyCash\Command\SeedCommand</command>
+        <command>OCA\PettyCash\Command\ResetSeedCommand</command>
     </commands>
 
     <!--

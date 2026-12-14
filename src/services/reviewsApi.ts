@@ -11,6 +11,8 @@ import type {
 	SeniorSheetListRow,
 	FinanceSheetQueueItem,
 	FinanceSheetReview,
+	Revision,
+	AuditEvent
 } from '@/types/api'
 
 export interface QueueParams {
@@ -267,6 +269,20 @@ export async function fetchAllReturnsQueue(pageSize = 100): Promise<TransactionP
 
 export async function fetchTransactionForReview(transactionId: string): Promise<TransactionDetail> {
   return ocs<TransactionDetail>(`/transactions/${transactionId}`)
+}
+
+/** `GET /transactions/{id}/revisions` — the transaction's immutable revisions. Read-only. */
+export async function fetchRevisions(transactionId: string): Promise<Revision[]> {
+  return ocs<Revision[]>(`/transactions/${encodeURIComponent(transactionId)}/revisions`)
+}
+
+/** `GET /transactions/{id}/audit` — one page of the transaction's audit events. Read-only. */
+export async function fetchAudit(transactionId: string): Promise<AuditEvent[]> {
+  // The endpoint answers `AuditPage` (`{ items, total, page, pageSize }`), not a bare array.
+  // RevisionHistory groups these events by revision id, so a page object passed through as if
+  // it were an array made the component throw while rendering the history.
+  const page = await ocs<{ items?: AuditEvent[] }>(`/transactions/${encodeURIComponent(transactionId)}/audit?page=1&pageSize=100`)
+  return page.items ?? []
 }
 
 export async function recordDecision(

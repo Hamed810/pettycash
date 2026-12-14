@@ -82,12 +82,23 @@ function hasDiff(event: AuditEvent): boolean {
 .audit-timeline__diff {
 	flex-basis: 100%;
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
+	min-width: 0;
 }
 
 .audit-timeline__diff pre {
 	margin: 0;
 	font-size: var(--font-size-floor);
+
+	/* Audit payloads are single-line JSON. Without wrapping, every event carrying a
+	   payload stretched the page to its full min-content width, so the audit surface
+	   could not be used at 390px (T048). */
+	flex: 1 1 100%;
+	min-width: 0;
+	max-width: 100%;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .audit-timeline__empty {
