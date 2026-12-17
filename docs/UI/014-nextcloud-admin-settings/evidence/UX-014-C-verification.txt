@@ -1,0 +1,6 @@
+Node --check: 03-expense-types-currencies/app.js — PASS
+Chromium (Playwright set_content, self-contained preview): PASS
+- Expense paging, search, filters, immutable title, dirty form, update/history, deactivate/reactivate, duplicate refusal, create.
+- Currency code/scale locks, whitespace refusal, simulated audit failure, save/history, activation, create.
+- Loading, empty, retry, forbidden, RTL/dark, 390px mobile document width, navigation to approved A/B, no uncaught page errors.
+File URL navigation was blocked by the test environment; inline HTML content was used instead. No live integration or authorization testing was performed.
