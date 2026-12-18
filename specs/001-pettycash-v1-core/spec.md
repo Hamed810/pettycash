@@ -876,7 +876,7 @@ of all primary workflow actions.
 - **FR-012**: Administrators MUST be able to create, update, activate, and deactivate expense types,
   including whether a type requires specific evidence.
 - **FR-013**: Administrators MUST be able to manage supported currencies and currency-specific
-  petty-cash accounts for users.
+  petty-cash accounts for users. Default IRR currency-level protection (Feature 014, D-014-12): the default Iranian Rial (IRR) currency code is immutable, its decimal precision remains zero, and deactivation of the default IRR currency definition is prohibited; these restrictions are enforced server-authoritatively and the administrative interface explains restricted operations. This currency-level protection is distinct from individual rial account deactivation/reactivation, which remains governed by existing canonical account rules; authorized administrators may deactivate individual rial accounts and reactivate eligible existing rial accounts, with account identity, financial movements, balances, and historical records preserved. The currency-level deactivation prohibition does not apply to individual rial accounts. Settlement, provisioning, funding, and financial posting rules are unchanged.
 - **FR-014**: Every user MUST have a default active rial petty-cash account **except where an
   administrator has deactivated it**, and MAY have additional active accounts, each with its own
   currency, balance, and movement history. Deactivation is a deliberate, audited act (FR-017) whose

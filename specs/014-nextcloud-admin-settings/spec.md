@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: Native Nextcloud Administration Settings workspace for petty cash configuration (Feature 014). Seven internal sections (Overview, Cost Centers, Finance Managers, Expense Types, Currencies, Petty Cash Accounts, Configuration Audit), eight user stories (US1–US8), eight approved architecture decisions (D-014-01 to D-014-08), ten classified technical gaps (GAP-01 to GAP-10), explicit exclusions, and required acceptance scenarios. Both product clarifications (GAP-08 via D-014-07, GAP-09 via D-014-08) are resolved. Specification and quality checklist only; no implementation.
+**Input**: User description: Native Nextcloud Administration Settings workspace for petty cash configuration (Feature 014). Seven internal sections (Overview, Cost Centers, Finance Managers, Expense Types, Currencies, Petty Cash Accounts, Configuration Audit), eight user stories (US1–US8), thirteen approved architecture decisions (D-014-01 to D-014-13), ten classified technical gaps (GAP-01 to GAP-10), explicit exclusions, required acceptance scenarios, and the approved Revision 5 visual design baseline (docs/UI/014-nextcloud-admin-settings/). Both product clarifications (GAP-08 via D-014-07, GAP-09 via D-014-08) are resolved. Specification and quality checklist only; no implementation.
 
 ---
 
@@ -56,7 +56,7 @@ This specification preserves and explicitly references the following established
 - **FR-001 and FR-002**: administration and funding navigation.
 - **FR-004 and FR-005**: navigation and existing route compatibility.
 - **FR-006 and FR-007**: authorization separation and RTL responsiveness.
-- Moving configuration into Nextcloud Administration Settings affects these existing navigation and direct-route requirements; required amendments are documented in §7.3 (existing specifications are not modified during this mission).
+- Moving configuration into Nextcloud Administration Settings affects these existing navigation and direct-route requirements; the approved Feature 004 amendment is documented in §7.3 and applied to `specs/004-in-app-navigation/spec.md` in this mission (existing route names and paths are preserved; authorization-aware destination handling is added).
 
 ### 2.4 Feature 008 — Finance manager account management (`specs/008-finance-manager-account-management`)
 
@@ -134,8 +134,12 @@ An administrator manages finance assignments through a searchable, paginated dir
 
 1. **Given** the Finance Managers section, **When** the administrator assigns a finance manager, **Then** the assignment is recorded with user identity, validity period, and status.
 2. **Given** an active finance assignment, **When** the administrator revokes it, **Then** the historical ended assignment is preserved and not overwritten.
-3. **Given** a revoked assignment, **When** the administrator reappoints the user, **Then** a new assignment is created and historical attribution remains intact.
+3. **Given** an inactive assignment whose validity period still covers today, **When** the administrator reappoints the same user, **Then** the existing assignment is reactivated by updating the same record and no duplicate effective assignment is created; **Given** an assignment whose validity period has ended, **When** the administrator reappoints the user, **Then** a new assignment is created and the historical ended assignment remains intact with its attribution unchanged.
 4. **Given** the assignment directory, **When** it is searched and paginated, **Then** active, inactive, historical, expired, and future assignments are shown with correct status.
+5. **Given** a future finance assignment, **When** the administrator edits it by its stable existing identity, **Then** only that assignment record is modified and the currently effective assignment is not accidentally changed.
+6. **Given** a future finance assignment edit, **When** it is submitted, **Then** no unintended duplicate assignment is created and the required change explanation is recorded.
+7. **Given** a future finance assignment whose validity period has not yet begun, **When** it is viewed or listed, **Then** it does not grant effective Finance Manager permissions.
+8. **Given** the Finance Managers section, **When** revocation and reappointment are performed, **Then** the shared Finance review queue behavior remains unchanged.
 
 ---
 
@@ -228,6 +232,7 @@ An administrator views an administration overview presenting configuration infor
 1. **Given** the Overview section, **When** it renders, **Then** it shows active cost centers, currently valid Finance Managers, active expense types, active currencies, account holders, active and inactive accounts, recent authorized configuration changes, and navigation to sections.
 2. **Given** an attention item such as approaching assignment expiry, **When** it is shown, **Then** it is informational only and triggers no automatic change to roles, accounts, or workflows.
 3. **Given** a count beyond one result page, **When** it is displayed, **Then** it reflects the authoritative complete dataset, not a limited result-page count.
+4. **Given** cost centers and finance assignments approaching the end of their validity within the fixed 30-day look-ahead window, **When** the overview renders, **Then** they appear as informational expiry attention items; records without an expiry date do not generate warnings and already expired records are not misrepresented as approaching expiry; attention items may navigate to the corresponding authorized administrative details and trigger no automatic change.
 
 ---
 
@@ -292,28 +297,35 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
 
 - **FR-014-040**: The system MUST provide a searchable and paginated finance assignment directory.
 - **FR-014-041**: Active, inactive, historical, expired, and future assignments MUST be presented with user identity, validity period, and assignment status.
-- **FR-014-042**: Finance assignments MUST be creatable, modifiable, revocable, and reappointable.
+- **FR-014-042**: Finance assignments MUST be creatable, modifiable, revocable, and reappointable. An inactive assignment whose validity period still permits reactivation is reactivated by updating the same assignment record; an ended assignment is preserved historically and reappointment creates a new assignment; historical ended assignments MUST NOT be overwritten.
 - **FR-014-043**: Required change explanations MUST be recorded for assignment changes.
 - **FR-014-044**: Configuration history MUST be shown for finance assignments.
-- **FR-014-045**: The existing assignment lifecycle (upsert and revocation semantics; historical ended assignments preserved) MUST be reused; no replacement assignment lifecycle MUST be introduced.
+- **FR-014-045**: The existing assignment lifecycle (upsert and revocation semantics; historical ended assignments preserved) MUST be reused; no replacement assignment lifecycle MUST be introduced. Reappointment MUST NOT create unintended duplicate effective assignments, and historical transaction decisions and actor attribution MUST remain unchanged.
 - **FR-014-046**: The shared Finance review queue MUST be preserved.
 - **FR-014-047**: No cost-center-specific, currency-specific, or purchaser-specific Finance Managers MUST be introduced.
 - **FR-014-048**: No approval limits, custom roles, or custom permission definitions MUST be introduced.
 - **FR-014-049**: Nextcloud-compatible user selection MUST be used for Finance Manager assignment instead of manual user identifier entry; host-user validation and server-side authorization MUST be preserved; no new identity directory or unrestricted user lookup MUST be introduced.
+
+#### Future assignments (D-014-10)
+
+- **FR-014-073**: Administrative modification of a future finance assignment MUST target the exact assignment selected by the administrator using its stable existing identity.
+- **FR-014-074**: Editing a future finance assignment MUST NOT modify the currently effective assignment.
+- **FR-014-075**: Editing a future finance assignment MUST NOT create unintended duplicate assignments.
+- **FR-014-076**: A future finance assignment MUST NOT grant effective Finance Manager permissions before its validity begins. Existing assignment validity and authorization rules remain authoritative; modification MUST preserve required audit explanations and historical records.
 
 ### 4.4 US4 — Expense Type Administration
 
 - **FR-014-050**: The system MUST provide a searchable and filterable expense type directory.
 - **FR-014-051**: Active and inactive expense types MUST be presented.
 - **FR-014-052**: Title, description, and evidence requirement MUST be shown for each expense type.
-- **FR-014-053**: Expense types MUST be creatable and supported-editable.
-- **FR-014-054**: Expense types MUST be activatable and deactivatable.
+- **FR-014-053**: Expense types MUST be creatable and supported-editable. Administrative editing and activation MUST affect only the selected expense type record, identified by its stable existing identity rather than solely by its display title.
+- **FR-014-054**: Expense types MUST be activatable and deactivatable. Activation or deactivation affects only the selected expense type record; historical transaction associations MUST remain unchanged.
 - **FR-014-055**: Authorized configuration history MUST be shown for expense types.
 - **FR-014-056**: Required change explanations under existing requirements MUST be recorded.
 - **FR-014-057**: Historical transaction information referencing expense types MUST be preserved.
 - **FR-014-058**: Receipt validation and correction/resubmission rules MUST be preserved.
-- **FR-014-059**: No expense type identifier changes or renaming semantics MUST be introduced without separate approval.
-- **FR-014-060**: Inactive expense types MUST remain unavailable for new purchaser selections.
+- **FR-014-059**: Expense type titles MUST remain immutable after creation. No expense type identifier changes or renaming semantics MUST be introduced without separate approval. Existing permitted reuse of a title after an earlier expense type with that title becomes inactive is preserved; reactivation MUST be refused when another active expense type already holds the same title under existing canonical title-comparison rules.
+- **FR-014-060**: Inactive expense types MUST remain visible to authorized administrators but MUST remain unavailable for new purchaser selections. Historical configuration audit records that lack an unambiguous entity identity MUST NOT be assigned to a specific expense type by inference.
 
 ### 4.5 US5 — Currency Administration
 
@@ -324,11 +336,17 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
 - **FR-014-065**: Configuration history MUST be shown for currencies.
 - **FR-014-066**: Clear explanations of restricted operations MUST be provided.
 - **FR-014-067**: Currency code MUST remain immutable after creation.
-- **FR-014-068**: Existing default rial protections MUST be preserved.
+- **FR-014-068**: Default rial protections are preserved at two distinct levels. Currency level (D-014-12): the default Iranian Rial (IRR) currency code is immutable, its decimal precision remains zero, and deactivation of the default IRR currency definition is prohibited; these restrictions are enforced server-authoritatively and the administrative interface explains restricted operations. Account level: authorized administrators may deactivate individual rial accounts and reactivate eligible existing rial accounts according to existing canonical account rules; account identity, financial movements, balances, and historical records remain preserved. The currency-level deactivation prohibition does not apply to individual rial accounts.
 - **FR-014-069**: Decimal precision MUST NOT be changeable when recorded financial amounts would be affected.
 - **FR-014-070**: No exchange rates, currency conversion, or cross-currency monetary aggregation MUST be introduced.
 - **FR-014-071**: Any currency creation or actual currency configuration change — including editing supported currency attributes, activation, and deactivation — MUST require a meaningful, non-empty change explanation. Whitespace-only explanations are invalid. Validation is server-authoritative. The explanation is recorded in the existing authoritative configuration audit stream together with actor identity, timestamp, entity identity, operation, and applicable previous and new values. Currency configuration changes and their required audit records are atomic; if audit recording fails, the configuration mutation is not finalized. Historical currency audit records without explanations remain unchanged and are presented honestly as unavailable or not recorded (D-014-08; GAP-09 resolved directionally; the future currency contract amendment is approved in principle, API contract changes remain outside this mission).
 - **FR-014-072**: Change explanations MUST NOT be fabricated.
+
+#### Default IRR currency-level protection (D-014-12)
+
+- **FR-014-077**: The default Iranian Rial (IRR) currency code is immutable and MUST NOT be changed by any administrative operation.
+- **FR-014-078**: The default IRR currency decimal precision remains zero and MUST NOT be changed; deactivation of the default IRR currency definition is prohibited.
+- **FR-014-079**: Default IRR currency restrictions are enforced server-authoritatively; the administrative interface MUST explain restricted operations. Account-level rial deactivation/reactivation remains governed by existing canonical account rules and is not subject to the currency-level prohibition. Settlement, provisioning, funding, and financial posting rules are unchanged.
 
 ### 4.6 US6 — Petty Cash Account Administration
 
@@ -367,9 +385,9 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
 ### 4.8 US8 — Configuration Overview
 
 - **FR-014-111**: The overview MUST show active cost centers, currently valid Finance Managers, active expense types, active currencies, account holders, active and inactive accounts, recent authorized configuration changes, and navigation to corresponding sections.
-- **FR-014-112**: Supplementary lower-priority capabilities MAY include approaching assignment expiry, approaching cost center expiry, configuration completeness warnings, and installed application version.
+- **FR-014-112**: Supplementary lower-priority capabilities MAY include approaching assignment expiry and approaching cost center expiry using a fixed 30-calendar-day look-ahead window, configuration completeness warnings, and installed application version. The 30-day window is an approved product rule, not an unresolved design assumption. Records without an expiry date MUST NOT generate expiry warnings; already expired records MUST NOT be misrepresented as approaching expiry.
 - **FR-014-113**: All counts MUST use clear definitions and authoritative complete datasets; no limited result-page count MUST be presented as a system-wide total.
-- **FR-014-114**: Attention items MUST be informational only; no automatic changes to roles, accounts, or workflows MUST be introduced.
+- **FR-014-114**: Attention items are informational only and identify currently relevant cost centers and Finance Manager assignments approaching the end of their validity within the approved 30-day window, using authoritative application date and validity semantics. Attention items MAY navigate to the corresponding authorized administrative details. No automatic changes to assignments, accounts, cost centers, permissions, or workflows occur; no configurable warning-window settings page is introduced.
 - **FR-014-115**: No financial analytics, transaction-stage monitoring, or workflow decision actions MUST be introduced.
 
 ### 4.9 Cross-cutting authorization and preservation
@@ -387,9 +405,9 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
 - **Administration section**: one of Overview, Cost Centers, Finance Managers, Expense Types, Currencies, Petty Cash Accounts, Configuration Audit.
 - **Cost center**: a configurable cost center with code, name, description, validity, and current manager/senior manager assignments.
 - **Cost center / senior manager assignment**: a time-bounded assignment of a user to manage a cost center, with historical attribution preserved.
-- **Finance manager assignment**: a time-bounded assignment of a user as Finance Manager, with upsert/revocation semantics and historical ended assignments preserved.
-- **Expense type**: a purchaser-facing expense type with title, description, evidence requirement, and active/inactive status.
-- **Currency**: a currency with code (immutable), name, decimal precision, and active/inactive status; default rial protections apply.
+- **Finance manager assignment**: a time-bounded assignment of a user as Finance Manager, with upsert/revocation semantics; an inactive assignment whose validity period still permits reactivation is updated in place, an ended assignment is preserved historically and reappointment creates a new assignment, and historical ended assignments are not overwritten.
+- **Expense type**: a purchaser-facing expense type with a stable existing identity, title (immutable after creation), description, evidence requirement, and active/inactive status; inactive types remain visible to administrators but unavailable to purchasers, and reactivation is refused when another active type holds the same title.
+- **Currency**: a currency with code (immutable), name, decimal precision, and active/inactive status; default rial protections apply. The default Iranian Rial (IRR) currency definition is currency-level protected: its code is immutable, its decimal precision remains zero, and its deactivation is prohibited, enforced server-authoritatively; this is distinct from individual rial account deactivation/reactivation, which remains governed by existing canonical account rules.
 - **Petty cash account**: a holder- and currency-specific account with identity, status, authorized balance, and authorized ledger; one per user-and-currency.
 - **Configuration audit record**: a read-only record of an authorized configuration change with timestamp, actor, entity, operation, explanation, previous value, and new value.
 - **Change explanation**: a required, non-fabricated explanation accompanying a sensitive configuration change.
@@ -407,9 +425,9 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
 - **SC-014-004**: 100% of cost center edits prepopulate existing values; 0 edits accidentally clear existing manager or description values.
 - **SC-014-005**: 100% of manager reassignments preserve historical decision attribution; 0 historical decisions are reattributed.
 - **SC-014-006**: 100% of inactive, expired, or future-valid cost centers and expense types visible to administrators are not selectable in purchaser workflows.
-- **SC-014-007**: 100% of finance assignment revocations and reappointments preserve historical assignments; 0 historical assignments are overwritten.
+- **SC-014-007**: 100% of finance assignment revocations preserve historical assignments; inactive-but-valid assignments are reactivated by updating the same record; ended assignments are reappointed as new assignments; 0 historical assignments are overwritten and 0 unintended duplicate effective assignments are created.
 - **SC-014-008**: 100% of currency decimal-precision changes that would affect recorded amounts are blocked; 0 unauthorized precision changes succeed.
-- **SC-014-009**: 100% of default rial account protections are preserved; 0 default rial violations occur.
+- **SC-014-009**: 100% of default rial account-level protections are preserved: administrators may deactivate individual rial accounts and reactivate eligible existing rial accounts, with account identity, financial movements, balances, and historical records preserved; 0 default rial account violations occur. This is distinct from the currency-level default IRR prohibition (SC-014-025).
 - **SC-014-010**: 100% of multi-currency holders can have their accounts activated/deactivated with movements preserved; 0 unauthorized cross-owner account accesses through personal-account surfaces succeed; 0 authorized administrator-scoped directory accesses to another holder's account are wrongly denied.
 - **SC-014-011**: Existing administrator and Finance Manager recharge behavior is unchanged; settlement behavior when an account becomes inactive is preserved.
 - **SC-014-012**: Administrative counts reflect authoritative complete datasets beyond one result page; 0 page-limited counts are presented as system-wide totals.
@@ -423,6 +441,10 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
 - **SC-014-020**: The overview's attention items are informational only; 0 automatic changes to roles, accounts, or workflows are triggered.
 - **SC-014-021**: 100% of currency creation and actual currency configuration changes require a non-empty change explanation; 0 currency changes succeed with a missing or whitespace-only explanation.
 - **SC-014-022**: 100% of currency mutations are atomic with their configuration audit records; 0 currency mutations are finalized when audit recording fails.
+- **SC-014-023**: 100% of future finance assignment edits target the exact record selected by its stable identity; 0 edits modify the currently effective assignment or create unintended duplicates; 0 future assignments grant effective Finance Manager permissions before their validity begins.
+- **SC-014-024**: 100% of expense type edits and activations affect only the selected record; expense type titles are immutable; 0 reactivations succeed when another active type holds the same title; 0 historical transaction associations are altered.
+- **SC-014-025**: 100% of default IRR currency-level protections hold: the IRR code is immutable, its decimal precision remains zero, and its deactivation is prohibited, enforced server-authoritatively with the administrative interface explaining restricted operations; 0 individual rial accounts are subject to the currency-level deactivation prohibition.
+- **SC-014-026**: 100% of overview expiry attention items cover only cost centers and finance assignments within the fixed 30-day look-ahead window using authoritative date and validity semantics; 0 records without an expiry date generate warnings; 0 already expired records are misrepresented as approaching expiry; 0 automatic changes to assignments, accounts, cost centers, permissions, or workflows are triggered.
 
 ---
 
@@ -436,6 +458,8 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
 - "Authorized" means existing role- and scope-based visibility enforced server-side; this feature widens no visibility.
 - No application tests, builds, runtime probes, browser tests, or implementation occur in this specification-only batch.
 - Technical integration classes and frontend entry points for native Nextcloud administration belong to a subsequent technical plan and are out of scope here.
+- Feature 004 navigation amendment (FR-001–FR-007) is applied to `specs/004-in-app-navigation/spec.md` in this mission; no router source, route registration, or application navigation component is modified.
+- Feature 001 FR-013 is amended only for the default IRR currency-level protection (D-014-12); no account-level deactivation prohibition is applied to individual rial accounts.
 
 ---
 
@@ -468,7 +492,7 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
 
 ### 7.3 Required amendments
 
-- **Feature 004 (`specs/004-in-app-navigation`)**: Moving configuration into Nextcloud Administration Settings affects existing navigation and direct-route requirements (FR-001, FR-002, FR-004, FR-005) and authorization separation/RTL responsiveness (FR-006, FR-007). The approved navigation behavior is documented here; existing specifications are NOT modified during this mission. The exact route compatibility and navigation amendments belong to the subsequent technical plan and require owner approval before any existing specification is amended.
+- **Feature 004 (`specs/004-in-app-navigation`)**: Moving configuration into Nextcloud Administration Settings affects existing navigation and direct-route requirements (FR-001, FR-002, FR-004, FR-005) and authorization separation/RTL responsiveness (FR-006, FR-007). Feature 004 is amended in this mission (§7.3 of Feature 004's spec.md). Existing route names, paths, and direct-URL behavior are preserved; authorization-aware destination handling is added; navigation does not expand authorization. GAP-07 is classified as documentation conflict resolved, navigation implementation still pending.
 
   **Approved navigation behavior:**
   - Native configuration access for authorized Nextcloud administrators: the Petty Cash administration entry opens from Nextcloud Administration Settings; in-app administration navigation (Feature 004) targets the native destination for authorized Nextcloud administrators.
@@ -478,7 +502,9 @@ Functional requirements are user- and outcome-facing (WHAT), individually testab
   - Authorization-aware compatibility for existing administrative routes and bookmarks: existing route names, paths, and direct-URL behavior are preserved; links and bookmarks remain compatible with existing administration routes, and all requests remain server-authorized (FR-005, FR-006, FR-014-006, FR-014-200).
   - No unintended authorization expansion: navigation adds discoverability only; hidden links grant no access, shown links bypass no server-side role/scope check, and no new role or permission subsystem is introduced (FR-006, FR-014-201).
 
-  **Amendment intent for Feature 004 (not modified in this mission):** FR-001 and FR-002 are amended so the administration entry denotes the native Nextcloud Administration Settings workspace reachable by authorized Nextcloud administrators (in-app visibility gated to Nextcloud administrator status, not to an internal Pettycash Administrator assignment); FR-004 and FR-005 are confirmed as requiring preservation of existing routes and visible return paths; FR-006 and FR-007 are confirmed as requiring navigation to remain a non-authorization mechanism with RTL/LTR usability. Owner approval is required before Feature 004 is amended.
+  **Amendment to Feature 004:** FR-001 and FR-002 are amended so the administration entry denotes the native Nextcloud Administration Settings workspace reachable by authorized Nextcloud administrators (in-app visibility gated to Nextcloud administrator status, not to an internal Pettycash Administrator assignment); FR-004 and FR-005 are confirmed as requiring preservation of existing routes and visible return paths; FR-006 and FR-007 are confirmed as requiring navigation to remain a non-authorization mechanism with RTL/LTR usability. Acceptance scenarios are updated accordingly. No router source, route registration, or application navigation component is modified.
+
+- **Feature 001 (`specs/001-pettycash-v1-core`)**: FR-013 is amended only for the default IRR currency-level protection (D-014-12): the default Iranian Rial currency code is immutable, its decimal precision remains zero, and its deactivation is prohibited at the currency level, enforced server-authoritatively. Account-level rial deactivation/reactivation remains governed by existing canonical account rules and is not subject to the currency-level prohibition. Settlement, provisioning, funding, and financial posting rules are unchanged.
 
 - No other existing specification requires amendment to admit this feature. Any future amendment that would change an established requirement must go through the constitution's change process and is out of scope for this batch.
 
@@ -494,6 +520,11 @@ The following architecture decisions govern this feature and remain in force:
 - **D-014-06 (Configuration-only overview)**: The overview is configuration-only; business workflow monitoring, financial analytics, transaction processing, and review queues remain outside (FR-014-111–115).
 - **D-014-07 (Administrative Authority Separation)**: Access to native Nextcloud Administration Settings is restricted to authorized Nextcloud system administrators; a Pettycash internal Administrator assignment does not automatically grant it; existing legitimate internal Administrator capabilities remain available in the main application; neither platform Administrator status nor internal Administrator assignment alone grants transaction authority beyond existing canonical authorization rules; server-authoritative authorization remains mandatory (FR-014-012, FR-014-200–205).
 - **D-014-08 (Mandatory Currency Change Explanation)**: Currency creation and actual currency configuration changes (editing supported attributes, activation, deactivation) require a meaningful, non-empty, server-authoritative change explanation recorded atomically in the existing configuration audit stream; if audit recording fails the mutation is not finalized; historical records without explanations remain unchanged and are presented honestly; the future currency contract amendment is approved in principle, API contract changes remain outside this mission (FR-014-071, FR-014-072).
+- **D-014-09 (Finance Assignment Lifecycle Preservation)**: Preserve the existing Finance Manager assignment lifecycle. An inactive assignment whose validity period still permits reactivation is reactivated by updating the same assignment; an ended assignment is preserved historically and reappointment creates a new assignment; historical ended assignments are not overwritten; historical transaction decisions and actor attribution remain unchanged; existing assignment audit records remain preserved; reappointment does not create unintended duplicate effective assignments; existing shared Finance review queue behavior remains unchanged (FR-014-042, FR-014-045, US3 scenario 3, SC-014-007). Distinct inactive, expired, ended, current, and future-valid assignments according to canonical semantics. No replacement assignment lifecycle is introduced.
+- **D-014-10 (Stable-Identity Administration of Future Assignments)**: Finance Manager assignments with future validity support authorized administrative editing by stable existing identity. Administrative modification targets the exact assignment selected by the administrator using its stable existing identity; editing a future assignment does not modify the currently effective assignment or create unintended duplicates; existing validity and authorization rules remain authoritative; modification preserves required audit explanations and historical records; future assignments do not grant effective Finance Manager permissions before validity begins (FR-014-073–076, US3 acceptance scenarios 5–8, SC-014-023). Independently testable functional requirements and acceptance scenarios are added. No new database identifiers or migrations are prescribed; any necessary future contract extension is recorded as a planning dependency. No contract or implementation change is made in this mission.
+- **D-014-11 (Stable Expense Type Identity)**: Administrative operations on expense types identify the exact existing expense type record rather than relying solely on its display title. Existing expense type identities are preserved; titles remain immutable after creation; historical records remain preserved; inactive types remain visible to authorized administrators; permitted reuse of a title after an earlier type with that title becomes inactive is preserved; reactivation is refused when another active type already holds the same title under existing canonical title-comparison rules; editing and activation affect only the selected record; historical transaction associations remain unchanged; historical audit records lacking an unambiguous entity identity are not assigned to a specific expense type by inference (FR-014-053–060, US4, GAP-03 documentation-resolved, SC-014-024). Stable-identity administrative operations are documented as a future requirement without modifying the API contract or database schema.
+- **D-014-12 (Default Rial Currency Protection)**: Distinguish the default Iranian Rial currency definition from an individual user's rial-denominated account. Currency level: the default IRR currency code is immutable, its decimal precision remains zero, and its deactivation is prohibited, enforced server-authoritatively; the administrative interface explains restricted operations. Account level: administrators may deactivate individual rial accounts and reactivate eligible existing rial accounts per existing canonical rules; account identity, movements, balances, and history are preserved; inactive default-account protections remain in force; no direct balance editing or physical account deletion is introduced (FR-014-068, FR-014-077–079, US5, Feature 001 FR-013 amendment, SC-014-009, SC-014-025). Settlement, provisioning, funding, and financial posting rules are unchanged.
+- **D-014-13 (Configuration Expiry Attention Window)**: The configuration overview includes informational expiry attention items using a fixed 30-calendar-day look-ahead window. Currently relevant cost centers and Finance Manager assignments approaching the end of their validity within the approved window are identified using authoritative application date and validity semantics; records without an expiry date do not generate warnings; already expired records are not misrepresented as approaching expiry; attention items are informational only and may navigate to authorized administrative details; no automatic changes to assignments, accounts, cost centers, permissions, or workflows occur; no configurable warning-window settings page is introduced (FR-014-112, FR-014-114, US8 scenario 4, SC-014-026). The approved 30-day window is no longer described as an unresolved design assumption.
 
 ---
 
@@ -529,14 +560,14 @@ The following ten technical gaps are recorded separately from the functional req
 |-----|---------|----------------|
 | GAP-01 | Cost center listing returns active centers valid on the requested date; administrative visibility needs the full authorized lifecycle. | New requirement |
 | GAP-02 | Cost center editing initializes manager fields and description with empty values; assess against canonical update requirements. | Existing requirement defect |
-| GAP-03 | Expense type listing returns active types; title-based update behavior needs assessment for inactive type reactivation. | Contract gap |
+| GAP-03 | Expense type listing returns active types; title-based update behavior needs assessment for inactive type reactivation. | Contract gap — documentation resolved by D-014-11 (Stable Expense Type Identity): administrative operations identify the exact existing expense type record by stable identity rather than solely by display title; titles immutable; inactive types remain visible to administrators; permitted title reuse after inactivation preserved; reactivation refused when another active type holds the same title; historical associations unchanged; audit records lacking unambiguous entity identity are not assigned to an expense type by inference. Stable-identity administrative operations are documented as a future requirement; API contract and database schema unchanged. Not implemented. |
 | GAP-04 | Currency listing returns active currencies only; administrative visibility needs inactive currencies. | New requirement |
 | GAP-05 | Personal account listing is restricted to the authenticated owner; an administrator-scoped directory is needed without weakening ownership authorization. | New requirement |
 | GAP-06 | The configuration audit workspace needs a suitable authorized read surface over existing configuration audit records. | New requirement |
-| GAP-07 | Moving configuration into Nextcloud Administration Settings affects existing navigation and direct-route requirements in Feature 004. | Cross-feature conflict |
-| GAP-08 | Pettycash administrator assignments and native Nextcloud administrator access may not be equivalent; preserve legitimate access and identify any required owner decision. | Product clarification — resolved by D-014-07 (Administrative Authority Separation): access to native Nextcloud Administration Settings is restricted to authorized Nextcloud system administrators; an internal Pettycash Administrator assignment does not automatically grant it; existing internal Administrator capabilities remain available in the main application. Technically unimplemented. |
-| GAP-09 | Currency mutation contracts do not expose the same change explanation input as other configuration operations; assess consistency with FR-017. | Contract gap — resolved directionally by D-014-08 (Mandatory Currency Change Explanation): the currency write contract must accept a non-empty change explanation for currency creation and actual currency changes (editing, activation, deactivation), recorded atomically in the existing configuration audit stream. The future currency contract amendment is approved in principle; API contract changes and implementation remain future planned work. Unimplemented. |
-| GAP-10 | Administrative overview counts and attention indicators need authoritative data definitions and complete aggregation. | New requirement |
+| GAP-07 | Moving configuration into Nextcloud Administration Settings affects existing navigation and direct-route requirements in Feature 004. | Cross-feature conflict — documentation conflict resolved by the Feature 004 amendment applied to `specs/004-in-app-navigation/spec.md` (FR-001–FR-007). Navigation implementation still pending; no router source, route registration, or application navigation component is modified. |
+| GAP-08 | Pettycash administrator assignments and native Nextcloud administrator access may not be equivalent; preserve legitimate access and identify any required owner decision. | Product clarification — resolved by D-014-07 (Administrative Authority Separation). Technically unimplemented. |
+| GAP-09 | Currency mutation contracts do not expose the same change explanation input as other configuration operations; assess consistency with FR-017. | Contract gap — resolved directionally by D-014-08 (Mandatory Currency Change Explanation). The future currency contract amendment is approved in principle; API contract changes and implementation remain future planned work. Unimplemented. |
+| GAP-10 | Administrative overview counts and attention indicators need authoritative data definitions and complete aggregation. | New requirement — documentation resolved by D-014-13 (Configuration Expiry Attention Window): the fixed 30-calendar-day look-ahead window is an approved product rule, not an unresolved design assumption; records without an expiry date do not generate warnings; already expired records are not misrepresented as approaching expiry; attention items are informational only. Configuration-only overview scope preserved; not implemented. |
 
 ### Clarification markers
 
@@ -578,8 +609,9 @@ The following are outside Feature 014:
 **Authorized writes for this batch (documentation only):**
 - `specs/014-nextcloud-admin-settings/spec.md` (this file).
 - `specs/014-nextcloud-admin-settings/checklists/requirements.md` (specification quality checklist).
-- `.specify/feature.json` (feature-selection metadata pointing at this feature).
+- `specs/004-in-app-navigation/spec.md` (Feature 004 navigation amendment, FR-001–FR-007, GAP-07 relationship).
+- `specs/001-pettycash-v1-core/spec.md`, limited strictly to the default IRR currency-level protection in FR-013 (D-014-12); no account-level deactivation prohibition applied to individual rial accounts.
 
-**Stop condition:** Stop after the specification and specification-quality validation. Do not proceed to clarify, plan, tasks, design creation, bug fixing, or implementation automatically. No application source changes, test changes, builds, or runtime mutations occur in this batch. All existing uncommitted work is preserved.
+**Stop condition:** Stop after the documentation alignment and validation. Do not proceed to technical planning, tasks, implementation, or Git commit. No application source changes, test changes, builds, or runtime mutations occur in this batch. All existing uncommitted work is preserved.
 
 ---

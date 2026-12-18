@@ -31,19 +31,22 @@
 - [x] User scenarios cover primary flows — Workspace access (US1), cost centers (US2), finance managers (US3), expense types (US4), currencies (US5), accounts (US6), configuration audit (US7), overview (US8).
 - [x] Feature meets measurable outcomes defined in Success Criteria — SC-014-* trace to the eight stories and cross-cutting requirements.
 - [x] No implementation details leak into specification — The requirement set (§4) is implementation-free; technical references are limited to the reuse baseline and traceability sections.
-- [x] All eight approved architecture decisions (D-014-01 to D-014-08) are represented — D-014-01 (§1.1, FR-014-001/002), D-014-02 (FR-014-027), D-014-03 (FR-014-026/092/204), D-014-04 (FR-014-086/205), D-014-05 (§8, FR-014-100–110), D-014-06 (§1.1, FR-014-111–115), D-014-07 (FR-014-012, FR-014-200–205), D-014-08 (FR-014-071, FR-014-072).
+- [x] All thirteen approved architecture decisions (D-014-01 to D-014-13) are represented — D-014-01 (§1.1, FR-014-001/002), D-014-02 (FR-014-027), D-014-03 (FR-014-026/092/204), D-014-04 (FR-014-086/205), D-014-05 (§8, FR-014-100–110), D-014-06 (§1.1, FR-014-111–115), D-014-07 (FR-014-012, FR-014-200–205), D-014-08 (FR-014-071, FR-014-072), D-014-09 (FR-014-042, FR-014-045, US3 scenario 3, SC-014-007), D-014-10 (FR-014-073–076, US3 scenarios 5–8, SC-014-023), D-014-11 (FR-014-053–060, US4, GAP-03 documentation-resolved, SC-014-024), D-014-12 (FR-014-068, FR-014-077–079, US5, Feature 001 FR-013 amendment, SC-014-009/SC-014-025), D-014-13 (FR-014-112, FR-014-114, US8 scenario 4, SC-014-026).
 - [x] All eight user stories (US1–US8) are represented (§3, §4).
 - [x] All seven administration sections are covered (§2.1/FR-014-002, §3, §4).
-- [x] All ten technical gaps (GAP-01–GAP-10) are classified (§10).
+- [x] All ten technical gaps (GAP-01–GAP-10) are classified (§10); GAP-03, GAP-07, and GAP-10 are documentation-resolved (not implemented), with implementation still pending where noted.
 - [x] All explicit exclusions are retained (§11).
 - [x] Authorization and financial invariants are preserved (FR-014-200–205, §7.2).
 - [x] Existing requirements are traced (§7.1).
-- [x] Conflicts and required amendments are explicitly documented (§7.3, Feature 004).
-- [x] Unresolved decisions are not silently assumed — resolved via owner decisions (D-014-07 for FR-014-012, D-014-08 for FR-014-071) and assumptions (§6).
+- [x] Conflicts and required amendments are explicitly documented (§7.3, Feature 004 applied; Feature 001 FR-013 amended).
+- [x] Unresolved decisions are not silently assumed — resolved via owner decisions (D-014-07 for GAP-08, D-014-08 for GAP-09, D-014-11 for GAP-03 documentation, D-014-12 for default IRR protection, D-014-13 for the 30-day window).
+- [x] No `[NEEDS CLARIFICATION]` markers remain.
+- [x] Approved visual baseline registered: docs/UI/014-nextcloud-admin-settings/ (UX-014-A through UX-014-E, Revision 5, owner-approved); visual approval distinguished from implementation acceptance.
+- [x] Readiness: specification is complete and passes the specification-quality checklist. Design completion and visual approval are out of scope for this mission (architectural approval is not final visual approval). This batch does not proceed to planning or implementation automatically.
 
 ## Notes
 
-- Validation result: **PASS (all items).** No [NEEDS CLARIFICATION] markers remain; both product clarifications (GAP-08 via D-014-07, GAP-09 via D-014-08) are resolved by owner decision and are distinguished from technical implementation completion (neither gap is implemented).
-- Cross-feature consistency: no confirmed conflict with Features 001, 002, 003, 005, 008, 011, 012, or 013; Feature 004 has a known navigation requirement conflict (GAP-07, cross-feature conflict) acknowledged as pending — Feature 004 is not modified during this mission; Feature 003 has no material dependency; Features 005 and 012 have traceability recorded (§7.1).
+- Validation result: **PASS (all items).** No [NEEDS CLARIFICATION] markers remain; both product clarifications (GAP-08 via D-014-07, GAP-09 via D-014-08) are resolved by owner decision and are distinguished from technical implementation completion (neither gap is implemented). GAP-03, GAP-07, and GAP-10 are documentation-resolved; implementation remains pending.
+- Cross-feature consistency: no confirmed conflict with Features 001, 002, 003, 005, 008, 011, 012, or 013; Feature 004 navigation amendment applied (FR-001–FR-007, GAP-07 documentation-resolved, implementation pending); Feature 001 FR-013 amended for default IRR currency-level protection only; Feature 003 has no material dependency; Features 005 and 012 have traceability recorded (§7.1).
 - Gap classifications are recorded as candidates only; no gap is implemented or silently resolved (§10).
 - Readiness: specification is complete and passes the specification-quality checklist. Design completion and visual approval are out of scope for this mission (architectural approval is not final visual approval). This batch does not proceed to planning or implementation automatically.

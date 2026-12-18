@@ -1,0 +1,150 @@
+# Feature-Local Proposed API Contract: Administrator-Scoped Configuration Reads
+
+**Feature**: 014-nextcloud-admin-settings
+**File**: `specs/014-nextcloud-admin-settings/contracts/configuration-read.yaml`
+**Status**: Proposed (planning artifact only; additive, no canonical OCS contract change)
+**Date**: 2026-12-17
+
+**Purpose**: Propose administrator-scoped read contracts for cost centers, finance assignments, expense types, currencies, accounts, configuration audit, and overview. Additive extensions to existing read surfaces where needed; existing operations reused unchanged where sufficient.
+
+---
+
+## Operation: List cost centers (administrator directory)
+
+| Field | Value |
+|-------|-------|
+| Purpose | Searchable, filterable, sortable, paginated directory of cost centers in all lifecycle states |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | search, status (active/inactive/expired/future-valid), sort, page, pageSize |
+| Response structure | Paginated list of cost center records (id, code, name, description, validFrom, validTo, status, manager, seniorManager, version) + total count |
+| Stable entity identity | costCenterId |
+| Validation | status filter values constrained to canonical lifecycle states |
+| Error semantics | 403 if unauthorized; 422 on invalid filter/sort parameters |
+| Filtering/sorting/pagination | Yes; server-authoritative pagination; total count reflects complete dataset (not page-limited) |
+| Concurrency behavior | Read-only; no locking |
+| Backward compatibility | Extends existing `configuration#costCentersIndex`; additive status/filter support |
+| Audit requirements | Read-only; not audited |
+| Relevant FR IDs | FR-014-020, FR-014-021, FR-014-022, GAP-01 |
+
+## Operation: List finance assignments (administrator directory)
+
+| Field | Value |
+|-------|-------|
+| Purpose | Searchable, paginated directory of finance assignments in all lifecycle states |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | search, status (active/inactive/ended/future-valid), page, pageSize |
+| Response structure | Paginated list of finance assignment records (id, userId, validFrom, validTo, status, active, version) + total count |
+| Stable entity identity | financeAssignmentId |
+| Validation | status filter values constrained to canonical lifecycle states |
+| Error semantics | 403 if unauthorized; 422 on invalid parameters |
+| Filtering/sorting/pagination | Yes; server-authoritative pagination |
+| Concurrency behavior | Read-only |
+| Backward compatibility | Extends existing `configuration#financeAssignmentsIndex`; additive status/filter support |
+| Audit requirements | Read-only; not audited |
+| Relevant FR IDs | FR-014-040, FR-014-041, D-014-09, D-014-10 |
+
+## Operation: List expense types (administrator directory)
+
+| Field | Value |
+|-------|-------|
+| Purpose | Searchable, filterable directory of expense types (active and inactive) |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | search, status (active/inactive), page, pageSize |
+| Response structure | Paginated list of expense type records (id, title, description, evidenceRequired, active, version) + total count |
+| Stable entity identity | expenseTypeId |
+| Validation | status filter values constrained to active/inactive |
+| Error semantics | 403 if unauthorized; 422 on invalid parameters |
+| Filtering/sorting/pagination | Yes; server-authoritative pagination |
+| Concurrency behavior | Read-only |
+| Backward compatibility | Extends existing `configuration#expenseTypesIndex`; additive status support for inactive visibility |
+| Audit requirements | Read-only; not audited |
+| Relevant FR IDs | FR-014-050, FR-014-051, FR-014-052, D-014-11, GAP-03 |
+
+## Operation: List currencies (administrator directory)
+
+| Field | Value |
+|-------|-------|
+| Purpose | Directory of active and inactive currencies with code, name, decimal precision |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | search, status (active/inactive), page, pageSize |
+| Response structure | Paginated list of currency records (code, name, minorUnit, active, isDefaultIRR, version) + total count |
+| Stable entity identity | currencyCode |
+| Validation | status filter values constrained to active/inactive |
+| Error semantics | 403 if unauthorized; 422 on invalid parameters |
+| Filtering/sorting/pagination | Yes; server-authoritative pagination |
+| Concurrency behavior | Read-only |
+| Backward compatibility | Extends existing `configuration#currenciesIndex`; additive status support for inactive visibility |
+| Audit requirements | Read-only; not audited |
+| Relevant FR IDs | FR-014-061, FR-014-062, D-014-12, GAP-04 |
+
+## Operation: Administrator-scoped holder directory
+
+| Field | Value |
+|-------|-------|
+| Purpose | Holder-first directory with user identity, search, currency filter, status filter, pagination, account count |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | search, currency, status (active/inactive), page, pageSize |
+| Response structure | Paginated list of holders with their currency-specific accounts (id, holderUserId, currencyCode, status, authorizedBalance) + total count |
+| Stable entity identity | accountId / holderUserId |
+| Validation | Personal-account ownership boundary not weakened; administrator-scoped access permitted (FR-014-095) |
+| Error semantics | 403 if unauthorized; 422 on invalid parameters |
+| Filtering/sorting/pagination | Yes; server-authoritative pagination; total count reflects complete dataset |
+| Concurrency behavior | Read-only |
+| Backward compatibility | New administrator-scoped read surface (GAP-05); personal-account reads unchanged |
+| Audit requirements | Read-only; not audited |
+| Relevant FR IDs | FR-014-080, FR-014-095, GAP-05 |
+
+## Operation: Configuration audit read surface
+
+| Field | Value |
+|-------|-------|
+| Purpose | Centralized, read-only configuration audit workspace with filtering, search, pagination, entity-specific history |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | dateRange, entityType, entityIdentity, actor, operation, search, page, pageSize |
+| Response structure | Paginated list of audit records (timestamp, actorIdentity, entityType, entityIdentity, operation, explanation, previousValue, newValue) + total count |
+| Stable entity identity | auditId; entityIdentity references the entity |
+| Validation | Missing previousValue/newValue/explanation shown as honestly unavailable (not fabricated) |
+| Error semantics | 403 if unauthorized; 422 on invalid filter parameters |
+| Filtering/sorting/pagination | Yes; server-authoritative pagination; entity-specific history supported |
+| Concurrency behavior | Read-only |
+| Backward compatibility | New authorized read surface over existing `ConfigurationAuditService::record()` stream (GAP-06, D-014-05) |
+| Audit requirements | Read-only; no transaction audit records exposed; no sensitive unrelated payloads |
+| Relevant FR IDs | FR-014-100 through FR-014-110, D-014-05, D-014-06 |
+
+## Operation: Configuration overview
+
+| Field | Value |
+|-------|-------|
+| Purpose | Configuration-only overview with authoritative counts and informational expiry attention items |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | None (overview aggregates complete datasets) |
+| Response structure | Counts (active cost centers, currently valid Finance Managers, active expense types, active currencies, account holders, active accounts, inactive accounts, recent changes) + attention items (approaching assignment/cost center expiry within 30-day window) |
+| Stable entity identity | N/A (aggregated counts) |
+| Validation | Counts use complete datasets, not page-limited; records without expiry date do not generate warnings; already expired records not misrepresented |
+| Error semantics | 403 if unauthorized; 500 on aggregation failure |
+| Filtering/sorting/pagination | N/A (overview, not a list) |
+| Concurrency behavior | Read-only; point-in-time snapshot |
+| Backward compatibility | New overview surface (GAP-10, D-014-13); fixed 30-day window is approved product rule |
+| Audit requirements | Read-only; informational only; no automatic changes |
+| Relevant FR IDs | FR-014-111 through FR-014-115, D-014-06, D-014-13, GAP-10 |
+
+---
+
+## Existing operations reused unchanged
+
+- `configuration#currenciesIndex`, `configuration#costCentersIndex`, `configuration#expenseTypesIndex`, `configuration#financeAssignmentsIndex` (existing OCS routes; preserved)
+- `account#index`, `account#movements` (existing account reads; preserved)
+- `ConfigurationAuditService::record()` stream (existing audit recording; reused for writes; read surface is new)
+
+## New administrator-scoped read operations (proposed)
+
+- Administrator-scoped holder directory (GAP-05)
+- Configuration audit read surface (GAP-06)
+- Configuration overview with counts and expiry attention items (GAP-10, D-014-13)
+
+## Additive extensions to existing reads
+
+- Cost centers: status filter for inactive/expired/future-valid visibility (GAP-01)
+- Finance assignments: status filter for inactive/ended/future-valid visibility (D-014-09, D-014-10)
+- Expense types: status filter for inactive visibility (D-014-11)
+- Currencies: status filter for inactive visibility (GAP-04)
