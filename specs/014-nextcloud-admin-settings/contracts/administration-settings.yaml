@@ -1,0 +1,52 @@
+# Feature-Local Proposed API Contract: Native Administration Settings Entry
+
+**Feature**: 014-nextcloud-admin-settings
+**File**: `specs/014-nextcloud-admin-settings/contracts/administration-settings.yaml`
+**Status**: Proposed (planning artifact only; no canonical OCS contract change)
+**Date**: 2026-12-17
+
+**Purpose**: Propose the contract for registering the Petty Cash administration entry within Nextcloud Administration Settings. Additive to the existing main application; does not replace or modify canonical OCS endpoints.
+
+---
+
+## Operation: Register administration settings entry
+
+| Field | Value |
+|-------|-------|
+| Purpose | Register the single Petty Cash administration entry in Nextcloud Administration Settings, exposing seven internal sections |
+| Authorization | Nextcloud system administrator (server-authoritative; D-014-07, FR-014-012) |
+| Request parameters | None (registration via `appinfo/info.xml` `<settings>` declaration and frontend entry point) |
+| Response structure | Settings section descriptor: entryId, label, route, sections[7] |
+| Stable entity identity | entryId (server-assigned, stable) |
+| Validation | Exactly 7 sections; each section addressable by internal navigation |
+| Error semantics | 403 if caller is not a Nextcloud system administrator; 500 on registration failure |
+| Filtering/sorting/pagination | N/A (registration, not a list) |
+| Concurrency behavior | N/A |
+| Backward compatibility | Additive; existing `/apps/pettycash/` routes preserved (FR-005) |
+| Audit requirements | Registration is platform-level configuration; not recorded in PettyCash configuration audit |
+| Relevant FR IDs | FR-014-001, FR-014-002, FR-014-003, FR-014-004, FR-014-005, FR-014-006 |
+
+## Operation: Navigate to administration section (internal)
+
+| Field | Value |
+|-------|-------|
+| Purpose | Internal navigation between the seven sections within the native settings workspace |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | sectionId (one of 7 canonical values) |
+| Response structure | Section view content (rendered within Nextcloud settings host) |
+| Stable entity identity | sectionId |
+| Validation | sectionId must be one of the 7 canonical sections |
+| Error semantics | 403 if unauthorized; 404 if unknown section |
+| Concurrency behavior | N/A |
+| Backward compatibility | Additive; existing administration routes/bookmarks preserved (FR-014-006) |
+| Audit requirements | Navigation is read-only; not audited |
+| Relevant FR IDs | FR-014-004, FR-014-007, FR-014-008, FR-014-009, FR-014-010 |
+
+---
+
+## Relationship to existing contracts
+
+- Existing OCS routes in `appinfo/routes.php` are preserved unchanged.
+- Existing `/admin/configuration` and `/admin/funding` routes remain compatible via authorization-aware destination handling (Feature 004 amendment).
+- No canonical OCS API contract changes are made in this mission.
+- No generated API type changes are made in this mission.
