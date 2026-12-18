@@ -5,16 +5,22 @@ declare(strict_types=1);
 namespace OCA\PettyCash\Controller;
 
 use OCA\PettyCash\AppInfo\Application;
+use OCA\PettyCash\Controller\Settings\PettyCashSettingsSection;
+use OCA\PettyCash\Infrastructure\Nextcloud\NativeSettingsAccess;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\IRequest;
+use OCP\IURLGenerator;
 
 final class PageController extends Controller
 {
-    public function __construct(IRequest $request)
-    {
+    public function __construct(
+        IRequest $request,
+        private NativeSettingsAccess $nativeSettingsAccess,
+        private IURLGenerator $urls,
+    ) {
         parent::__construct(Application::APP_ID, $request);
     }
 
@@ -55,6 +61,11 @@ final class PageController extends Controller
     #[NoCSRFRequired]
     public function index(): TemplateResponse
     {
-        return new TemplateResponse(Application::APP_ID, 'main');
+        // A server-derived navigation hint only. Native settings still re-checks platform status.
+        return new TemplateResponse(Application::APP_ID, 'main', [
+            'nativeSettingsUrl' => $this->nativeSettingsAccess->isAllowed()
+                ? $this->urls->linkToRoute('settings.AdminSettings.index', ['section' => PettyCashSettingsSection::ID])
+                : '',
+        ]);
     }
 }

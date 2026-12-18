@@ -13,7 +13,7 @@
 // which pulls `.css` Node cannot transform). The navigation itself uses plain
 // `<nav><ul><RouterLink>`, so no library seam is under test here.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
@@ -58,7 +58,9 @@ async function mountNav(options: { attachTo?: HTMLElement } = {}) {
 	return wrapper
 }
 
-function signInAs(roles: Role[], canAdminister: boolean) {
+function signInAs(roles: Role[], canAdminister: boolean, platformAdmin = canAdminister) {
+	const mount = document.getElementById('pettycash-app')
+	if (mount) mount.dataset.nativeSettingsUrl = platformAdmin ? '/settings/admin/pettycash' : ''
 	const auth = useAuthStore()
 	auth.setUser({ userId: 'test-user', displayName: 'Test User', roles })
 	auth.setCapabilities({ canAdminister })
@@ -70,6 +72,18 @@ const declaredNames = new Set(routes.map((r) => String(r.name)))
 describe('AppNavigation', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia())
+		const mount = document.createElement('div')
+		mount.id = 'pettycash-app'
+		document.body.append(mount)
+	})
+
+	afterEach(() => document.getElementById('pettycash-app')?.remove())
+
+	it('preserves funding but hides native administration for an internal administrator', async () => {
+		signInAs(['PURCHASER', 'ADMINISTRATOR'], true, false)
+		const wrapper = await mountNav()
+		expect(wrapper.find('[data-test="nav-admin-configuration"]').exists()).toBe(false)
+		expect(wrapper.find('[data-test="nav-admin-funding"]').exists()).toBe(true)
 	})
 
 	it('shows administration entries to an administrator', async () => {

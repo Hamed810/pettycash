@@ -1,0 +1,92 @@
+<?xml version="1.0"?>
+
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+
+    <id>pettycash</id>
+
+    <name>Petty Cash</name>
+
+    <summary>
+        Petty Cash management and approval workflow system
+    </summary>
+
+    <description><![CDATA[
+        Nextcloud application for managing petty cash expenses,
+        approval workflows, documents, revisions and audit trails.
+    ]]></description>
+
+    <!--
+      Must stay at or above the highest lib/Migration/VersionNNNNNN prefix (010300 -> 1.3.0),
+      because Nextcloud only applies migrations whose version is <= the app version.
+    -->
+    <version>1.3.2</version>
+
+    <licence>agpl</licence>
+
+    <author>
+        Hamed
+    </author>
+
+    <namespace>PettyCash</namespace>
+
+    <category>office</category>
+
+    <dependencies>
+        <!--
+          ACC-001: the PHP 8.2 floor (with the 8.5 ceiling matching `composer.json`'s
+          `>=8.2 <8.6`) is declared here as well as there, so the platform refuses to
+          enable the app on an unsupported runtime instead of failing at class-load.
+          Position is significant: info.xsd defines <dependencies> as an xs:sequence in
+          which an optional <php> comes first, then <database>, then <nextcloud>.
+        -->
+        <php min-version="8.2" max-version="8.5"/>
+        <!--
+          Declared V1 database backends (FR-077). Order is significant: the Nextcloud
+          info.xsd defines <dependencies> as an xs:sequence in which <database> must
+          precede <nextcloud>. The schema permits only sqlite, mysql, and pgsql, so
+          Oracle/oci is structurally not declarable here — see the deferred
+          Oracle/Enterprise constraint in plan.md.
+        -->
+        <database>mysql</database>
+        <database>pgsql</database>
+        <database>sqlite</database>
+        <nextcloud min-version="34"/>
+    </dependencies>
+
+    <!--
+      T060: development-only fixture command. The class refuses to run unless
+      Nextcloud's `debug` system value is true; registration here makes the
+      command discoverable through `occ`, which is how the lab wrapper reaches
+      it. There is no startup hook, route, or migration for this fixture.
+    -->
+    <commands>
+        <command>OCA\PettyCash\Command\DevSeedSheetsCommand</command>
+        <command>OCA\PettyCash\Command\ResetCommand</command>
+        <command>OCA\PettyCash\Command\SeedCommand</command>
+        <command>OCA\PettyCash\Command\ResetSeedCommand</command>
+    </commands>
+
+    <!-- Feature 014: one non-delegated native administration section. -->
+    <settings>
+        <admin>OCA\PettyCash\Controller\Settings\PettyCashSettingsController</admin>
+        <admin-section>OCA\PettyCash\Controller\Settings\PettyCashSettingsSection</admin-section>
+    </settings>
+
+    <!--
+      App-menu entry. Without a <navigations> block Nextcloud never lists the
+      app in the menu, even though page#index answers /apps/pettycash/ fine.
+      Route follows the {appid}.{controller}.{method} convention for
+      page#index in appinfo/routes.php (cf. activity.Activities.index).
+      Icon resolves relative to img/ (cf. activity.svg in the activity app).
+    -->
+    <navigations>
+        <navigation>
+            <name>Petty Cash</name>
+            <route>pettycash.page.index</route>
+            <icon>app.svg</icon>
+            <order>50</order>
+        </navigation>
+    </navigations>
+
+</info>

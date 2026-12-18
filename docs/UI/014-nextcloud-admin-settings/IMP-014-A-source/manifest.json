@@ -1,0 +1,208 @@
+{
+  "feature": "014-nextcloud-admin-settings",
+  "batch": "IMP-014-A",
+  "task_scope": "T001\u2013T032 (implementation candidate, not marked complete)",
+  "baseline_archive": "pettycash-main (6).zip",
+  "baseline_archive_sha256": "96b9ceb49d7baf8cda77add15c1278a4d88093072d715901b88a89f72ffcf243",
+  "reported_live_head": "1a6da9abfba033ad7f476c3adda8d373ed60bda0",
+  "git_head_independently_verified": false,
+  "files": [
+    {
+      "path": "appinfo/info.xml",
+      "action": "modify",
+      "before_sha256": "a29fcd276e56f077942a11952ac236b2552c3400e00583aeb9ebaccdd41be04b",
+      "after_sha256": "e0668fcb6688efb6f24eafa5bac54479f629497006223ed6d5a989f2f6ff7b90"
+    },
+    {
+      "path": "img/settings.svg",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "b22e739638898c18d5993535722751e376f0ae01bf3f28025d636ad426407023"
+    },
+    {
+      "path": "l10n/en.js",
+      "action": "modify",
+      "before_sha256": "ec2b0aaa2ce2571e9f9b070c715a31484ce4177e8cf617aa6d8b6afba3df5d7a",
+      "after_sha256": "b6fa35f24ee2ceb9e5fbcc1b1be8401bce8d71f92e3c844f1aa151d51b730283"
+    },
+    {
+      "path": "l10n/en.json",
+      "action": "modify",
+      "before_sha256": "52d534219c781681edaa635ad5ddd6efb6a91bc1f88e2842bce0b2cda320a583",
+      "after_sha256": "8c3c287a5d5967010d56d433a9bc548d5c575cea64159fce0f8a874b869f3af4"
+    },
+    {
+      "path": "l10n/fa.js",
+      "action": "modify",
+      "before_sha256": "aa02ef007e7b3543600a54d074c99cc63fe333546878343f830747f071f0572d",
+      "after_sha256": "4dc1b2adcc055671ae4f80b38c0aaaa2ec76921ac7e7bbc219e86daa2496b7d9"
+    },
+    {
+      "path": "l10n/fa.json",
+      "action": "modify",
+      "before_sha256": "9706de7dfd5775d988851f2fbea15c40cf32f0b1d130a1fbbf0bcf6c0951d113",
+      "after_sha256": "6808fe60232da9a52ef368acf9d4c2a7edf8649d7ca8d87c53dd4c517b18a134"
+    },
+    {
+      "path": "lib/Controller/PageController.php",
+      "action": "modify",
+      "before_sha256": "6b5d153294e4d228f6c5780dc7cdb15ed4b61ea1494502961445f4c5c6edbb71",
+      "after_sha256": "9b20fd2c71f7a8598a7774ae6ed77a2882ca20326d546d162daaab98d4f59c62"
+    },
+    {
+      "path": "lib/Controller/Settings/PettyCashSettingsController.php",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "c0e2a79c0f920247b2c29d39a5140885590eb5a2d631f65fedfc632568598bd9"
+    },
+    {
+      "path": "lib/Controller/Settings/PettyCashSettingsSection.php",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "4493c4add65ac466dbc04ee5a70ce1766c5f948d8a6a5b1dc2ccc7706fd22757"
+    },
+    {
+      "path": "lib/Infrastructure/Nextcloud/NativeSettingsAccess.php",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "4dfd2f34a98892cb2658a814af03b1d20849e295a88aa4493a4a21ad8c7cefde"
+    },
+    {
+      "path": "src/admin-main.ts",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "179345bf46ca96fdfc360deddc34e756afd151b704fcfc5f0a95d15c5c82de55"
+    },
+    {
+      "path": "src/components/navigation/AppNavigation.vue",
+      "action": "modify",
+      "before_sha256": "8af620a57bf263de951eb71021e6f02140052f4f6030da021f4c17d49a8cd3d8",
+      "after_sha256": "054fa92b92530e93bfec6a079249e241bd8a7197357b3713584d6a1900854237"
+    },
+    {
+      "path": "src/router/index.ts",
+      "action": "modify",
+      "before_sha256": "91a7533f8bb322fc729d7c28b891c5bdd0868a9cb6678e0bf94816d40f271c8d",
+      "after_sha256": "213f13dbc1599526c14e52af847c51b5a25355e77283a44de18a62bcc8215410"
+    },
+    {
+      "path": "src/types/navigation.ts",
+      "action": "modify",
+      "before_sha256": "4c3c6960ceec7ec3360a54d4272e016abea703803570c6b866714fc3d9d0e1b9",
+      "after_sha256": "48bd52d1ab2fc0d03ec062adbb79551e9e20af4bc17d1ff8fbdcbb1306821eeb"
+    },
+    {
+      "path": "src/utils/nativeSettingsNavigation.ts",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "d93e53ffc6ecc7e98835fcfb99e84ef594cb01589f9b198b4bddbd9906c2d9ec"
+    },
+    {
+      "path": "src/views/DashboardView.vue",
+      "action": "modify",
+      "before_sha256": "a771fc6473932688a86757411e6e92f541742a4398284369142fe6aba3b25e1c",
+      "after_sha256": "e1fef0b57eb599f679fe6fadec8fd3b7cf16ab8bd90cb78bd9e8863647089a25"
+    },
+    {
+      "path": "src/views/admin/LegacyConfigurationEntry.vue",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "fa3724c5ddf85be2d800ef84ab682a78d01ce531d94e5b6dd96acbdf6362dfbd"
+    },
+    {
+      "path": "src/views/settings/SettingsSectionState.vue",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "ee0fd63d2f104aa38178758813a73193c9455604374c777006b928c2f77363a1"
+    },
+    {
+      "path": "src/views/settings/SettingsWorkspaceView.vue",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "45b4bc646834d3ab3b7b6a46865e34df6d22e2fb40526fe56d52429cfdedf939"
+    },
+    {
+      "path": "src/views/settings/settingsSections.ts",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "7092f7c4fed8fb04cc00faacbc019b22169d28c3b10936aaab71967bddbfc2ba"
+    },
+    {
+      "path": "templates/admin-settings.php",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "1bc09cf8531e4ae8ab80ae2b2588ecc73f2408abe33077614a755d4a7926a50e"
+    },
+    {
+      "path": "templates/main.php",
+      "action": "modify",
+      "before_sha256": "38a427a8c53f31bce83193abaee0c984dd67a7185458c771b3447638feb3ada7",
+      "after_sha256": "d3e661a569052e419203f18f5bb3df267659a215b801a1666f722ba97fe028ae"
+    },
+    {
+      "path": "tests/Contract/Controller/PettyCashSettingsControllerTest.php",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "3a74c09ef181b56718d8e5a8d548f13710018d185a75ecaba834c898bc1ae83b"
+    },
+    {
+      "path": "tests/E2E/configuration-administration.spec.ts",
+      "action": "modify",
+      "before_sha256": "d1f14f5393c06a60aeefab88eef38f4dbef3f5a6e34bef742e10f7174f4d0e15",
+      "after_sha256": "b7ad940479d1dafa43641006e443239b1c38dae0ec1e50927d92284e4e162aef"
+    },
+    {
+      "path": "tests/E2E/native-administration-settings.spec.ts",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "a70a60cec80e37507e153f212622de55dd1050964c365e56e004849de3480758"
+    },
+    {
+      "path": "tests/Frontend/Component/Dashboard.spec.ts",
+      "action": "modify",
+      "before_sha256": "07b92ea790ee1fbae75bfc0422ac3751f053fa9ead550f31e7262e89fa150c7d",
+      "after_sha256": "3cdb156da96d2b469b5efe169b7f2f954a4a946fd72512bb52e4987e54d6bdb1"
+    },
+    {
+      "path": "tests/Frontend/Component/LegacyConfigurationEntry.spec.ts",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "c898587fd0ea895ed1ef0b7bb2a4798990750703dd9330de06e1911b635a0d0a"
+    },
+    {
+      "path": "tests/Frontend/Component/LoadingErrorForbiddenStates.spec.ts",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "a7e57898eff22a987e84d6171686b23a84db9b88c03039afbc9ef9b5b6f29b52"
+    },
+    {
+      "path": "tests/Frontend/Component/Navigation.spec.ts",
+      "action": "modify",
+      "before_sha256": "ebfeb65f635e89d41601a0ad4671186113cf82fdd2215227b5d9340799304072",
+      "after_sha256": "a5d85494fa44bbae17c9549694acc289558eeef63eb29d57f48200778dbde16a"
+    },
+    {
+      "path": "tests/Frontend/Component/SettingsWorkspaceView.spec.ts",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "cdc9b56e57803dfec7f4ab34995e1bcbde327580b6109f97dffc2b2dc06ac97c"
+    },
+    {
+      "path": "tests/Unit/Application/Configuration/NativeSettingsAuthorizationTest.php",
+      "action": "create",
+      "before_sha256": null,
+      "after_sha256": "c859d3e1057a5ff2bf6a90185856765204a839567f1a4dd486dbfb4e85e2f4b0"
+    },
+    {
+      "path": "vite.config.ts",
+      "action": "modify",
+      "before_sha256": "7b39a658047842cdcfa1588691ca302aed02234bcdebae687b4ffd87883c0f73",
+      "after_sha256": "e9a4ee62664b8d4279608ac3eed8b5a518d377ab5c5b5687025e42f2abc0c461"
+    }
+  ],
+  "counts": {
+    "total": 32,
+    "new": 17,
+    "modified": 15
+  }
+}

@@ -7,6 +7,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import DashboardCard from '@/components/dashboard/DashboardCard.vue'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useAuthStore } from '@/stores/auth'
+import { nativeSettingsUrl } from '@/utils/nativeSettingsNavigation'
 import { visibleEntries } from '@/types/navigation'
 
 const dashboard = useDashboardStore()
@@ -22,6 +23,7 @@ const quickLinks = computed(() =>
 	visibleEntries({
 		roles: auth.roles,
 		canAdminister: auth.capabilities.canAdminister === true,
+		canOpenNativeSettings: nativeSettingsUrl() !== null,
 		isAuthenticated: auth.isAuthenticated,
 		sessionFailed: auth.error !== null && !auth.isAuthenticated,
 	}).filter((entry) => entry.name !== 'dashboard')
