@@ -83,6 +83,8 @@ return [
         ['name' => 'configuration#expenseTypeUpdate', 'url' => '/api/v1/configuration/expense-types/{expenseTypeId}', 'verb' => 'PATCH'],
         ['name' => 'configuration#financeAssignmentsIndex', 'url' => '/api/v1/configuration/finance-assignments', 'verb' => 'GET'],
         ['name' => 'configuration#financeAssignmentCreate', 'url' => '/api/v1/configuration/finance-assignments', 'verb' => 'POST'],
+        ['name' => 'configuration#audit', 'url' => '/api/v1/configuration/audit', 'verb' => 'GET'],
+        ['name' => 'configuration#overview', 'url' => '/api/v1/configuration/overview', 'verb' => 'GET'],
 
         // Account routes
         ['name' => 'account#index', 'url' => '/api/v1/accounts', 'verb' => 'GET'],

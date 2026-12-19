@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { t } from '@nextcloud/l10n'
+import { direction } from '@/utils/direction'
 import type { SettingsSectionState } from './settingsSections'
 
 const props = defineProps<{ state: SettingsSectionState }>()
@@ -21,6 +22,7 @@ const title = computed(() => {
 <template>
 	<div
 		class="pc-settings-state"
+		:dir="direction"
 		:data-settings-state="state"
 		:role="state === 'error' || state === 'forbidden' ? 'alert' : 'status'"
 		:aria-busy="state === 'loading'"

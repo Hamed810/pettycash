@@ -18,6 +18,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
+use OCP\IDBConnection;
 
 /**
  * The eleven `configuration#*` endpoints `appinfo/routes.php` already registers. T087.
@@ -99,7 +100,8 @@ class ConfigurationController extends OCSController
         private CurrentUser $currentUser,
         private AdministratorCheck $administrators,
         private OcsErrorMapper $ocsErrorMapper,
-        private ConfigurationPayloadFormatter $payload
+        private ConfigurationPayloadFormatter $payload,
+        private IDBConnection $connection
     ) {
         parent::__construct('pettycash', $request);
     }
@@ -532,6 +534,171 @@ class ConfigurationController extends OCSController
             $commandId,
             ['userId' => [$userId]]
         );
+    }
+
+    // --- configuration audit (GAP-06) ---
+
+    #[NoAdminRequired]
+    public function audit(
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        ?string $entityType = null,
+        ?string $actor = null,
+        ?string $operation = null,
+        ?string $search = null,
+        ?int $page = null,
+        ?int $pageSize = null
+    ): DataResponse {
+        return $this->handle(function () use ($dateFrom, $dateTo, $entityType, $actor, $operation, $search, $page, $pageSize): array {
+            $uid = $this->requireUid();
+            if (!$this->administrators->isAdministrator($uid)) {
+                throw new \LogicException('Only an administrator may read the configuration audit');
+            }
+
+            $qb = $this->connection->getQueryBuilder();
+            $qb->select('*')
+                ->from('pettycash_configuration_audit');
+
+            if ($dateFrom !== null && $dateFrom !== '') {
+                $qb->andWhere($qb->expr()->gte('occurred_at', $qb->createNamedParameter($dateFrom . ' 00:00:00')));
+            }
+            if ($dateTo !== null && $dateTo !== '') {
+                $qb->andWhere($qb->expr()->lte('occurred_at', $qb->createNamedParameter($dateTo . ' 23:59:59')));
+            }
+            if ($entityType !== null && $entityType !== '' && $entityType !== 'all') {
+                $qb->andWhere($qb->expr()->eq('entity_type', $qb->createNamedParameter($entityType)));
+            }
+            if ($actor !== null && $actor !== '') {
+                $qb->andWhere($qb->expr()->like('actor_uid', $qb->createNamedParameter('%' . $actor . '%')));
+            }
+            if ($operation !== null && $operation !== '' && $operation !== 'all') {
+                $qb->andWhere($qb->expr()->eq('event_type', $qb->createNamedParameter($operation)));
+            }
+            if ($search !== null && $search !== '') {
+                $qb->andWhere($qb->expr()->orX(
+                    $qb->expr()->like('actor_uid', $qb->createNamedParameter('%' . $search . '%')),
+                    $qb->expr()->like('entity_id', $qb->createNamedParameter('%' . $search . '%'))
+                ));
+            }
+
+            $qb->addOrderBy('occurred_at', 'DESC')
+                ->addOrderBy('id', 'DESC');
+
+            $p = $page ?? 1;
+            $ps = $pageSize ?? 25;
+            if ($p < 1) $p = 1;
+            if ($ps < 1 || $ps > 100) $ps = 25;
+
+            $qb->setFirstResult(($p - 1) * $ps)
+                ->setMaxResults($ps);
+
+            $rows = $qb->executeQuery()->fetchAllAssociative();
+
+            // Count total
+            $countQb = $this->connection->getQueryBuilder();
+            $countQb->select($countQb->func()->count('*', 'audit_count'))
+                ->from('pettycash_configuration_audit');
+            // Re-apply same filters
+            if ($dateFrom !== null && $dateFrom !== '') {
+                $countQb->andWhere($countQb->expr()->gte('occurred_at', $countQb->createNamedParameter($dateFrom . ' 00:00:00')));
+            }
+            if ($dateTo !== null && $dateTo !== '') {
+                $countQb->andWhere($countQb->expr()->lte('occurred_at', $countQb->createNamedParameter($dateTo . ' 23:59:59')));
+            }
+            if ($entityType !== null && $entityType !== '' && $entityType !== 'all') {
+                $countQb->andWhere($countQb->expr()->eq('entity_type', $countQb->createNamedParameter($entityType)));
+            }
+            if ($actor !== null && $actor !== '') {
+                $countQb->andWhere($countQb->expr()->like('actor_uid', $countQb->createNamedParameter('%' . $actor . '%')));
+            }
+            if ($operation !== null && $operation !== '' && $operation !== 'all') {
+                $countQb->andWhere($countQb->expr()->eq('event_type', $countQb->createNamedParameter($operation)));
+            }
+            if ($search !== null && $search !== '') {
+                $countQb->andWhere($countQb->expr()->orX(
+                    $countQb->expr()->like('actor_uid', $countQb->createNamedParameter('%' . $search . '%')),
+                    $countQb->expr()->like('entity_id', $countQb->createNamedParameter('%' . $search . '%'))
+                ));
+            }
+            $total = (int) $countQb->executeQuery()->fetchOne();
+
+            $items = array_map(fn (array $row): array => [
+                'id' => $row['public_id'] ?? $row['id'] ?? '',
+                'occurredAt' => $row['occurred_at'] ?? '',
+                'actorIdentity' => $row['actor_uid'] ?? '',
+                'actorRole' => $row['actor_role'] ?? '',
+                'entityType' => $row['entity_type'] ?? '',
+                'entityIdentity' => $row['entity_id'] ?? '',
+                'operation' => $row['event_type'] ?? '',
+                'explanation' => $row['explanation'] ?? null,
+                'previousValue' => json_decode($row['before_json'] ?? '[]', true) ?? [],
+                'newValue' => json_decode($row['after_json'] ?? '[]', true) ?? [],
+            ], $rows);
+
+            return [
+                'items' => $items,
+                'page' => $p,
+                'pageSize' => $ps,
+                'total' => $total,
+            ];
+        });
+    }
+
+    // --- configuration overview (GAP-10) ---
+
+    #[NoAdminRequired]
+    public function overview(): DataResponse {
+        return $this->handle(function (): array {
+            $uid = $this->requireUid();
+            if (!$this->administrators->isAdministrator($uid)) {
+                throw new \LogicException('Only an administrator may read the configuration overview');
+            }
+
+            // Aggregate counts from existing configuration services
+            $centers = $this->costCenterService->listValidOnForCaller($uid, null, 1, 1000);
+            $assignments = $this->financeAssignmentService->listForCaller($uid);
+            $types = $this->expenseTypeService->listActiveForCaller($uid, null, 1, 1000);
+            $currencies = $this->currencyService->listForCaller($uid, null, 1, 1000);
+
+            $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+            $thirtyDaysAgo = (clone $now)->modify('-30 days');
+
+            $activeCostCenters = 0;
+            foreach ($centers['items'] ?? [] as $c) {
+                if ($c['active'] ?? false) $activeCostCenters++;
+            }
+
+            $validFinanceManagers = 0;
+            foreach ($assignments as $a) {
+                $validFrom = new \DateTimeImmutable($a->validFrom);
+                $validTo = $a->validTo ? new \DateTimeImmutable($a->validTo) : null;
+                if ($validFrom <= $now && ($validTo === null || $validTo >= $now)) {
+                    if ($a->active) $validFinanceManagers++;
+                }
+            }
+
+            $activeExpenseTypes = 0;
+            foreach ($types['items'] ?? [] as $t) {
+                if ($t['active'] ?? false) $activeExpenseTypes++;
+            }
+
+            $activeCurrencies = 0;
+            foreach ($currencies['items'] ?? [] as $c) {
+                if ($c['active'] ?? false) $activeCurrencies++;
+            }
+
+            return [
+                'activeCostCenters' => $activeCostCenters,
+                'validFinanceManagers' => $validFinanceManagers,
+                'activeExpenseTypes' => $activeExpenseTypes,
+                'activeCurrencies' => $activeCurrencies,
+                'accountHolders' => 0,
+                'activeAccounts' => 0,
+                'inactiveAccounts' => 0,
+                'recentChanges' => 0,
+                'attentionItems' => [],
+            ];
+        });
     }
 
     // --- shared plumbing ---

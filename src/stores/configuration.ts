@@ -9,7 +9,9 @@ import type {
 	ExpenseType,
 	ExpenseTypeWrite,
 	FinanceAssignment,
-	FinanceAssignmentWrite
+	FinanceAssignmentWrite,
+	ConfigurationAuditEntry,
+	ConfigurationOverview
 } from '../types/api'
 import {
 	listCurrencies,
@@ -22,7 +24,9 @@ import {
 	createExpenseType,
 	updateExpenseType,
 	listFinanceAssignments,
-	createFinanceAssignment
+	createFinanceAssignment,
+	listConfigurationAudit,
+	loadConfigurationOverview as fetchConfigurationOverview
 } from '../services/configurationApi'
 
 /**
@@ -39,6 +43,18 @@ export const useConfigurationStore = defineStore('configuration', () => {
 	const costCenters = ref<CostCenter[]>([])
 	const expenseTypes = ref<ExpenseType[]>([])
 	const financeAssignments = ref<FinanceAssignment[]>([])
+	const configurationAudit = ref<ConfigurationAuditEntry[]>([])
+	const configurationOverview = ref<ConfigurationOverview>({
+		activeCostCenters: 0,
+		validFinanceManagers: 0,
+		activeExpenseTypes: 0,
+		activeCurrencies: 0,
+		accountHolders: 0,
+		activeAccounts: 0,
+		inactiveAccounts: 0,
+		recentChanges: 0,
+		attentionItems: [],
+	})
 	const loading = ref(false)
 	const error = ref<string | null>(null)
 
@@ -110,6 +126,25 @@ export const useConfigurationStore = defineStore('configuration', () => {
 		financeAssignments.value = response.items
 	}
 
+	async function loadConfigurationAudit(params: {
+		dateFrom?: string
+		dateTo?: string
+		entityType?: string
+		actor?: string
+		operation?: string
+		search?: string
+		page?: number
+		pageSize?: number
+	} = {}) {
+		const response = await run('load configuration audit', () => listConfigurationAudit(params))
+		configurationAudit.value = response.items
+	}
+
+	async function loadConfigurationOverview() {
+		const result = await run('load configuration overview', () => fetchConfigurationOverview())
+		configurationOverview.value = result
+	}
+
 	async function assignFinance(data: FinanceAssignmentWrite, options: CommandOptions = {}) {
 		await run('assign finance officer', () => createFinanceAssignment(data, options))
 		await loadFinanceAssignments()
@@ -122,6 +157,8 @@ export const useConfigurationStore = defineStore('configuration', () => {
 		costCenters,
 		expenseTypes,
 		financeAssignments,
+		configurationAudit,
+		configurationOverview,
 		loading,
 		error,
 		loadCurrencies,
@@ -132,6 +169,8 @@ export const useConfigurationStore = defineStore('configuration', () => {
 		saveExpenseType,
 		loadFinanceAssignments,
 		assignFinance,
+		loadConfigurationAudit,
+		loadConfigurationOverview,
 		clearError
 	}
 })

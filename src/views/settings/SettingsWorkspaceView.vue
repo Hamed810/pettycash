@@ -4,6 +4,13 @@ import { t } from '@nextcloud/l10n'
 import { direction } from '@/utils/direction'
 import SettingsSectionState from './SettingsSectionState.vue'
 import { SETTINGS_SECTIONS, type SettingsSection } from './settingsSections'
+import CostCenterDirectory from '@/views/cost-centers/CostCenterDirectory.vue'
+import FinanceAssignmentDirectory from '@/views/finance-managers/FinanceAssignmentDirectory.vue'
+import ExpenseTypeDirectory from '@/views/expense-types/ExpenseTypeDirectory.vue'
+import CurrencyDirectory from '@/views/currencies/CurrencyDirectory.vue'
+import HolderDirectory from '@/views/accounts/HolderDirectory.vue'
+import ConfigurationAuditWorkspace from '@/views/configuration-audit/ConfigurationAuditWorkspace.vue'
+import ConfigurationOverview from '@/views/overview/ConfigurationOverview.vue'
 
 const props = defineProps<{ applicationUrl: string }>()
 const activeSection = ref<SettingsSection>('overview')
@@ -35,10 +42,10 @@ function mayLeave(): boolean {
 	return true
 }
 
-async function navigate(section: SettingsSection): Promise<void> {
+async function navigate(section: string): Promise<void> {
 	if (section !== activeSection.value) {
 		if (!mayLeave()) return
-		activeSection.value = section
+		activeSection.value = section as SettingsSection
 	}
 	await nextTick()
 	heading.value?.focus({ preventScroll: true })
@@ -85,10 +92,49 @@ defineExpose({ setDirty })
 
 		<section class="pc-settings-content" aria-labelledby="pettycash-admin-section-heading">
 			<h2 id="pettycash-admin-section-heading" ref="heading" tabindex="-1">{{ labels[activeSection] }}</h2>
-			<!-- Later delivery batches replace this slot's pending state with authorized section views. -->
-			<slot :section="activeSection" :set-dirty="setDirty" :navigate="navigate">
-				<SettingsSectionState state="pending" />
-			</slot>
+			<component
+				v-if="activeSection === 'overview'"
+				:is="ConfigurationOverview"
+				:set-dirty="setDirty"
+				:navigate="navigate"
+			/>
+			<component
+				v-else-if="activeSection === 'cost-centers'"
+				:is="CostCenterDirectory"
+				:set-dirty="setDirty"
+				:navigate="navigate"
+			/>
+			<component
+				v-else-if="activeSection === 'finance-managers'"
+				:is="FinanceAssignmentDirectory"
+				:set-dirty="setDirty"
+				:navigate="navigate"
+			/>
+			<component
+				v-else-if="activeSection === 'expense-types'"
+				:is="ExpenseTypeDirectory"
+				:set-dirty="setDirty"
+				:navigate="navigate"
+			/>
+			<component
+				v-else-if="activeSection === 'currencies'"
+				:is="CurrencyDirectory"
+				:set-dirty="setDirty"
+				:navigate="navigate"
+			/>
+			<component
+				v-else-if="activeSection === 'accounts'"
+				:is="HolderDirectory"
+				:set-dirty="setDirty"
+				:navigate="navigate"
+			/>
+			<component
+				v-else-if="activeSection === 'audit'"
+				:is="ConfigurationAuditWorkspace"
+				:set-dirty="setDirty"
+				:navigate="navigate"
+			/>
+			<SettingsSectionState v-else state="pending" />
 		</section>
 
 		<aside class="pc-settings-transition" :aria-label="t('pettycash', 'settingsAdmin.transitionTitle')">

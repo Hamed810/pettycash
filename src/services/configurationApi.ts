@@ -9,7 +9,9 @@ import type {
 	FinanceAssignment,
 	FinanceAssignmentWrite,
 	Page,
-	CommandOptions
+	CommandOptions,
+	ConfigurationAuditEntry,
+	ConfigurationOverview
 } from '../types/api'
 
 export interface ConfigurationListParams {
@@ -140,4 +142,30 @@ export async function createFinanceAssignment(
 		data,
 		options.commandId ?? commandId()
 	)
+}
+
+export async function listConfigurationAudit(params: {
+	dateFrom?: string
+	dateTo?: string
+	entityType?: string
+	actor?: string
+	operation?: string
+	search?: string
+	page?: number
+	pageSize?: number
+} = {}): Promise<Page<ConfigurationAuditEntry>> {
+	const query = new URLSearchParams()
+	if (params.dateFrom) query.set('dateFrom', params.dateFrom)
+	if (params.dateTo) query.set('dateTo', params.dateTo)
+	if (params.entityType) query.set('entityType', params.entityType)
+	if (params.actor) query.set('actor', params.actor)
+	if (params.operation) query.set('operation', params.operation)
+	if (params.search) query.set('search', params.search)
+	if (params.page !== undefined) query.set('page', String(params.page))
+	if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize))
+	return ocs<Page<ConfigurationAuditEntry>>(`/configuration/audit?${query.toString()}`)
+}
+
+export async function loadConfigurationOverview(): Promise<ConfigurationOverview> {
+	return ocs<ConfigurationOverview>('/configuration/overview')
 }
