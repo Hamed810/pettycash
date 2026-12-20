@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
 
 export default createAppConfig(
-	{ main: 'src/main.ts' },
+	{ main: 'src/main.ts', admin: 'src/admin-main.ts' },
 	{
 		createEmptyCSSEntryPoints: true,
 		emptyOutputDirectory: { additionalDirectories: ['css'] },
