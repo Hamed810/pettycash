@@ -285,6 +285,18 @@ function sortGlyph(column: { key: string }): string {
 .responsive-table__desktop td {
 	white-space: normal;
 	overflow-wrap: anywhere;
+	padding: 0.5rem 0.625rem;
+	text-align: start;
+	vertical-align: middle;
+	border-block-start: 1px solid var(--color-border);
+}
+
+.responsive-table__desktop th {
+	font-weight: 600;
+	background-color: var(--color-main-background);
+	color: var(--color-main-text);
+	border-block-start: none;
+	border-block-end: 1px solid var(--color-border);
 }
 
 .responsive-table__caption {

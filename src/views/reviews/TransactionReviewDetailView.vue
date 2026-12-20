@@ -25,6 +25,9 @@
 					</template>
 					{{ t('pettycash', 'common.back') }}
 				</NcButton>
+				<NcButton variant="tertiary" data-testid="view-shared-details-btn" @click="showDetailsModal = true">
+					{{ t('pettycash', 'transactions.viewDetails') }}
+				</NcButton>
 			</div>
 
 			<div v-if="loading" class="detail__state" data-testid="loading">
@@ -70,12 +73,16 @@
 					:current-stage="stage" />
 			</div>
 		</div>
+
+		<TransactionDetailsModal
+			v-model:open="showDetailsModal"
+			:transaction-id="transactionId" />
 	</div>
 </template>
 
 <script setup lang="ts">
 import { direction } from '@/utils/direction'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { t } from '@nextcloud/l10n'
 import { mdiAlertCircle, mdiArrowRight } from '@mdi/js'
@@ -87,6 +94,7 @@ import EvidenceList from '@/components/review/EvidenceList.vue'
 import PriorDecisionHistory from '@/components/review/PriorDecisionHistory.vue'
 import RevisionInfo from '@/components/review/RevisionInfo.vue'
 import TransactionHeader from '@/components/review/TransactionHeader.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import { useReviewsStore } from '@/stores/reviews'
 
 const route = useRoute()
@@ -98,6 +106,7 @@ const stage = computed(() => (route.params.stage as string) || 'cost-center')
 const transaction = computed(() => reviewsStore.selectedTransaction)
 const loading = computed(() => reviewsStore.loading)
 const error = computed(() => reviewsStore.error)
+const showDetailsModal = ref(false)
 
 async function fetchTransaction(): Promise<void> {
 	await reviewsStore.fetchTransactionForReview(transactionId.value)

@@ -12,6 +12,7 @@ use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\UserDirectory;
 use OCA\PettyCash\Domain\Expense\ExpenseTransaction;
 use OCA\PettyCash\Domain\Expense\Repository\ExpenseTransactionRepository;
+use OCA\PettyCash\Domain\Shared\Enum\AuditEventType;
 use OCA\PettyCash\Domain\Workflow\Decision;
 use OCA\PettyCash\Domain\Workflow\TransactionStatus;
 use OCA\PettyCash\Domain\Workflow\WorkflowStage;
@@ -219,20 +220,6 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
             . ' OR (ds.id IS NOT NULL AND ds.actor_uid = ' . $actor . ')';
 
         $qb->select('t.sheet_id')
-            ->selectAlias($qb->createFunction('SUM(CASE WHEN t.current_stage = ' . $seniorParam . ' AND ds.id IS NULL THEN 1 ELSE 0 END)'), 'awaiting_senior')
-            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.actor_uid = ' . $actor . ' THEN 1 ELSE 0 END)'), 'decided_by_senior')
-            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.actor_uid = ' . $actor . ' AND ds.decision = ' . $returnParam . ' THEN 1 ELSE 0 END)'), 'returned_by_senior')
-            // B01: the set-based form of `ManagementReviewService::correctedAwaitingDecisionCount()`
-            // for the Senior stage — corrected (active revision number > 1) AND awaiting a senior
-            // decision on the active revision. Kept identical to the PHP predicate; no per-sheet
-            // read follows this projection (the N+1 the projection replaced).
-            ->selectAlias($qb->createFunction('SUM(CASE WHEN t.current_stage = ' . $seniorParam . ' AND ds.id IS NULL AND r.revision_number > 1 THEN 1 ELSE 0 END)'), 'corrected_awaiting_senior')
-            ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN t.created_at END)'), 'activity_created')
-            ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN t.updated_at END)'), 'activity_updated')
-            ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN ds.decided_at END)'), 'activity_decided')
-            ->selectAlias($qb->createFunction('MAX(s.created_at)'), 'sheet_created')
-            ->selectAlias($qb->createFunction('MAX(s.first_submitted_at)'), 'sheet_first_submitted')
-            ->selectAlias($qb->createFunction('MAX(s.completed_at)'), 'sheet_completed')
             ->from('pettycash_transactions', 't')
             ->join('t', 'pettycash_transaction_revisions', 'r', $qb->expr()->eq('r.id', 't.active_revision_id'))
             ->join('t', 'pettycash_sheets', 's', $qb->expr()->eq('s.id', 't.sheet_id'))
@@ -240,6 +227,33 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
                 $qb->expr()->eq('ds.revision_id', 'r.id'),
                 $qb->expr()->eq('ds.stage', $qb->createNamedParameter($seniorStage))
             ))
+            // B01: the set-based form of `ManagementReviewService::correctedAwaitingDecisionCount()`
+            // for the Senior stage — corrected (authoritative CORRECTED audit event, written only by
+            // `ResubmitCorrection::execute()` on successful resubmission) AND awaiting a senior
+            // decision on the active revision. The CORRECTED event associates both the transaction
+            // identity and the relevant official revision identity (`revision_id`), so a transaction
+            // whose active revision is an unsubmitted correction draft is not classified as corrected
+            // even if an earlier revision was corrected. Revision number > 1 alone is insufficient:
+            // legacy draft edits created numbered revisions without a genuine correction cycle.
+            // Join the audit table directly to find CORRECTED events for the active revision.
+            // A CORRECTED event is written once per resubmission, so at most one row matches
+            // per (transaction, active_revision) pair — no row multiplication risk.
+            ->leftJoin('t', 'pettycash_transaction_audit', 'a', $qb->expr()->andX(
+                $qb->expr()->eq('a.transaction_id', 't.id'),
+                $qb->expr()->eq('a.revision_id', 'r.id'),
+                $qb->expr()->eq('a.event_type', $qb->createNamedParameter(AuditEventType::Corrected->value)),
+                $qb->expr()->isNotNull('a.revision_id')
+            ))
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN t.current_stage = ' . $seniorParam . ' AND ds.id IS NULL THEN 1 ELSE 0 END)'), 'awaiting_senior')
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.actor_uid = ' . $actor . ' THEN 1 ELSE 0 END)'), 'decided_by_senior')
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.actor_uid = ' . $actor . ' AND ds.decision = ' . $returnParam . ' THEN 1 ELSE 0 END)'), 'returned_by_senior')
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN t.current_stage = ' . $seniorParam . ' AND ds.id IS NULL AND a.transaction_id IS NOT NULL THEN 1 ELSE 0 END)'), 'corrected_awaiting_senior')
+            ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN t.created_at END)'), 'activity_created')
+            ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN t.updated_at END)'), 'activity_updated')
+            ->selectAlias($qb->createFunction('MAX(CASE WHEN ' . $included . ' THEN ds.decided_at END)'), 'activity_decided')
+            ->selectAlias($qb->createFunction('MAX(s.created_at)'), 'sheet_created')
+            ->selectAlias($qb->createFunction('MAX(s.first_submitted_at)'), 'sheet_first_submitted')
+            ->selectAlias($qb->createFunction('MAX(s.completed_at)'), 'sheet_completed')
             ->where($qb->expr()->in(
                 'r.cost_center_id',
                 $qb->createNamedParameter($costCenterIds, IQueryBuilder::PARAM_INT_ARRAY)
@@ -346,6 +360,7 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
         $seniorApproved = TransactionStatus::SeniorApproved->value;
         $seniorRejected = TransactionStatus::SeniorRejected->value;
         $returnValue = Decision::Return->value;
+        $correctedParam = (string) $qb->createNamedParameter(AuditEventType::Corrected->value);
 
         // Query A: current-revision aggregates for sheets that are currently active at Finance
         // (currently finance-eligible, or decided/returned at Finance on the active revision).
@@ -363,13 +378,29 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
             ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL THEN 1 ELSE 0 END)'), 'decided_by_finance')
             ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.decision = ' . $returnParam . ' THEN 1 ELSE 0 END)'), 'returned_for_correction')
             // B01: the set-based form of `ManagementReviewService::correctedAwaitingDecisionCount()`
-            // for the Finance stage — corrected (active revision number > 1) AND currently finance-
+            // for the Finance stage — corrected (authoritative CORRECTED audit event, written only by
+            // `ResubmitCorrection::execute()` on successful resubmission) AND currently finance-
             // eligible (stage Finance, senior-approved/rejected) with no Finance decision on the
-            // active revision. Kept identical to the PHP predicate; no per-sheet read follows.
+            // active revision. The CORRECTED event associates both the transaction identity and the
+            // relevant official revision identity (`revision_id`), so a transaction whose active
+            // revision is an unsubmitted correction draft is not classified as corrected even if an
+            // earlier revision was corrected. Revision number > 1 alone is insufficient: legacy draft
+            // edits created numbered revisions without a genuine correction cycle.
+            // LEFT JOIN with DISTINCT subquery avoids row multiplication from multiple CORRECTED
+            // events on the same transaction.
+            ->leftJoin(
+                't',
+                '(SELECT DISTINCT transaction_id, revision_id FROM pettycash_transaction_audit WHERE event_type = ' . $correctedParam . ' AND revision_id IS NOT NULL)',
+                'a',
+                $qb->expr()->andX(
+                    $qb->expr()->eq('a.transaction_id', 't.id'),
+                    $qb->expr()->eq('a.revision_id', 'r.id')
+                )
+            )
             ->selectAlias($qb->createFunction(
                 'SUM(CASE WHEN t.current_stage = ' . $stageParam
                 . ' AND t.current_status IN (' . $approvedParam . ', ' . $rejectedParam . ')'
-                . ' AND ds.id IS NULL AND r.revision_number > 1 THEN 1 ELSE 0 END)'
+                . ' AND ds.id IS NULL AND a.transaction_id IS NOT NULL THEN 1 ELSE 0 END)'
             ), 'corrected_awaiting_finance')
             ->selectAlias($qb->createFunction('MAX(t.created_at)'), 'activity_created')
             ->selectAlias($qb->createFunction('MAX(t.updated_at)'), 'activity_updated')

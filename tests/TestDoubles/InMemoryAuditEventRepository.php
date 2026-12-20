@@ -158,6 +158,39 @@ final class InMemoryAuditEventRepository implements \OCA\PettyCash\Domain\Audit\
         return $ids;
     }
 
+    /** @return list<int> */
+    public function findTransactionIdsWithEventType(string $eventType, array $transactionIds): array
+    {
+        $idSet = array_flip($transactionIds);
+        $result = [];
+        foreach ($this->events as $event) {
+            if ($event->eventType === $eventType
+                && $event->transactionId !== null
+                && isset($idSet[$event->transactionId])
+            ) {
+                $result[$event->transactionId] = true;
+            }
+        }
+        return array_keys($result);
+    }
+
+    /** @return list<int> */
+    public function findRevisionIdsWithEventType(string $eventType, array $transactionIds): array
+    {
+        $idSet = array_flip($transactionIds);
+        $result = [];
+        foreach ($this->events as $event) {
+            if ($event->eventType === $eventType
+                && $event->transactionId !== null
+                && $event->revisionId !== null
+                && isset($idSet[$event->transactionId])
+            ) {
+                $result[$event->revisionId] = true;
+            }
+        }
+        return array_keys($result);
+    }
+
     public function save(AuditEvent $event): void
     {
         if ($event->dbId === null) {

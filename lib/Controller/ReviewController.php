@@ -135,13 +135,24 @@ class ReviewController extends OCSController
             $sheetPayload = $this->sheetPayloadFormatter->managerSummary($review['sheet']);
             $sheetPayload['stageApprovedTotals'] = $this->sheetPayloadFormatter->stageApprovedTotals($review['sheet']);
 
+            $transactionItems = $review['transactions'];
+            $summaries = $this->payloadFormatter->summaryBatch(
+                array_map(static fn (array $item): ExpenseTransaction => $item['transaction'], $transactionItems)
+            );
+
             return new DataResponse([
                 'sheet' => $sheetPayload,
                 'progress' => $review['progress'],
                 'correctedAwaitingDecisionCount' => $review['correctedAwaitingDecisionCount'],
                 'transactions' => array_map(
-                    fn (array $item): array => $this->formatManagerTransaction($item),
-                    $review['transactions']
+                    fn (array $item, array $summary): array => array_merge($summary, [
+                        'managerState' => $item['state']->value,
+                        'managerDecision' => $item['decision'] === null
+                            ? null
+                            : $this->payloadFormatter->decision($item['decision']),
+                    ]),
+                    $transactionItems,
+                    $summaries
                 ),
             ]);
         } catch (\Throwable $e) {
@@ -260,10 +271,7 @@ class ReviewController extends OCSController
                 'sheet' => $sheetPayload,
                 'progress' => $review['progress'],
                 'correctedAwaitingDecisionCount' => $review['correctedAwaitingDecisionCount'],
-                'transactions' => array_map(
-                    fn (ExpenseTransaction $transaction): array => $this->payloadFormatter->summary($transaction),
-                    $review['transactions']
-                ),
+                'transactions' => $this->payloadFormatter->summaryBatch($review['transactions']),
             ]);
         } catch (\Throwable $e) {
             return $this->ocsErrorMapper->map($e, null, ['publicId' => $sheetId]);

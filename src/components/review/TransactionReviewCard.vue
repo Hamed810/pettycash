@@ -63,14 +63,14 @@
 		<span v-if="!suppressStatusBadge" class="transaction-review-card__status" data-testid="transaction-card-status">
 			<StatusBadge :status="transaction.status" />
 		</span>
-		<span v-if="isCorrected" class="transaction-review-card__corrected" data-testid="transaction-card-corrected">
-			<span class="transaction-review-card__corrected-badge" data-testid="transaction-card-corrected-badge">
-				{{ t('pettycash', 'reviews.quickReview.card.corrected') }}
-			</span>
-			<span class="transaction-review-card__revision-chip" data-testid="transaction-card-revision-chip">
-				{{ t('pettycash', 'reviews.revisionChip', { number: formatNumber(revisionNumber) }) }}
-			</span>
+	<span v-if="isCorrected" class="transaction-review-card__corrected" data-testid="transaction-card-corrected">
+		<span class="transaction-review-card__corrected-badge" data-testid="transaction-card-corrected-badge">
+			{{ t('pettycash', 'reviews.quickReview.card.corrected') }}
 		</span>
+	</span>
+	<span class="transaction-review-card__revision-chip" data-testid="transaction-card-revision-chip">
+		{{ t('pettycash', 'reviews.revisionChip', { number: formatNumber(revisionNumber) }) }}
+	</span>
 		</div>
 
 		<!--
@@ -241,11 +241,11 @@ interface Props {
 	 */
 	showActions?: boolean
 	/**
-		 * Whether the title participates in inline expansion (UXC-V2-04). When `true`, the title is the
-		 * disclosure toggle: it emits `toggleExpand`, carries `aria-expanded`/`aria-controls`, and the
-		 * card renders the expanded region when `expanded`. When `false` (the default), the title keeps
-		 * the established `openDetails` contract so every existing consumer behaves as before.
-		 */
+ 		 * Whether the title participates in inline expansion (UXC-V2-04). When `true`, the title is the
+ 		 * disclosure toggle: it emits `toggleExpand`, carries `aria-expanded`/`aria-controls`, and the
+ 		 * card renders the expanded region when `expanded`. When `false` (the default), the title keeps
+ 		 * the established `openDetails` contract so existing consumers behave exactly as before.
+ 		 */
 	expandable?: boolean
 	/**
 	 * This card's disclosure state, owned by the caller. The caller owns the one-expanded-at-a-time
@@ -426,8 +426,15 @@ const formattedExpenseDate = computed(() =>
 
 const formattedAmount = computed(() => formatMoney(props.transaction.activeRevision?.amount ?? null))
 
-/** Supplementary corrected/resubmitted indicator: derived from authoritative `activeRevision.number` (>1 ⇒ corrected). Independent of the returning reviewer role. */
-const isCorrected = computed<boolean>(() => (props.transaction.activeRevision?.number ?? 1) > 1)
+/** Supplementary corrected/resubmitted indicator: derived from authoritative
+ * `activeRevision.isCorrectedAndResubmitted` — the server-authoritative boolean set by the
+ * formatter from the CORRECTED audit event (written only by ResubmitCorrection::execute() on
+ * successful resubmission). Independent of the returning reviewer role.
+ *
+ * Absent/unknown values are NOT treated as initial submissions: they simply never render the
+ * badge, which is honest about unavailable classification rather than misleading.
+ */
+const isCorrected = computed<boolean>(() => props.transaction.isCorrectedAndResubmitted === true)
 
 /** The active revision number, shown as the revision chip alongside the corrected indicator. */
 const revisionNumber = computed<number>(() => props.transaction.activeRevision?.number ?? 1)

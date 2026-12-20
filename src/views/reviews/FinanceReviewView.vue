@@ -21,6 +21,9 @@
 					v-if="transaction"
 					:status="transaction.status"
 					:final-outcome="transaction.finalOutcome" />
+				<NcButton variant="tertiary" data-testid="view-shared-details-btn" @click="showDetailsModal = true">
+					{{ t('pettycash', 'transactions.viewDetails') }}
+				</NcButton>
 			</div>
 
 			<!--
@@ -96,22 +99,26 @@
 					<p v-if="approveForbiddenReason" class="finance-review__note" data-testid="approve-forbidden-reason">
 						{{ approveForbiddenReason }}
 					</p>
-					<DecisionForm
-						:stage="'FINANCE'"
-						:transaction-id="transaction.id"
-						:allowed-actions="transaction.allowedActions"
-						:expected-version="transaction.version"
-						@submit-decision="onDecisionRecorded"
-						@cancel="goBack" />
+				<DecisionForm
+					:stage="'FINANCE'"
+					:transaction-id="transaction.id"
+					:allowed-actions="transaction.allowedActions"
+					:expected-version="transaction.version"
+					@submit-decision="onDecisionRecorded"
+					@cancel="goBack" />
 				</section>
 			</div>
 		</div>
+
+		<TransactionDetailsModal
+			v-model:open="showDetailsModal"
+			:transaction-id="transactionId" />
 	</div>
 </template>
 
 <script setup lang="ts">
 import { direction } from '@/utils/direction'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { t } from '@nextcloud/l10n'
 import { mdiAlertCircle } from '@mdi/js'
@@ -125,6 +132,7 @@ import PriorDecisionHistory from '@/components/review/PriorDecisionHistory.vue'
 import RevisionInfo from '@/components/review/RevisionInfo.vue'
 import SettlementLabel from '@/components/review/SettlementLabel.vue'
 import TransactionHeader from '@/components/review/TransactionHeader.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import { useReviewsStore } from '@/stores/reviews'
 
 const route = useRoute()
@@ -135,6 +143,7 @@ const transactionId = computed(() => String(route.params.transactionId ?? ''))
 const transaction = computed(() => reviewsStore.selectedTransaction)
 const loading = computed(() => reviewsStore.loading)
 const error = computed(() => reviewsStore.error)
+const showDetailsModal = ref(false)
 
 /**
  * The decisions finance inherits, newest last.

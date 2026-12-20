@@ -5,6 +5,7 @@ import { t } from '@nextcloud/l10n'
 import { NcButton, NcChip, NcIconSvgWrapper } from '@nextcloud/vue'
 import { mdiCheck, mdiClose, mdiDelete, mdiLock, mdiPencil, mdiUndoVariant } from '@mdi/js'
 import TransactionFormView from '@/views/transactions/TransactionFormView.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import EvidenceList from '@/components/evidence/EvidenceList.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
 import { useTransactionStore } from '@/stores/transactions'
@@ -129,6 +130,7 @@ watch(showsEditor, (value) => {
 }, { immediate: true })
 
 const previewOpen = computed(() => selectedEvidence.value !== null)
+const showDetailsModal = ref(false)
 
 /**
  * T069: a never-submitted draft has working revisions, not official history. The list is hidden
@@ -399,7 +401,9 @@ function closePreview(): void {
 				</div>
 				<div class="transaction-surface__header-actions">
 					<NcChip v-if="showReadOnly && !editorMounted" no-close data-test="transaction-surface-readonly">
-						<NcIconSvgWrapper :path="mdiLock" :size="14" aria-hidden="true" />
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiLock" :size="14" aria-hidden="true" />
+						</template>
 						{{ t('pettycash', 'common.readOnly') }}
 					</NcChip>
 					<NcButton
@@ -489,6 +493,9 @@ function closePreview(): void {
 						<NcButton v-if="canCorrect" variant="secondary" data-test="create-correction-btn" @click="goToCorrect">
 							<NcIconSvgWrapper :path="mdiUndoVariant" :size="16" class="mr-2" />
 							{{ t('pettycash', 'transactions.createCorrection') }}
+						</NcButton>
+						<NcButton variant="tertiary" data-test="view-shared-details-btn" @click="showDetailsModal = true">
+							{{ t('pettycash', 'transactions.viewDetails') }}
 						</NcButton>
 					</div>
 
@@ -670,6 +677,13 @@ function closePreview(): void {
 			:open="previewOpen"
 			@close="closePreview"
 		/>
+
+		<TransactionDetailsModal
+			v-model:open="showDetailsModal"
+			:transaction-id="props.transactionId"
+			:sheet-title="null"
+			:transaction="transaction ?? null"
+			:revisions="revisions ?? []" />
 	</div>
 </template>
 

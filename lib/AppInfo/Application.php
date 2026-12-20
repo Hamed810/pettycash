@@ -38,6 +38,7 @@ use OCA\PettyCash\Application\Port\DatabaseConnection;
 use OCA\PettyCash\Application\Audit\RetentionPolicyService;
 use OCA\PettyCash\Controller\ExportController;
 use OCA\PettyCash\Controller\ReportController;
+use OCA\PettyCash\Controller\ConfigurationController;
 use OCA\PettyCash\Application\Reporting\DashboardQuery;
 use OCA\PettyCash\Application\Reporting\ExportService;
 use OCA\PettyCash\Application\Reporting\ReportQuery;
@@ -404,7 +405,8 @@ final class Application extends App implements IBootstrap
                 $c->query(RoleAssignmentRepository::class),
                 $c->query(ExpenseSheetRepository::class),
                 $c->query(CurrentUser::class),
-                $c->query(ExpenseTypeRepository::class)
+                $c->query(ExpenseTypeRepository::class),
+                $c->query(AuditEventRepository::class)
             );
         });
 
@@ -547,6 +549,7 @@ final class Application extends App implements IBootstrap
                 $c->query(ExpenseTransactionRepository::class),
                 $c->query(AuditEventRepository::class),
                 $c->query(TransactionRevisionRepository::class),
+                $c->query(\OCA\PettyCash\Domain\Evidence\Repository\EvidenceRepository::class),
                 $c->query(\OCA\PettyCash\Application\Evidence\EvidenceVisibility::class)
             );
         });
@@ -625,6 +628,21 @@ final class Application extends App implements IBootstrap
         // four services that produce the aggregates it reads.
         $context->registerService(ConfigurationPayloadFormatter::class, function () {
             return new ConfigurationPayloadFormatter();
+        });
+        // T087: explicitly wire the configuration controller so all eleven route targets resolve.
+        $context->registerService(ConfigurationController::class, function ($c) {
+            return new ConfigurationController(
+                $c->query(\OCP\IRequest::class),
+                $c->query(CurrencyService::class),
+                $c->query(CostCenterService::class),
+                $c->query(ExpenseTypeService::class),
+                $c->query(FinanceAssignmentService::class),
+                $c->query(CurrentUser::class),
+                $c->query(\OCA\PettyCash\Application\Port\AdministratorCheck::class),
+                $c->query(OcsErrorMapper::class),
+                $c->query(ConfigurationPayloadFormatter::class),
+                $c->query(IDBConnection::class)
+            );
         });
         // T085. Depends on `CurrencyService` rather than `CurrencyRepository`: the default rial's *scale*
         // is configuration (`minor_unit = 0`) and `CurrencyService::defaultRial()` is the one place that

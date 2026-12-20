@@ -252,6 +252,18 @@ export interface TransactionSummary {
 	evidenceRequired: boolean
 	evidenceCount: number
 	version: number
+	/**
+	 * Server-authoritative corrected/resubmitted classification.
+	 *
+	 * True when the transaction's relevant official revision resulted from a successfully completed
+	 * correction and resubmission cycle — established by the CORRECTED audit event written only by
+	 * ResubmitCorrection::execute(). Never derived from revision number, supersedes references, or
+	 * latest decision alone.
+	 *
+	 * Optional: absent means classification is not yet available or unknown, NOT "initial
+	 * submission". Clients must not treat absence as false.
+	 */
+	isCorrectedAndResubmitted?: boolean
 }
 
 export interface TransactionDetail extends TransactionSummary {
@@ -631,6 +643,15 @@ export interface Revision {
 	expenseType: EntitySnapshot
 	createdBy: string
 	createdAt: string
+	// Additive (FR-012-087/D3): authoritative submission timestamp, recorded when the revision
+	// was activated (initial submission or resubmission). Distinct from `createdAt`, which
+	// records draft creation and can precede submission. Null when unavailable for legacy data.
+	activatedAt?: string | null
+	// Additive (FR-012-089/D4): reconstructed historical evidence membership for this revision
+	// — which evidence was available at its submission time, not the transaction's current
+	// evidence list. Empty array (`[]`) = confirmed absence of evidence. `null` = membership
+	// unavailable (cannot be reliably reconstructed). Non-empty array = confirmed membership.
+	evidence?: Evidence[] | null
 	active: boolean
 }
 
@@ -729,6 +750,13 @@ export interface Evidence {
 	 * deleted with its draft transaction, so a client that renders the difference has to have it.
 	 */
 	deactivationReason?: string | null
+	/**
+	 * Why and by whom the evidence was deactivated: the actor recorded in `deactivated_by`.
+	 *
+	 * Declared here for the frontend presentation only; the current formatter emission does not
+	 * include it yet (backend gap, to be reported). Optional because it is absent until emitted.
+	 */
+	deactivatedBy?: string | null
 }
 
 // Configuration types
@@ -753,6 +781,7 @@ export interface CurrencyWrite {
 	name: string
 	minorUnit: number
 	active: boolean
+	changeReason: string
 }
 /**
  * A cost center as `contracts/ocs-api.yaml`'s `CostCenter` describes it.
@@ -765,9 +794,13 @@ export interface CostCenter {
 	id: string
 	code: string
 	name: string
+	description?: string | null
 	validFrom: string
 	validTo: string | null
 	active: boolean
+	managerUserId?: string | null
+	seniorManagerUserId?: string | null
+	changeReason?: string | null
 	version: number
 }
 
@@ -781,6 +814,7 @@ export interface CostCenter {
 export interface ExpenseType {
 	id: string
 	title: string
+	description?: string | null
 	evidenceRequired: boolean
 	active: boolean
 	version: number
@@ -1131,4 +1165,40 @@ export interface FinanceLedgerPage {
 	page: number
 	pageSize: number
 	total: number
+}
+
+/** One row of the read-only configuration audit workspace. */
+export interface ConfigurationAuditEntry {
+	id: string
+	occurredAt: string
+	actorIdentity: string
+	actorRole: string
+	entityType: string
+	entityIdentity: string
+	operation: string
+	explanation?: string | null
+	previousValue?: unknown
+	newValue?: unknown
+}
+
+/** Aggregated configuration overview counts and attention items. */
+export interface ConfigurationOverview {
+	activeCostCenters: number
+	validFinanceManagers: number
+	activeExpenseTypes: number
+	activeCurrencies: number
+	accountHolders: number
+	activeAccounts: number
+	inactiveAccounts: number
+	recentChanges: number
+	attentionItems: ConfigurationAttentionItem[]
+}
+
+/** One attention item on the configuration overview. */
+export interface ConfigurationAttentionItem {
+	id: string
+	entityType: string
+	entityIdentity: string
+	dueDate: string
+	section: 'cost-centers' | 'finance-managers'
 }

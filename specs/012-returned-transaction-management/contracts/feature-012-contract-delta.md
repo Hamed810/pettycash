@@ -42,6 +42,16 @@
 
 All three approved additive fields (`Decision.revisionId`, `AuditEvent.revisionId`, `sheetTitle`) were implemented and verified in Batch 02. When a field is genuinely absent from a response, US4 shows the honest unavailable state for revision association (FR-012-064/065/066); association is never inferred from ordering or timestamps and never fabricated. When `sheetTitle` is absent from a `/returns` item, it is not inferred from transaction descriptions or unrelated fields.
 
+### 2.5 `TransactionSummary.isCorrectedAndResubmitted` (optional, owner-approved 2026-12-15)
+- **Schema:** `TransactionSummary` (canonical `ocs-api.yaml` L2314).
+- **Change:** add optional property `isCorrectedAndResubmitted: { type: boolean }`; **not** added to `required`.
+- **Semantics:** `true` iff the transaction's current active revision carries a `CORRECTED` audit event, written only by `ResubmitCorrection::execute()` on successful resubmission. The event associates both transaction identity and the relevant official revision identity (`revision_id`), so an unsubmitted correction draft is never classified as successfully resubmitted even if an earlier revision of the same transaction was corrected. Revision number > 1 alone is insufficient — legacy draft edits created numbered revisions (and supersedes links) without any genuine correction cycle.
+- **Backend work:** `TransactionPayloadFormatter::summaryBatch()` resolves the flag in one audit query (`findRevisionIdsWithEventType(CORRECTED, ...)`) keyed by active revision ID. `ManagementReviewService::correctedAwaitingDecisionCount()` and the Senior/Finance SQL projections use the same revision-specific association.
+- **Frontend work:** `isCorrectedAndResubmitted?: boolean` on `TransactionSummary` (`src/types/api.ts`); badge shows iff `=== true`; Initial filter uses `=== false`; Corrected filter uses `=== true`; absent/unknown is never silently treated as initial.
+- **Compatibility:** additive; optional; existing clients unaffected; existing authorization behavior preserved.
+- **Tests:** contract test (schema allows optional `isCorrectedAndResubmitted`), integration test (formatter emits true/false per revision association), frontend badge/filter/counter tests for all three reviewer roles.
+- **Endpoint:** existing `GET /queues/{stage}`, `GET /queues/senior/sheets`, `GET /queues/finance/sheets`, `GET /returns` only; **no new endpoint**.
+
 ## 3. Resolved — no outstanding gap
 
 D5 (owning sheet title on `GET /returns`) is resolved by the owner-approved optional `sheetTitle` in §2.3 (Option A, 2026-12-07; Clarifications Session 2026-12-07; FR-012-004/FR-012-083). No client composition fallback is required once delivered. No other API gap remains; any further API expansion requires separate owner approval.
@@ -51,6 +61,6 @@ D5 (owning sheet title on `GET /returns`) is resolved by the owner-approved opti
 - No new endpoint.
 - No DB schema or migration change.
 - No permission/authorization expansion.
-- No change to `correctedAwaitingDecisionCount` (B01, delivered) or `financeReturnedCount` semantics.
+- `correctedAwaitingDecisionCount` (B01) and `financeReturnedCount` now use revision-specific authoritative classification via the `CORRECTED` audit event (revision-specific, not transaction-level).
 - No change to `effectiveDecisions` (FR-094) semantics.
 - No Vuetify or other unapproved UI dependency.

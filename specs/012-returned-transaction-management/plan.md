@@ -8,18 +8,19 @@
 
 ## Summary
 
-Feature 012 delivers three owner-approved user journeys on top of the existing Pettycash correction, revision, decision, evidence, and review architecture (Features 001–011), following the product owner's scope change (2026-12-08) that removed the standalone purchaser Returns Queue from scope:
+Feature 012 delivers four owner-approved user journeys on top of the existing Pettycash correction, revision, decision, evidence, and review architecture (Features 001–011), following the product owner's scope change (2026-12-08) that removed the standalone purchaser Returns Queue from scope:
 
 - **US1 — Purchaser Sheets returned-transaction identification:** the existing purchaser Sheets list clearly identifies sheets containing transactions currently awaiting purchaser correction via a returned-transaction indicator on the sheet row; sheets without such transactions show no misleading indicator. Existing correction/resubmission entry points, filtering, authorization, RTL/LTR, responsive layout, and accessibility are preserved. No new API property is introduced merely to display the indicator; a compact count is included only if existing authorized server data provides one.
 - **US2 — Purchaser correction:** the existing canonical correction path (`TransactionFormView.vue` + `POST /transactions/{id}/correction`, `PATCH /transactions/{id}`, `POST /transactions/{id}/resubmit`) with prominent return context, read-only historical decisions, evidence lifecycle, draft persistence, unsaved-change protection, `409` recovery, and the conditional receipt rule. Unchanged.
 - **US3 — Reviewer re-review:** a minimal, additive returned-transaction section inside the existing Cost Center, Senior Manager, and Finance Manager review interfaces (queue secondary count via `correctedAwaitingDecisionCount`, per-card corrected/resubmitted indicator + revision chip, inline return-information section, effective-vs-historical decisions, three transaction filters). No manager-page redesign. Unchanged.
 - **US4 — Revision history and comparison:** a read-only revision timeline and before/after field + evidence comparison reached from existing entry points, with each historical decision/audit event associated to its revision via the approved `Decision.revisionId` / `AuditEvent.revisionId` (honest unavailable until delivered). Unchanged.
+- **US5 — Shared Transaction Details Modal:** a single two-tab transaction details modal presented consistently across all authorized purchaser and management entry points. Tab 1 (Transaction Information) shows active revision fields and effective decisions. Tab 2 (Previous Versions) shows all previous revisions in reverse chronological order with complete per-revision records including historical evidence membership, decisions, return reasons, and change summaries. The modal replaces the separate presentation used by each existing entry point and is the shared surface for all authorized transaction detail views.
 
 **Technical approach:** reuse the established domain-driven PHP backend (`OCA\PettyCash`), the canonical OCS contract (`specs/001-pettycash-v1-core/contracts/ocs-api.yaml`), and the existing Vue 3 + TypeScript + `@nextcloud/vue` 9.x frontend. The only additive API surface is the owner-approved `correctedAwaitingDecisionCount` (already delivered by B01), the two optional `Decision.revisionId` / `AuditEvent.revisionId` properties (approved Option A, production implementation pending), and the optional `sheetTitle` property on the existing `GET /returns` response (approved Option A, 2026-12-07 — D5, production implementation pending; see §Data and API boundaries and `research.md` D5).
 
 The standalone Returns Queue page (`ReturnsQueueView.vue`), its four summary cards (`ReturnsSummaryCards.vue`), its dedicated navigation entry, its router route, its queue-specific store/API surface, its localization keys, and its tests are removed from scope. The `GET /returns` backend endpoint and shared review API functionality are retained unless a separately approved contract change authorizes removal.
 
-**Technical approach:** reuse the established domain-driven PHP backend (`OCA\PettyCash`), the canonical OCS contract (`specs/001-pettycash-v1-core/contracts/ocs-api.yaml`), and the existing Vue 3 + TypeScript + `@nextcloud/vue` 9.x frontend. The only additive API surface is the owner-approved `correctedAwaitingDecisionCount` (already delivered by B01), the two optional `Decision.revisionId` / `AuditEvent.revisionId` properties (approved Option A, production implementation pending), and the optional `sheetTitle` property on the existing `GET /returns` response (approved Option A, 2026-12-07 — D5, production implementation pending; see §Data and API boundaries and `research.md` D5).
+**Technical approach:** reuse the established domain-driven PHP backend (`OCA\PettyCash`), the canonical OCS contract (`specs/001-pettycash-v1-core/contracts/ocs-api.yaml`), and the existing Vue 3 + TypeScript + `@nextcloud/vue` 9.x frontend. The only additive API surface is the owner-approved `correctedAwaitingDecisionCount` (already delivered by B01), the two optional `Decision.revisionId` / `AuditEvent.revisionId` properties (approved Option A, production implementation pending), and the optional `sheetTitle` property on the existing `GET /returns` response (approved Option A, 2026-12-07 — D5, production implementation pending; see §Data and API boundaries and `research.md` D5). The shared Transaction Details Modal (US5) introduces no new endpoints; it consumes existing `GET /transactions/{id}`, `GET /transactions/{id}/revisions`, `GET /transactions/{id}/audit`, and evidence endpoints. No new endpoint, schema, or permission is introduced for US5 beyond the approved additive exceptions (FR-012-083). Authoritative submission timestamps (D3) may require persistence or API projection changes — these are documented in §Data and API Boundaries as minimum changes, not implemented in this plan-only batch.
 
 ## Technical Context
 
@@ -126,6 +127,8 @@ js/                               # Vue 3 + TS frontend (source root `src/`)
 │   │   │                         # RevisionInfo, StatusBadge, queueColumns.ts (shared; returned queue-specific columns superseded)
 │   │   ├── evidence/             # EvidenceList, EvidenceUploader, EvidencePreview
 │   │   ├── audit/                # RevisionHistory.vue (US4 entry)
+│   │   ├── transactions/         # TransactionSurface.vue (purchaser sheet workspace dialog), TransactionDetailsModal.vue (US5 shared modal),
+│   │   │                         # TransactionInformationTab.vue (US5 Tab 1), TransactionRevisionHistoryTab.vue (US5 Tab 2)
 │   │   ├── common/               # CalendarDatePicker.vue (Jalali/Gregorian reuse)
 │   │   └── shared/               # ResponsiveTable, StatusBadge, UnsavedChangesDialog
 │   ├── composables/              # useUnsavedChangesGuard.ts
@@ -139,7 +142,7 @@ docs/UI/012-returned-transaction-management/  # Approved UX prototypes + design 
 artifacts/visual-review/          # Generated visual evidence (Git-ignored)
 ```
 
-**Structure Decision:** Single Nextcloud application with the established DDD backend (`lib/`) and Vue SPA (`src/`). No new top-level layer. US1 extends `ReturnsQueueView.vue`; US2 reuses `TransactionFormView.vue`; US3 adds minimal additive elements to the three existing queue views and their sheet-details modal/card/inline-detail components; US4 adds a read-only comparison reached from existing entry points and reuses `components/audit/RevisionHistory.vue`.
+**Structure Decision:** Single Nextcloud application with the established DDD backend (`lib/`) and Vue SPA (`src/`). No new top-level layer. US1 extends `ReturnsQueueView.vue`; US2 reuses `TransactionFormView.vue`; US3 adds minimal additive elements to the three existing queue views and their sheet-details modal/card/inline-detail components; US4 adds a read-only comparison reached from existing entry points and reuses `components/audit/RevisionHistory.vue`; US5 introduces `src/components/transactions/TransactionDetailsModal.vue`, `TransactionInformationTab.vue`, and `TransactionRevisionHistoryTab.vue`, integrated with `TransactionSurface.vue`, `TransactionDetailView.vue`, `TransactionReviewDetailView.vue`, `FinanceReviewView.vue`, and `TransactionInlineDetail.vue`.
 
 ## Implementation Strategy
 
@@ -180,6 +183,18 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 **US4 — Revision history and comparison** (reuse `components/audit/RevisionHistory.vue`, `TransactionDetailView.vue`, `TransactionInlineDetail.vue`; revision/evidence repositories).
 - Read-only timeline (active + superseded), before/after field diff with changed-field text tags, evidence added/removed/replaced, historical return reasons and decisions associated to revisions via `Decision.revisionId` / `AuditEvent.revisionId` (honest unavailable until delivered), multiple cycles, no unauthorized draft (FR-012-060–068).
 
+**US5 — Shared Transaction Details Modal** (new components `TransactionDetailsModal.vue`, `TransactionInformationTab.vue`, `TransactionRevisionHistoryTab.vue`; integrated with `TransactionSurface.vue`, `TransactionDetailView.vue`, `TransactionReviewDetailView.vue`, `FinanceReviewView.vue`, `TransactionInlineDetail.vue`).
+- Single two-tab modal: Tab 1 (Transaction Information) displays active revision fields and effective decisions from `effectiveDecisions`; Tab 2 (Previous Versions) displays all previous revisions in reverse chronological vertical timeline with complete per-revision records (fields, evidence, decisions, return reasons, timestamps, change summaries).
+- Shared modal header: transaction identifier, title, associated expense sheet, status, amount and currency, active revision number, number of completed return events — consistent across purchaser and all management roles.
+- Tab 1 shows original submission timestamp and active revision submission timestamp from authoritative persisted submission event (D3); no duplicated active evidence list; effective decisions never client-derived (FR-012-086–087).
+- Tab 2 supports any number of correction cycles; historical decisions remain visible after final approval but never satisfy active revision approval eligibility; evidence changes classified as added/deactivated/unchanged only, no fabricated replacement (D2/D4, FR-012-089–090).
+- Decision-maker cost center not introduced (D1); historical cost center displayed from corresponding historical revision (FR-012-091).
+- Missing historical information explicitly distinguished (no decision / no previous revision / no evidence / information unavailable / information inaccessible) with no fabricated metadata (FR-012-092).
+- Compatibility preserved: financial calculations, approval eligibility, return/resubmission behavior, historical decision isolation, evidence lifecycle, access-control boundaries, en/fa localization, LTR/RTL, responsive 390px mobile (FR-012-093).
+- No new workflow behavior; existing authorized transaction actions preserved (FR-012-094).
+- Integration: existing entry points (`TransactionSurface.vue`, `TransactionDetailView.vue`, `TransactionReviewDetailView.vue`, `FinanceReviewView.vue`, `TransactionInlineDetail.vue`) launch the shared modal; each role sees only authorized data; server-side authorization remains authoritative.
+- No new endpoint/schema/permission for US5 beyond approved additive exceptions (FR-012-083). Authoritative submission timestamp projection (D3) may require persistence/API changes — documented as minimum changes in §Data and API Boundaries, not implemented here.
+
 ### Contract delta (planned production work, approved Option A)
 
 - Add optional `revisionId: uuid` to `Decision` and `AuditEvent` in the canonical contract (not in any `required` list), populate in `TransactionPayloadFormatter::decision()` and the audit formatter from the existing internal `WorkflowDecision.revisionId` / `AuditEvent.revisionId`, add frontend `revisionId?: string` to `Decision`/`AuditEvent`, and add contract/integration tests. The canonical contract file itself is edited only in the authorized implementation stage; this plan records the delta in `contracts/feature-012-contract-delta.md`.
@@ -193,6 +208,7 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 | FR-012-040–054 (re-review, secondary count, indicator, filters, effective-vs-historical, eligibility, retention, settlement) | US3 | Implementation Strategy → US3; research D1–D3 |
 | FR-012-060–068 (revision comparison, field/evidence diff, revision association, honest unavailable, read-only) | US4 | Implementation Strategy → US4; research D4; contracts delta |
 | FR-012-080–083 (cross-cutting preservation, supplementary indicator, localizable, no API/DB/permission expansion) | All | Data and API Boundaries; Constitution Check; contracts delta |
+| FR-012-084–095 (shared transaction details modal) | US5 | Implementation Strategy → US5; Data and API Boundaries; Testing Strategy |
 
 > **Superseded:** FR-012-001–019 (standalone Returns Queue workspace: four summary cards, independent search/filter/sort/pagination, dedicated navigation) are superseded by the owner decision (2026-12-08) and removed from the coverage map. They are preserved as historical evidence in `spec.md` (§4.1, marked superseded).
 
@@ -208,6 +224,10 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 | SC-012-008 | US2 (unsaved guard, pristine no prompt) |
 | SC-012-009 | US1/US3 (fa RTL desktop+390px, en LTR, keyboard, no h-scroll) |
 | SC-012-010 | US3/US4 (honest unavailable, no fabrication) |
+| SC-012-011 | US5 (shared modal identical structure across roles; effective decisions server-sourced; no duplicated active evidence) |
+| SC-012-012 | US5 (reverse chronological timeline; complete per-revision records; multiple correction cycles) |
+| SC-012-013 | US5 (evidence membership reconstructable; added/deactivated/unchanged only; no replacement claims) |
+| SC-012-014 | US5 (submission timestamps from authoritative source; missing timestamp → unavailable state) |
 
 > **Superseded:** SC-012-011 (four summary cards, sum invariant, stable counts, card filter) and SC-012-012's workspace-quantity claims are superseded by the owner decision (2026-12-08). SC-012-012's cross-stage return-detail authorization requirement is preserved under US3.
 
@@ -228,6 +248,21 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 - Corrected/resubmitted indicator and revision number: derived from authoritative `activeRevision.number` (`> 1` ⇒ corrected at least once; display `number`).
 - Per-row reviewer eligibility: existing `managerState` / `seniorState` / `financeStatus` + `allowedActions`.
 
+**Authoritative submission timestamps (D3):**
+- `TransactionRevision.activatedAt` records the instant a revision is activated via `activate()`, which is called both for initial submission (`SubmitSheet::execute()` → `$sheet->submit()` → `$transaction->activate()`) and for resubmission (`ResubmitCorrection::execute()` → `$transaction->resubmitCorrection()` → `$this->activate()`). `activatedAt` is persisted in `pettycash_transaction_revisions.activated_at` but is NOT exposed in the frontend `Revision` type (`src/types/api.ts`) — the type exposes `createdAt` only.
+- `createdAt` records revision construction time (at draft creation) and CAN precede actual submission; it is NOT the submission timestamp.
+- `TransactionRevision.createdAt` and `activatedAt` are distinct fields; `activatedAt` is overwritten on every activation (both initial submission and resubmission set it), so a superseded revision's `activatedAt` remains but does not reflect the current submission.
+- No per-transaction `SUBMITTED` audit event exists — the `SUBMITTED` event is sheet-level (`transaction_id => null`). The per-transaction `ROUTED` event is about routing, not submission.
+- **Minimum change (not implemented in this batch):** expose `activatedAt` on the API `Revision` type and in `TransactionPayloadFormatter::revision()`, or add a dedicated submission timestamp projection. If implemented, verify compatibility with existing consumers and document data limitations for historical records without recoverable submission timestamps.
+- For historical records without a recoverable authoritative submission timestamp, display a localized unavailable state; do not fabricate.
+
+**Historical evidence membership (D4):**
+- `Evidence.originRevisionId` links evidence to the revision it was uploaded against; persisted in `pettycash_evidence.origin_revision_id`.
+- Evidence is NOT carried forward to new revisions — `TransactionRevision::correction()` does not copy evidence, and each evidence item retains a fixed `originRevisionId`. Revision 2 does not automatically contain Revision 1's evidence.
+- `DbTransactionRevisionRepository::hasActiveEvidence()` scopes to transaction level (`WHERE transaction_id = ? AND active = true`), not revision level.
+- **Minimum change (not implemented in this batch):** reconstruct per-revision evidence membership by considering which evidence was active at each revision's submission time, rather than relying on `originRevisionId` alone. If implemented, preserve deactivation metadata (`deactivatedBy`, `deactivatedAt`, `deactivationReason`) and authorized preview/download.
+- Evidence deactivation sets `active = false` without physical deletion; historical representation of earlier revisions is preserved.
+
 **Approved field — owning sheet title on `GET /returns` (D5, Option A 2026-12-07):**
 - `GET /returns` emits `TransactionSummary` with `sheetId` and the optional `sheetTitle` populated from the authoritative `ExpenseSheet::title` (implemented and verified in Batch 02). The contract attaches `sheetTitle`/`sheetOwner*` on `GET /queues/finance` items (`ReviewController::financeQueueItems`) and the returns projection reuses the same authoritative source. With the standalone Returns Queue removed from scope (owner decision 2026-12-08), FR-012-004 is superseded; `sheetTitle` remains available on `GET /returns` as shared backend functionality but is not consumed by a standalone queue page. `GET /returns` itself and its shared review functionality are retained unless a separately approved contract change authorizes removal.
 
@@ -244,6 +279,7 @@ The following are verified, shipped baseline and MUST NOT be re-implemented:
 - US2: return panel prominence; draft save vs resubmit; conditional receipt refusal naming offenders; unsaved guard (cancel/Escape/nav/back/tab-close; pristine no prompt; Escape=Stay; no merge on `409`); resubmit restarts at Cost Center and retains revisions/decisions.
 - US3: secondary count = corrected transactions currently requiring the reviewer's decision, independent of returning role; indicator + revision chip; three-filter partition (All = Initial ∪ Corrected, no overlap); effective-vs-historical; ineligible not counted/no action; Finance `Awaiting correction` retention.
 - US4: active + historical identification; changed-field text tags; evidence diff; decision/audit revision association or honest unavailable; read-only; no unauthorized draft.
+- US5 (shared modal): identical header + two-tab structure across purchaser and all management roles; Tab 1 active revision fields + effective decisions from `effectiveDecisions`; Tab 2 reverse chronological timeline with complete per-revision records; submission timestamps from authoritative source; missing timestamp → unavailable state; evidence changes as added/deactivated/unchanged only; decision-maker cost center absent (historical revision cost center shown instead); honest unavailable for missing historical information; no fabricated metadata; en/fa localization, LTR/RTL, responsive 390px; keyboard visible focus; server-side authorization governs all visibility.
 
 **Browser acceptance (Playwright, official Google Chrome `channel: 'chrome'`):**
 - Required evidence only in Chrome; desktop + 390px; `fa` RTL and `en` LTR; keyboard visible focus; no horizontal scroll at 390px; meaning not color-only; dark theme; zero console errors.

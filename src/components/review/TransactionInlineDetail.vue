@@ -237,24 +237,34 @@
 				<p v-if="stageActions.length > 0" class="transaction-inline-detail__note" data-testid="inline-decide-note">
 					{{ t('pettycash', 'reviews.transactionDrawer.decideNote') }}
 				</p>
+				<NcButton variant="tertiary" data-testid="inline-view-shared-details-btn" @click="showDetailsModal = true">
+					{{ t('pettycash', 'transactions.viewDetails') }}
+				</NcButton>
 			</div>
 		</template>
 	</div>
+
+	<TransactionDetailsModal
+		v-model:open="showDetailsModal"
+		:transaction-id="props.transaction?.id ?? ''"
+		:sheet-title="props.sheet?.title ?? null" />
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { t } from '@nextcloud/l10n'
 import {
 	mdiAlertCircleOutline,
 	mdiShieldLockOutline,
 } from '@mdi/js'
+import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import PriorDecisionHistory from '@/components/review/PriorDecisionHistory.vue'
 import ReviewDecideActions from '@/components/review/ReviewDecideActions.vue'
 import EvidenceTile from '@/components/review/EvidenceTile.vue'
 import CompactIdentifier from '@/components/review/CompactIdentifier.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import { formatSheetDateTime } from '@/utils/date'
 import { formatNumber } from '@/utils/number'
 import type {
@@ -329,6 +339,8 @@ const props = withDefaults(defineProps<Props>(), {
 	stage: null,
 	busy: false,
 })
+
+const showDetailsModal = ref(false)
 
 const emit = defineEmits<{
 	decide: [kind: DecisionValue]

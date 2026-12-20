@@ -76,21 +76,20 @@ async function ensureAppOrigin(page: Page): Promise<void> {
 /** OCS request from the signed-in browser session, preserving its cookie and CSRF context. */
 export async function ocs(page: Page, method: string, path: string, body?: unknown, commandId?: string): Promise<OcsResult> {
 	await ensureAppOrigin(page)
-	return page.evaluate(async ({ method, path, body, commandId }) => {
-		const headers: Record<string, string> = {
-			'OCS-APIRequest': 'true',
-			Accept: 'application/json',
-			'Content-Type': 'application/json',
-		}
-		if (commandId !== undefined) headers['X-PettyCash-Command-ID'] = commandId
-		const response = await fetch(`/ocs/v2.php/apps/pettycash/api/v1${path}`, {
-			method,
-			headers,
-			body: body === undefined ? undefined : JSON.stringify(body),
-		})
-		const json = await response.json().catch(() => null)
-		return { status: response.status, json }
-	}, { method, path, body, commandId })
+	const headers: Record<string, string> = {
+		'OCS-APIRequest': 'true',
+		Accept: 'application/json',
+	}
+	if (method !== 'GET') headers['Content-Type'] = 'application/json'
+	if (commandId !== undefined) headers['X-PettyCash-Command-ID'] = commandId
+	const response = await page.request.fetch(`/ocs/v2.php/apps/pettycash/api/v1${path}`, {
+		method,
+		headers,
+		data: body === undefined ? undefined : JSON.stringify(body),
+	})
+	const text = await response.text().catch(() => null)
+	const json = text ? JSON.parse(text) : null
+	return { status: response.status(), json, text }
 }
 
 export function data(result: OcsResult): any {
@@ -138,8 +137,13 @@ export async function createSheet(
 
 	const sheet = await ocs(page, 'POST', '/sheets', { title })
 	expect(sheet.status, JSON.stringify(sheet.json)).toBeLessThan(300)
-	const sheetId = data(sheet)?.id
+	const sheetData = data(sheet)
+	expect(sheetData, 'sheet creation must return an OCS data envelope').toBeTruthy()
+	const sheetId = sheetData?.id
 	expect(sheetId, 'sheet creation must return an id').toBeTruthy()
+	const sheetStatus = sheetData?.status
+	expect(sheetStatus, 'sheet creation must return a status').toBeTruthy()
+	expect(String(sheetStatus).toUpperCase(), 'sheet must be editable (OPEN) before adding transactions').toBe('OPEN')
 
 	const transactionIds: string[] = []
 	for (const description of descriptions) {
@@ -151,7 +155,9 @@ export async function createSheet(
 			expenseTypeId,
 		}, commandId())
 		expect(tx.status, JSON.stringify(tx.json)).toBeLessThan(300)
-		const txId = data(tx)?.id
+		const txData = data(tx)
+		expect(txData, 'transaction creation must return an OCS data envelope').toBeTruthy()
+		const txId = txData?.id
 		expect(txId, 'transaction creation must return an id').toBeTruthy()
 		transactionIds.push(txId)
 	}

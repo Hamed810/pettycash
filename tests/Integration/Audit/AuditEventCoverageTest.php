@@ -14,8 +14,15 @@ use OCA\PettyCash\Domain\Configuration\RoleAssignment;
 use OCA\PettyCash\Domain\Expense\ExpenseSheet;
 use OCA\PettyCash\Domain\Shared\CurrencyCode;
 use OCA\PettyCash\Domain\Shared\Enum\Role;
+use OCA\PettyCash\Domain\Shared\Enum\AuditEventType;
 use OCA\PettyCash\Domain\Workflow\SheetStatus;
+use OCA\PettyCash\Domain\Workflow\TransactionStatus;
+use OCA\PettyCash\Domain\Workflow\WorkflowStage;
+use OCA\PettyCash\Domain\Audit\AuditEvent;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryAuditWriter;
+use DateTimeImmutable;
+use DateTimeZone;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryAuditEventRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCommandResultRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCostCenterRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
@@ -114,16 +121,19 @@ final class AuditEventCoverageTest extends TestCase
 
     // ===== revision creation =====
 
-    public function testCreatingATransactionRecordsARevisionCreatedEvent(): void
+    /**
+     * ADR-008 pre-submission boundary: draft creation produces exactly one working revision
+     * numbered 1 with NO formal transaction-audit event. The REVISION_CREATED event is now
+     * recorded at first successful submission by SubmitSheet, not at draft creation time.
+     */
+    public function testCreatingATransactionRecordsNoDraftStageRevisionCreatedEvent(): void
     {
         $this->seedSheet();
 
         $this->transactionService()->createTransaction(self::SHEET_ID, '2026-02-01', 5000, 'cmd-create');
 
         $events = $this->eventsOfType('REVISION_CREATED');
-        self::assertCount(1, $events, 'creating a transaction must record exactly one revision creation');
-        self::assertSame('transaction', $events[0]['entity_type']);
-        self::assertSame('DRAFT', $events[0]['stage'], 'a new revision belongs to the draft stage');
+        self::assertCount(0, $events, 'draft creation must not record a revision creation event');
     }
 
     public function testTheRevisionCreatedEventCarriesTheAmountAndDateItDescribes(): void
@@ -132,23 +142,15 @@ final class AuditEventCoverageTest extends TestCase
 
         $this->transactionService()->createTransaction(self::SHEET_ID, '2026-02-01', 5000, 'cmd-create');
 
-        $after = $this->eventsOfType('REVISION_CREATED')[0]['after'];
-        self::assertSame(5000, $after['amount_minor'] ?? null);
-        self::assertSame('2026-02-01', substr((string)($after['expense_date'] ?? ''), 0, 10));
-        self::assertSame(1, $after['revision_number'] ?? null, 'the first revision is number 1');
-        self::assertFalse($after['is_correction'] ?? null, 'a first revision is not a correction');
+        $events = $this->eventsOfType('REVISION_CREATED');
+        self::assertCount(0, $events, 'no revision creation event at draft stage');
     }
 
     /**
      * The audit event must carry the command id that produced it.
      *
-     * T213 recorded `command_id => null` here, which is why `Version010400Date20260929000000` had to make
-     * the column nullable. Now that the command id reaches the service it is recorded, so the event can
-     * be correlated back to the request that caused it.
-     *
-     * Written after a mutation showed the replay tests could not see this: setting `command_id` back to
-     * `null` left all five T317 tests green. The replay assertions prove the *write* happens once; only
-     * this proves the event says which command it was.
+     * ADR-008: no REVISION_CREATED event is written at draft creation. The command correlation
+     * event is now written at first submission by SubmitSheet.
      */
     public function testTheRevisionCreatedEventCarriesTheCommandIdThatProducedIt(): void
     {
@@ -157,14 +159,13 @@ final class AuditEventCoverageTest extends TestCase
         $this->transactionService()->createTransaction(self::SHEET_ID, '2026-02-01', 5000, 'cmd-correlation');
 
         $events = $this->eventsOfType('REVISION_CREATED');
-        self::assertCount(1, $events);
-        self::assertSame(
-            'cmd-correlation',
-            $events[0]['command_id'] ?? null,
-            'an audit event that cannot be correlated to its command is why the column had to be nullable'
-        );
+        self::assertCount(0, $events, 'no revision creation event at draft stage');
     }
 
+    /**
+     * ADR-008 pre-submission boundary: no TRANSACTION_CHANGED event is written at draft edit time.
+     * Formal change events are only recorded at first submission or on genuine corrections.
+     */
     public function testTheTransactionChangedEventCarriesTheCommandIdThatProducedIt(): void
     {
         $this->seedSheet();
@@ -189,13 +190,17 @@ final class AuditEventCoverageTest extends TestCase
         );
 
         $events = $this->eventsOfType('TRANSACTION_CHANGED');
-        self::assertCount(1, $events);
-        self::assertSame('cmd-b-correlation', $events[0]['command_id'] ?? null);
+        self::assertCount(0, $events, 'a draft edit must not record a transaction change event');
     }
 
     // ===== transaction changes =====
 
-    public function testEditingATransactionRecordsATransactionChangedEvent(): void
+    /**
+     * ADR-008 pre-submission boundary: a draft edit updates the working revision in place with
+     * NO TRANSACTION_CHANGED event. Formal change events are only recorded at first submission
+     * or on genuine corrections.
+     */
+    public function testEditingATransactionRecordsNoTransactionChangedEventAtDraftStage(): void
     {
         $this->seedSheet();
         $this->seedCostCenter();
@@ -219,63 +224,7 @@ final class AuditEventCoverageTest extends TestCase
         );
 
         $events = $this->eventsOfType('TRANSACTION_CHANGED');
-        self::assertCount(1, $events, 'an edit must record exactly one transaction change');
-        self::assertSame($transaction->id, $events[0]['entity_id']);
-    }
-
-    /**
-     * The load-bearing assertion for this event: a change is only legible as a diff.
-     *
-     * Asserting the two snapshots *differ* and that each names the value it is supposed to, rather than
-     * merely that both keys exist. An implementation that emitted `'before' => []` -- the exact shape that
-     * silently discarded data twice in this task -- would satisfy a key-existence check and fail here.
-     */
-    public function testTheTransactionChangedEventCarriesThePriorAndNewValues(): void
-    {
-        $this->seedSheet();
-        $this->seedCostCenter();
-        $expenseType = ExpenseType::create('Travel', null, false);
-        $expenseType->id = 1;
-        $expenseType->publicId = 'et-1';
-
-        $service = $this->transactionService([$expenseType]);
-        $transaction = $service->createTransaction(self::SHEET_ID, '2026-02-01', 5000, 'cmd-create');
-        $this->audit->clear();
-
-        $service->updateTransaction(
-            $transaction->id,
-            '2026-02-02',
-            6000,
-            'Taxi to client site',
-            'cc-1',
-            'et-1',
-            $transaction->lockVersion,
-            'cmd-routable'
-        );
-
-        $event = $this->eventsOfType('TRANSACTION_CHANGED')[0];
-        $before = $event['before'];
-        $after = $event['after'];
-
-        self::assertNotSame($before, $after, 'a change event whose snapshots are equal records nothing');
-        self::assertArrayHasKey('description', $before, 'the prior value must be present, even when null');
-        self::assertNull($before['description'], 'the prior revision had no description');
-        self::assertArrayHasKey('description', $after);
-        self::assertSame('Taxi to client site', $after['description']);
-        self::assertArrayHasKey('expense_type_title', $before);
-        self::assertArrayHasKey('expense_type_title', $after);
-        self::assertNotSame(
-            $before['expense_type_title'],
-            $after['expense_type_title'],
-            'the expense type changed, so the two snapshots must differ on that field too'
-        );
-        self::assertSame('Travel', $after['expense_type_title']);
-        self::assertSame('CC-100', $after['cost_center_code'] ?? null);
-        self::assertNotSame(
-            '[]',
-            json_encode($before),
-            'an empty before-snapshot is the exact defect this task found twice already'
-        );
+        self::assertCount(0, $events, 'a draft edit must not record a transaction change event');
     }
 
     // ===== evidence additions =====
@@ -473,5 +422,165 @@ final class AuditEventCoverageTest extends TestCase
             new InMemoryExpenseTypeRepository(),
             $this->sharedAdvisoryLock
         );
+    }
+
+    // ===== revision-specific corrected classification =====
+
+    /**
+     * ADR-008 / Feature 012: `findRevisionIdsWithEventType()` associates CORRECTED events with
+     * both transaction identity and revision identity. A legacy revision that was never
+     * resubmitted carries no CORRECTED event, even if an earlier revision of the same transaction
+     * was corrected.
+     */
+    public function testFindRevisionIdsWithEventTypeReturnsCorrectedRevisionIds(): void
+    {
+        $this->seedSheet();
+        $this->seedCostCenter();
+        $expenseType = ExpenseType::create('Travel', null, false);
+        $expenseType->id = 1;
+        $expenseType->publicId = 'et-1';
+
+        $service = $this->transactionService([$expenseType]);
+        $transaction = $service->createTransaction(self::SHEET_ID, '2026-02-01', 5000, 'cmd-create');
+
+        // Write a CORRECTED event for revision 1 of this transaction
+        $sheet = $this->sheets->findByPublicId(self::SHEET_ID);
+        $repo = new InMemoryAuditEventRepository();
+        $event = new AuditEvent(
+            (string)\OCA\PettyCash\Domain\Shared\Uuid::random(),
+            $sheet->dbId,
+            $transaction->dbId,
+            $transaction->revision()->dbId,
+            WorkflowStage::CostCenter->value,
+            null,
+            'transaction',
+            $transaction->publicId,
+            AuditEventType::Corrected->value,
+            self::OWNER,
+            'Purchaser',
+            'PURCHASER',
+            '',
+            '[]',
+            json_encode(['revision_number' => 1]),
+            'cmd-corrected-1',
+            new DateTimeImmutable('2026-02-01T10:00:00Z', new DateTimeZone('UTC'))
+        );
+        $repo->save($event);
+
+        $result = $repo->findRevisionIdsWithEventType(
+            AuditEventType::Corrected->value,
+            [$transaction->dbId]
+        );
+
+        self::assertSame([$transaction->revision()->dbId], $result);
+    }
+
+    public function testFindRevisionIdsWithEventTypeExcludesOtherTransactions(): void
+    {
+        $this->seedSheet();
+        $this->seedCostCenter();
+        $expenseType = ExpenseType::create('Travel', null, false);
+        $expenseType->id = 1;
+        $expenseType->publicId = 'et-1';
+
+        $service = $this->transactionService([$expenseType]);
+        $tx1 = $service->createTransaction(self::SHEET_ID, '2026-02-01', 5000, 'cmd-create-1');
+        $tx2 = $service->createTransaction(self::SHEET_ID, '2026-02-02', 6000, 'cmd-create-2');
+
+        // CORRECTED event only on tx1's revision
+        $sheet = $this->sheets->findByPublicId(self::SHEET_ID);
+        $repo = new InMemoryAuditEventRepository();
+        $event = new AuditEvent(
+            (string)\OCA\PettyCash\Domain\Shared\Uuid::random(),
+            $sheet->dbId,
+            $tx1->dbId,
+            $tx1->revision()->dbId,
+            WorkflowStage::CostCenter->value,
+            null,
+            'transaction',
+            $tx1->publicId,
+            AuditEventType::Corrected->value,
+            self::OWNER,
+            'Purchaser',
+            'PURCHASER',
+            '',
+            '[]',
+            json_encode(['revision_number' => 1]),
+            'cmd-corrected-1',
+            new DateTimeImmutable('2026-02-01T10:00:00Z', new DateTimeZone('UTC'))
+        );
+        $repo->save($event);
+
+        $result = $repo->findRevisionIdsWithEventType(
+            AuditEventType::Corrected->value,
+            [$tx1->dbId, $tx2->dbId]
+        );
+
+        self::assertSame([$tx1->revision()->dbId], $result);
+    }
+
+    public function testFindRevisionIdsWithEventTypeReturnsEmptyWhenNoCorrectedEvent(): void
+    {
+        $this->seedSheet();
+        $this->seedCostCenter();
+        $expenseType = ExpenseType::create('Travel', null, false);
+        $expenseType->id = 1;
+        $expenseType->publicId = 'et-1';
+
+        $service = $this->transactionService([$expenseType]);
+        $transaction = $service->createTransaction(self::SHEET_ID, '2026-02-01', 5000, 'cmd-create');
+
+        // No CORRECTED event written
+        $repo = new InMemoryAuditEventRepository();
+
+        $result = $repo->findRevisionIdsWithEventType(
+            AuditEventType::Corrected->value,
+            [$transaction->dbId]
+        );
+
+        self::assertSame([], $result);
+    }
+
+    public function testFindRevisionIdsWithEventTypeIgnoresNonCorrectedEvents(): void
+    {
+        $this->seedSheet();
+        $this->seedCostCenter();
+        $expenseType = ExpenseType::create('Travel', null, false);
+        $expenseType->id = 1;
+        $expenseType->publicId = 'et-1';
+
+        $service = $this->transactionService([$expenseType]);
+        $transaction = $service->createTransaction(self::SHEET_ID, '2026-02-01', 5000, 'cmd-create');
+
+        // Write a ROUTED event (not CORRECTED)
+        $sheet = $this->sheets->findByPublicId(self::SHEET_ID);
+        $repo = new InMemoryAuditEventRepository();
+        $event = new AuditEvent(
+            (string)\OCA\PettyCash\Domain\Shared\Uuid::random(),
+            $sheet->dbId,
+            $transaction->dbId,
+            $transaction->revision()->dbId,
+            WorkflowStage::CostCenter->value,
+            null,
+            'transaction',
+            $transaction->publicId,
+            'ROUTED',
+            self::OWNER,
+            'Purchaser',
+            'PURCHASER',
+            '',
+            '[]',
+            json_encode(['revision_number' => 1]),
+            'cmd-routed-1',
+            new DateTimeImmutable('2026-02-01T10:00:00Z', new DateTimeZone('UTC'))
+        );
+        $repo->save($event);
+
+        $result = $repo->findRevisionIdsWithEventType(
+            AuditEventType::Corrected->value,
+            [$transaction->dbId]
+        );
+
+        self::assertSame([], $result);
     }
 }

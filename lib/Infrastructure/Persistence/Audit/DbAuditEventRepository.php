@@ -444,7 +444,7 @@ final class DbAuditEventRepository implements AuditEventRepository
             // ACCOUNT_CHARGED events from aggregate settlement are excluded here — their
             // eligibility is decided by ChargedAccountScope source #3 only. We detect them by
             // decoding after_json in PHP (portable across database backends) rather than using
-            // backend-specific JSON extraction SQL.
+            // backend-specific JSON extraction functions.
             if ($row['event_type'] === ConfigurationEventType::AccountCharged->value) {
                 $after = json_decode($row['after_json'] ?? '{}', true) ?? [];
                 $movementId = $after['movement_id'] ?? null;
@@ -460,6 +460,53 @@ final class DbAuditEventRepository implements AuditEventRepository
         sort($result);
 
         return $result;
+    }
+
+    /** @return list<int> */
+    public function findTransactionIdsWithEventType(string $eventType, array $transactionIds): array
+    {
+        $transactionIds = array_values(array_unique(array_map('intval', $transactionIds)));
+        if ($transactionIds === []) {
+            return [];
+        }
+
+        $qb = $this->connection->getQueryBuilder();
+        $qb->selectDistinct('transaction_id')
+            ->from($this->table())
+            ->where($qb->expr()->eq('event_type', $qb->createNamedParameter($eventType)))
+            ->andWhere($qb->expr()->in(
+                'transaction_id',
+                $qb->createNamedParameter($transactionIds, IQueryBuilder::PARAM_INT_ARRAY)
+            ));
+
+        return array_map(
+            static fn ($v): int => (int) $v,
+            $qb->executeQuery()->fetchFirstColumn()
+        );
+    }
+
+    /** @return list<int> */
+    public function findRevisionIdsWithEventType(string $eventType, array $transactionIds): array
+    {
+        $transactionIds = array_values(array_unique(array_map('intval', $transactionIds)));
+        if ($transactionIds === []) {
+            return [];
+        }
+
+        $qb = $this->connection->getQueryBuilder();
+        $qb->selectDistinct('revision_id')
+            ->from($this->table())
+            ->where($qb->expr()->eq('event_type', $qb->createNamedParameter($eventType)))
+            ->andWhere($qb->expr()->isNotNull('revision_id'))
+            ->andWhere($qb->expr()->in(
+                'transaction_id',
+                $qb->createNamedParameter($transactionIds, IQueryBuilder::PARAM_INT_ARRAY)
+            ));
+
+        return array_map(
+            static fn ($v): int => (int) $v,
+            $qb->executeQuery()->fetchFirstColumn()
+        );
     }
 
     /**

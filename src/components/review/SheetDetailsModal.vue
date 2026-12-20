@@ -365,6 +365,9 @@ function onScrim(): void {
 function onKeydown(event: KeyboardEvent): void {
 	if (event.key === 'Escape') {
 		if (props.adapter.submitting) return
+		// Do not close the sheet modal if a child modal (e.g. TransactionDetailsModal) is open;
+		// the child modal handles its own Escape and closes independently.
+		if (document.querySelector('[data-test="transaction-details-modal"]')) return
 		event.preventDefault()
 		event.stopPropagation()
 		close()

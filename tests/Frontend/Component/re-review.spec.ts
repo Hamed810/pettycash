@@ -251,15 +251,19 @@ describe('SheetDetailsModal transaction filters (US3 T033)', () => {
 
 describe('Filter partition semantics (US3 T033)', () => {
 	it('All = Initial ∪ Corrected, mutually exclusive', () => {
+		// Authoritative classification via isCorrectedAndResubmitted: true only when the
+		// CORRECTED audit event exists for the transaction (written only by
+		// ResubmitCorrection::execute() on successful resubmission). Revision number alone
+		// is insufficient — legacy draft edits created numbered revisions without correction.
 		const transactions: TransactionSummary[] = [
-			{ id: 't1', sheetId: 's1', stage: 'DRAFT', status: 'DRAFT', finalOutcome: null, evidenceRequired: false, evidenceCount: 0, version: 1, activeRevision: { id: 'r1', number: 1, expenseDate: '2026-01-10', amount: { amountMinor: 100, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e1', name: 'T1' }, createdBy: 'p1', createdAt: '2026-01-10', active: true } },
-			{ id: 't2', sheetId: 's1', stage: 'DRAFT', status: 'DRAFT', finalOutcome: null, evidenceRequired: false, evidenceCount: 0, version: 1, activeRevision: { id: 'r2', number: 2, expenseDate: '2026-01-10', amount: { amountMinor: 200, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e2', name: 'T2' }, createdBy: 'p1', createdAt: '2026-01-10', active: true } },
-			{ id: 't3', sheetId: 's1', stage: 'DRAFT', status: 'DRAFT', finalOutcome: null, evidenceRequired: false, evidenceCount: 0, version: 1, activeRevision: { id: 'r3', number: 3, expenseDate: '2026-01-10', amount: { amountMinor: 300, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e3', name: 'T3' }, createdBy: 'p1', createdAt: '2026-01-10', active: true } }
+			{ id: 't1', sheetId: 's1', stage: 'DRAFT', status: 'DRAFT', finalOutcome: null, evidenceRequired: false, evidenceCount: 0, version: 1, activeRevision: { id: 'r1', number: 1, expenseDate: '2026-01-10', amount: { amountMinor: 100, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e1', name: 'T1' }, createdBy: 'p1', createdAt: '2026-01-10', active: true }, isCorrectedAndResubmitted: false },
+			{ id: 't2', sheetId: 's1', stage: 'DRAFT', status: 'DRAFT', finalOutcome: null, evidenceRequired: false, evidenceCount: 0, version: 1, activeRevision: { id: 'r2', number: 2, expenseDate: '2026-01-10', amount: { amountMinor: 200, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e2', name: 'T2' }, createdBy: 'p1', createdAt: '2026-01-10', active: true }, isCorrectedAndResubmitted: true },
+			{ id: 't3', sheetId: 's1', stage: 'DRAFT', status: 'DRAFT', finalOutcome: null, evidenceRequired: false, evidenceCount: 0, version: 1, activeRevision: { id: 'r3', number: 3, expenseDate: '2026-01-10', amount: { amountMinor: 300, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e3', name: 'T3' }, createdBy: 'p1', createdAt: '2026-01-10', active: true }, isCorrectedAndResubmitted: true }
 		]
-		const byFilter = (filter: 'all' | 'initial' | 'corrected') => {
-			if (filter === 'all') return transactions
-			if (filter === 'initial') return transactions.filter((tx) => (tx.activeRevision?.number ?? 1) === 1)
-			return transactions.filter((tx) => (tx.activeRevision?.number ?? 1) > 1)
+		const byFilter = (_filter: 'all' | 'initial' | 'corrected') => {
+			if (_filter === 'all') return transactions
+			if (_filter === 'initial') return transactions.filter((tx) => tx.isCorrectedAndResubmitted === false)
+			return transactions.filter((tx) => tx.isCorrectedAndResubmitted === true)
 		}
 		expect(byFilter('all')).toHaveLength(3)
 		expect(byFilter('initial')).toHaveLength(1)
@@ -274,19 +278,20 @@ describe('Filter partition semantics (US3 T033)', () => {
 	})
 
 	it('corrected badge is independent of returning role', () => {
+		// Corrected status comes from the CORRECTED audit event, not from the returning role.
 		const txReturnedByFinance: TransactionSummary = {
 			id: 't1', sheetId: 's1', stage: 'DRAFT', status: 'DRAFT', finalOutcome: null,
 			evidenceRequired: false, evidenceCount: 0, version: 1,
-			activeRevision: { id: 'r1', number: 2, expenseDate: '2026-01-10', amount: { amountMinor: 100, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e1', name: 'T1' }, createdBy: 'p1', createdAt: '2026-01-10', active: true },
+			activeRevision: { id: 'r1', number: 2, expenseDate: '2026-01-10', amount: { amountMinor: 100, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e1', name: 'T1' }, createdBy: 'p1', createdAt: '2026-01-10', active: true }, isCorrectedAndResubmitted: true,
 			latestDecision: { id: 'dec-1', stage: 'FINANCE', decision: 'RETURN', explanation: 'Bad', actor: { userId: 'u2', displayName: 'Finance', role: 'FINANCE' }, decidedAt: '2026-01-14' }
 		}
 		const txReturnedByCC: TransactionSummary = {
 			id: 't2', sheetId: 's1', stage: 'DRAFT', status: 'DRAFT', finalOutcome: null,
 			evidenceRequired: false, evidenceCount: 0, version: 1,
-			activeRevision: { id: 'r2', number: 2, expenseDate: '2026-01-10', amount: { amountMinor: 100, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e2', name: 'T2' }, createdBy: 'p1', createdAt: '2026-01-10', active: true },
+			activeRevision: { id: 'r2', number: 2, expenseDate: '2026-01-10', amount: { amountMinor: 100, currency: 'IRR', minorUnit: 0 }, costCenter: { id: 'c1', name: 'CC1' }, expenseType: { id: 'e2', name: 'T2' }, createdBy: 'p1', createdAt: '2026-01-10', active: true }, isCorrectedAndResubmitted: true,
 			latestDecision: { id: 'dec-2', stage: 'COST_CENTER', decision: 'RETURN', explanation: 'Bad', actor: { userId: 'u1', displayName: 'CC', role: 'COST_CENTER_MANAGER' }, decidedAt: '2026-01-14' }
 		}
-		const isCorrected = (tx: TransactionSummary) => (tx.activeRevision?.number ?? 1) > 1
+		const isCorrected = (tx: TransactionSummary) => tx.isCorrectedAndResubmitted === true
 		expect(isCorrected(txReturnedByFinance)).toBe(true)
 		expect(isCorrected(txReturnedByCC)).toBe(true)
 	})

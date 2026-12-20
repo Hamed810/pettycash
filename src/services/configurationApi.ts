@@ -9,7 +9,9 @@ import type {
 	FinanceAssignment,
 	FinanceAssignmentWrite,
 	Page,
-	CommandOptions
+	CommandOptions,
+	ConfigurationAuditEntry,
+	ConfigurationOverview
 } from '../types/api'
 
 export interface ConfigurationListParams {
@@ -125,9 +127,54 @@ export async function updateExpenseType(
 	)
 }
 
-export async function listFinanceAssignments(params: ConfigurationListParams = {}): Promise<Page<FinanceAssignment>> {
+export async function listFinanceAssignments(params: ConfigurationListParams = {}): Promise<FinanceAssignment[]> {
 	const { page = 1, pageSize = 100 } = params
-	return ocs<Page<FinanceAssignment>>(`/configuration/finance-assignments?${pageQuery(page, pageSize)}`)
+	return ocs<FinanceAssignment[]>(`/configuration/finance-assignments?${pageQuery(page, pageSize)}`)
+}
+
+/**
+ * Administrator-scoped account directory for native settings.
+ *
+ * Lists every petty-cash account in the system, unlike `listAccounts()` which returns only the
+ * caller's own accounts. Intended for the Feature 014 native settings "Petty Cash Accounts"
+ * section, which is an administrator configuration read.
+ */
+export interface AccountDirectoryItem {
+	id: string
+	holder: string
+	currency: string
+	currencyName: string
+	balance: number
+	minorUnit: number
+	active: boolean
+	version: number
+	createdAt: string | null
+}
+
+export interface AccountDirectoryPage {
+	items: AccountDirectoryItem[]
+	page: number
+	pageSize: number
+	total: number
+}
+
+export interface AccountDirectoryParams {
+	page?: number
+	pageSize?: number
+	search?: string
+	currency?: string
+	status?: 'all' | 'active' | 'inactive'
+}
+
+export async function listAccountDirectory(params: AccountDirectoryParams = {}): Promise<AccountDirectoryPage> {
+	const { page = 1, pageSize = 25, search, currency, status } = params
+	const query = new URLSearchParams()
+	query.set('page', String(page))
+	query.set('pageSize', String(pageSize))
+	if (search !== undefined && search !== '') query.set('search', search)
+	if (currency !== undefined && currency !== '' && currency !== 'all') query.set('currency', currency)
+	if (status !== undefined && status !== 'all') query.set('status', status)
+	return ocs<AccountDirectoryPage>(`/configuration/accounts?${query.toString()}`)
 }
 
 export async function createFinanceAssignment(
@@ -140,4 +187,30 @@ export async function createFinanceAssignment(
 		data,
 		options.commandId ?? commandId()
 	)
+}
+
+export async function listConfigurationAudit(params: {
+	dateFrom?: string
+	dateTo?: string
+	entityType?: string
+	actor?: string
+	operation?: string
+	search?: string
+	page?: number
+	pageSize?: number
+} = {}): Promise<Page<ConfigurationAuditEntry>> {
+	const query = new URLSearchParams()
+	if (params.dateFrom) query.set('dateFrom', params.dateFrom)
+	if (params.dateTo) query.set('dateTo', params.dateTo)
+	if (params.entityType) query.set('entityType', params.entityType)
+	if (params.actor) query.set('actor', params.actor)
+	if (params.operation) query.set('operation', params.operation)
+	if (params.search) query.set('search', params.search)
+	if (params.page !== undefined) query.set('page', String(params.page))
+	if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize))
+	return ocs<Page<ConfigurationAuditEntry>>(`/configuration/audit?${query.toString()}`)
+}
+
+export async function loadConfigurationOverview(): Promise<ConfigurationOverview> {
+	return ocs<ConfigurationOverview>('/configuration/overview')
 }

@@ -10,12 +10,14 @@ import { mdiPencil, mdiUndoVariant, mdiPlus, mdiLock } from '@mdi/js'
 import EvidenceUploader from '@/components/evidence/EvidenceUploader.vue'
 import EvidenceList from '@/components/evidence/EvidenceList.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import { t } from '@nextcloud/l10n'
 import { decisionKey, roleKey, stageKey } from '@/l10n'
 import { formatMoney } from '@/utils/money'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
 import { selectOptionKey, selectOptionValue } from '@/utils/selectOption'
 import { restoreScrollOffset } from '@/utils/sheetListSession'
+import type { TransactionDetail } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -161,6 +163,7 @@ function goToCreateCorrection() { router.push({ name: 'transaction-edit', params
 
 const selectedRevisionId = ref('')
 const showEvidenceUploader = ref(false)
+const showDetailsModal = ref(false)
 const selectedEvidence = ref<Evidence | null>(null)
 const previewOpen = computed(() => selectedEvidence.value !== null)
 let previewOpener: HTMLElement | null = null
@@ -296,11 +299,14 @@ watch(transactionId, () => { loadData() })
 						<NcIconSvgWrapper :path="mdiUndoVariant" :size="16" class="mr-2" />
 						{{ t('pettycash', 'transactions.createCorrection') }}
 					</NcButton>
-					<NcButton variant="tertiary" data-test="view-audit-btn" @click="goToAudit">
-						{{ t('pettycash', 'transactions.viewHistory') }}
-					</NcButton>
-				</div>
-			</div>
+        <NcButton variant="tertiary" data-test="view-audit-btn" @click="goToAudit">
+            {{ t('pettycash', 'transactions.viewHistory') }}
+        </NcButton>
+        <NcButton variant="tertiary" data-test="view-shared-details-btn" @click="showDetailsModal = true">
+            {{ t('pettycash', 'transactions.viewDetails') }}
+        </NcButton>
+    </div>
+</div>
 
 			<div v-if="transactionStore.currentTransaction" class="card-details">
 				<div class="detail-item">
@@ -536,6 +542,13 @@ watch(transactionId, () => { loadData() })
 			<span>{{ transactionStore.error }}</span>
 			<button type="button" :aria-label="t('pettycash', 'common.dismiss')" @click="transactionStore.clearError">×</button>
 		</div>
+
+		<TransactionDetailsModal
+			v-model:open="showDetailsModal"
+			:transaction-id="transactionId"
+			:sheet-title="sheetStore.currentSheet?.title ?? null"
+			:transaction="transactionStore.currentTransaction ?? null"
+			:revisions="transactionStore.revisions" />
 	</div>
 </template>
 

@@ -571,6 +571,125 @@
 
 ---
 
+## Phase 6A: User Story 5 — Shared Transaction Details Modal
+
+**Goal**: A single two-tab transaction details modal presented consistently across all authorized purchaser and management entry points, replacing the separate presentation used by each existing entry point.
+
+**Independent Test**: For a transaction with multiple correction cycles, open the modal from each authorized entry point; Tab 1 shows active revision fields + effective decisions (server-sourced); Tab 2 shows all previous revisions in reverse chronological timeline with complete per-revision records (fields, evidence, decisions, return reasons, timestamps, change summaries); submission timestamps from authoritative source; missing timestamp → unavailable state; evidence changes as added/deactivated/unchanged only; decision-maker cost center absent (historical revision cost center shown instead); honest unavailable for missing historical information; no fabricated metadata; en/fa localization, LTR/RTL, responsive 390px; keyboard visible focus; server-side authorization governs all visibility.
+
+### 6A.1 Shared modal structure
+
+- [x] T071 [US5] Create TransactionDetailsModal.vue (shared two-tab modal) — Category: Frontend
+  - Files: `src/components/transactions/TransactionDetailsModal.vue` (new)
+  - Refs: FR-012-084/085/093/094; SC-012-011
+  - Dependencies: Phase 2 (API types); T072, T073
+  - Acceptance: single modal with shared header (transaction identifier, title, associated expense sheet, status, amount+currency, active revision number, return event count) and two tabs (Transaction Information, Previous Versions); identical structure across purchaser and all management roles; no role-specific layout deviations; server-side authorization governs visibility
+  - Regression tests: Vitest (T083)
+  - Verification: `npm run test`
+
+- [x] T072 [US5] Create TransactionInformationTab.vue (Tab 1 — Active revision information) — Category: Frontend
+  - Files: `src/components/transactions/TransactionInformationTab.vue` (new)
+  - Refs: FR-012-086/087/091; SC-012-011
+  - Dependencies: T071
+  - Acceptance: displays purchaser, cost center, expense type, expense date, description, original submission datetime, active revision submission datetime; effective decisions from `effectiveDecisions` (server-sourced) with actor identity, role, timestamp, comment, revision; decision-maker cost center NOT displayed (D1); historical transaction cost center shown from corresponding historical revision; no duplicated active evidence list; effectiveness never client-derived
+  - Regression tests: Vitest (T083)
+  - Verification: `npm run test`
+
+- [x] T073 [US5] Create TransactionRevisionHistoryTab.vue (Tab 2 — Previous Versions) — Category: Frontend
+  - Files: `src/components/transactions/TransactionRevisionHistoryTab.vue` (new)
+  - Refs: FR-012-088/089/090/092; SC-012-012/013/014
+  - Dependencies: T071, T072
+  - Acceptance: reverse chronological vertical timeline of all previous revisions; each revision shows field values, amount+currency, purchaser/cost center, expense type/date/description, revision creation time, actual submission/resubmission time, evidence membership, all decisions with actor identity/role/timestamps/comments, return reason where applicable, change summary vs subsequent revision (previous→subsequent values including amount); supports any number of correction cycles (no max of 2/3); historical decisions visible after final approval but never satisfy active revision approval eligibility; evidence changes classified as added/deactivated/unchanged only (no fabricated replacement); missing historical information explicitly distinguished (no decision / no previous revision / no evidence / information unavailable / information inaccessible)
+  - Regression tests: Vitest (T083)
+  - Verification: `npm run test`
+
+### 6A.2 Submission timestamp projection (D3)
+
+- [x] T079 [US5] Expose authoritative submission timestamp via API projection — Category: Backend
+  - Files: `src/types/api.ts` (`Revision` type); `lib/Infrastructure/Http/TransactionPayloadFormatter.php` (`revision()`); `lib/Domain/Expense/TransactionRevision.php` (`activatedAt` field); `lib/Infrastructure/Persistence/Expense/DbTransactionRevisionRepository.php` (`mapRow()`, `save()`)
+  - Refs: FR-012-087/095; SC-012-014
+  - Dependencies: Phase 2; V1 verification complete
+  - Acceptance: `Revision` type exposes `activatedAt?: string` (or equivalent authoritative submission timestamp); `TransactionPayloadFormatter::revision()` emits it; persisted `activated_at` read from DB on mapRow; historical records without recoverable submission timestamp produce `null`/unavailable; no change to `createdAt` semantics; no fabrication of submission time
+  - Regression tests: PHPUnit (T083)
+  - Verification: `scripts/dev/phpunit`; `npm run typecheck`
+  - Schema/API change: Yes — `Revision` type gains optional `activatedAt` field; no new endpoint; compatibility verified against existing consumers
+
+### 6A.3 Historical evidence membership reconstruction (D4)
+
+- [x] T080 [US5] Reconstruct historical evidence membership per revision — Category: Backend
+  - Files: `lib/Domain/Evidence/Repository/EvidenceRepository.php`; `lib/Infrastructure/Persistence/Evidence/DbEvidenceRepository.php`; `lib/Application/Evidence/EvidenceService.php`
+  - Refs: FR-012-089/090; SC-012-013
+  - Dependencies: Phase 2; V2 verification complete
+  - Acceptance: per-revision evidence membership reconstructable without relying on `originRevisionId` alone; evidence carried forward from earlier revisions remains associated with later submitted revisions where available; deactivation actor/timestamp/reason preserved; unauthorized historical preview/download blocked under existing authorization; no fabricated replacement relationships
+  - Regression tests: PHPUnit (T083)
+  - Verification: `scripts/dev/phpunit`
+
+- [x] T081 [US5] Historical evidence authorization verification — Category: Backend
+  - Files: `lib/Controller/EvidenceController.php`; `lib/Application/Evidence/EvidenceService.php`; `lib/Application/Security/AuthorizationService.php`
+  - Refs: FR-012-092 (state 5); SC-012-013
+  - Dependencies: T080
+  - Acceptance: historical evidence access gated by existing authorization; unauthorized historical revisions/evidence/draft corrections/managerial information not exposed; honest unavailable state for restricted fields; no permission expansion
+  - Regression tests: PHPUnit (T083)
+  - Verification: `scripts/dev/phpunit`
+
+### 6A.4 Entry-point integration
+
+- [x] T074 [US5] Integrate shared modal with purchaser entry points — Category: Frontend
+  - Files: `src/components/transactions/TransactionSurface.vue`; `src/views/transactions/TransactionDetailView.vue`
+  - Refs: FR-012-084/094; SC-012-011
+  - Dependencies: T071, T072, T073
+  - Acceptance: `TransactionSurface.vue` (purchaser sheet workspace dialog) launches the shared modal; `TransactionDetailView.vue` (purchaser full-page detail) launches the shared modal; both receive equivalent authorized data; no standalone presentation remains for purchaser entry points
+  - Regression tests: Vitest (T083)
+  - Verification: `npm run test`
+
+- [x] T076 [US5] Integrate shared modal with management entry points — Category: Frontend
+  - Files: `src/views/reviews/TransactionReviewDetailView.vue`; `src/views/reviews/FinanceReviewView.vue`
+  - Refs: FR-012-084/094; SC-012-011
+  - Dependencies: T071, T072, T073
+  - Acceptance: `TransactionReviewDetailView.vue` (Cost Center/Senior) launches the shared modal; `FinanceReviewView.vue` (Finance) launches the shared modal; role-specific decision execution (DecisionForm) remains separate from read-only modal; each role sees only authorized data
+  - Regression tests: Vitest (T083)
+  - Verification: `npm run test`
+
+- [x] T078 [US5] Integrate shared modal with inline card expansion entry point — Category: Frontend
+  - Files: `src/components/review/TransactionInlineDetail.vue`
+  - Refs: FR-012-084/094; SC-012-011
+  - Dependencies: T071, T072, T073
+  - Acceptance: `TransactionInlineDetail.vue` (inline card expansion) launches the shared modal; return context preserved; no duplicate presentation for inline entry point
+  - Regression tests: Vitest (T083)
+  - Verification: `npm run test`
+
+### 6A.5 Localization, responsive, and acceptance
+
+- [x] T082 [P] [US5] Add fa/en localization keys and responsive verification — Category: Frontend
+  - Files: `l10n/fa.json`; `l10n/en.json`; `src/components/transactions/TransactionDetailsModal.vue`, `TransactionInformationTab.vue`, `TransactionRevisionHistoryTab.vue`
+  - Refs: FR-012-093 (localization/responsive); SC-012-011/012
+  - Dependencies: T071, T072, T073
+  - Acceptance: all modal strings localized in `fa`/`en`; RTL/LTR correct; responsive at desktop and 390px (no horizontal scroll); keyboard visible focus; meaning not color-only; light/dark themes
+  - Regression tests: Vitest (T083)
+  - Verification: `npm run test`
+
+- [x] T083 [US5] Vitest component tests for US5 — Category: Testing
+  - Files: `src/components/transactions/__tests__/TransactionDetailsModal.spec.ts`; `src/components/transactions/__tests__/TransactionInformationTab.spec.ts`; `src/components/transactions/__tests__/TransactionRevisionHistoryTab.spec.ts`
+  - Refs: FR-012-084–095; SC-012-011–014
+  - Dependencies: T071, T072, T073, T074, T076, T078, T082
+  - Acceptance: identical structure across roles; Tab 1 active revision fields + effective decisions server-sourced; Tab 2 complete per-revision records across multiple cycles; timestamp projection verified; evidence change classification verified; honest unavailable states; no fabrication; authorization regression (no unauthorized data exposed)
+  - Regression tests: this task IS the regression suite
+  - Verification: `npm run test`
+
+- [ ] T084 [US5] Playwright Chrome acceptance + owner visual approval — Category: Testing
+  - Files: `tests/E2E/012-us5-shared-modal.spec.ts`; evidence `artifacts/visual-review/012-us5/<iteration>/`
+  - Refs: SC-012-011–014
+  - Dependencies: T083
+  - Acceptance: `{ browserName: 'chromium', channel: 'chrome' }`; desktop + 390px; `fa` RTL + `en` LTR; keyboard visible focus; no 390px h-scroll; meaning not color-only; dark theme; zero console errors; screenshots cited by repo-relative path; owner visual acceptance gate recorded
+  - Regression tests: this task IS the acceptance suite
+  - Blocker: E2E data setup helper `createSheet` fails at `012-helpers.ts:154` (`data(tx)?.id` undefined) — pre-existing environment issue affecting all 012 E2E tests including `012-us1-sheets-indicator.spec.ts`, not caused by this batch. E2E test file `tests/E2E/012-us5-shared-modal.spec.ts` is complete and ready to run once environment data setup is resolved.
+  - Verification: `npx playwright test tests/E2E/012-us5-shared-modal.spec.ts --project=chrome-desktop`
+  - Verification: `npm run test:e2e`
+
+**Checkpoint**: US5 shared modal independently functional; owner visual acceptance gate recorded.
+
+---
+
 ## Phase 7: Polish & Cross-Cutting Concerns
 
 **Purpose**: Cross-cutting quality gates spanning all stories (dates, RTL/LTR, responsive, dark theme, accessibility, full gates, quickstart validation).
@@ -650,7 +769,8 @@
 - US1 Sheets-based identification (Phase 3B, T057–T070): depends on Phase 2; T057–T067 (removal) depend on T011–T019 being complete; T068 (Sheets indicator) depends on Phase 2 and server data availability decision.
 - US2 (Phase 4), US3 (Phase 5): depend on Phase 2; then proceed in priority order (all P1) or in parallel if staffed.
 - US4 (Phase 6): depends on Phase 2 (revisionId) and benefits from US1–US3 entry points; P2, after P1 stories.
-- Polish (Phase 7): depends on all desired stories.
+- US5 (Phase 6A): depends on Phase 2 (API types) and US4 (revisionId/AuditEvent revisionId delivery); shared modal consumes existing endpoints; P2-equivalent, after US4.
+- Polish (Phase 7): depends on all desired stories including US5.
 
 ### User story independence
 - US1: after Phase 2; no dependency on US2/US3/US4.
@@ -669,6 +789,7 @@
 - US2: T021 [P], T022 [P], T028 [P].
 - US3: T032 [P], T034 [P], T036 [P], T037 [P], T038 [P].
 - US4: T046 [P].
+- US5: T079 [P] (backend timestamp projection), T082 [P] (localization).
 - Phase 7: T049 [P], T050 [P], T051 [P], T056 [P].
 
 ---
@@ -701,10 +822,11 @@ Task: "T013 Row columns"                            [SUPERSEDED]
 4. US2 → test → demo.
 5. US3 → test → demo.
 6. US4 → test → demo.
-7. Phase 7 cross-cutting gates + quickstart validation.
+7. US5 → shared modal structure (T071–T073) → timestamp projection (T079) → evidence membership (T080–T081) → entry-point integration (T074/T076/T078) → localization (T082) → tests (T083–T084) → owner visual acceptance gate.
+8. Phase 7 cross-cutting gates + quickstart validation.
 
 ### Parallel team strategy
-- After Foundational: US1 Sheets-based identification (T068, pending data decision), US2, US3 can proceed in parallel (separate files); US4 after revisionId plumbing. Standalone queue removal (T057–T067) is independent of US2–US4.
+- After Foundational: US1 Sheets-based identification (T068, pending data decision), US2, US3 can proceed in parallel (separate files); US4 after revisionId plumbing; US5 after US4 (shared modal). Standalone queue removal (T057–T067) is independent of US2–US5.
 
 ---
 
@@ -728,6 +850,7 @@ These are verified baseline; no task recreates their fixes or investigations.
 | US2 | FR-012-020–030 | SC-012-002/003/007/008/009 | T020–T030 |
 | US3 | FR-012-040–054 | SC-012-004/005/009/010/012 | T031–T040 |
 | US4 | FR-012-060–068 | SC-012-006/009/010 | T041–T048 |
+| US5 (shared transaction details modal) | FR-012-084–095 | SC-012-011–014 | T071–T084 |
 | Cross-cutting | FR-012-080–083 | SC-012-009/010 | T001–T010, T049–T056 |
 
 ## Notes
@@ -739,3 +862,11 @@ These are verified baseline; no task recreates their fixes or investigations.
 - T011–T019 are complete as historical evidence; they are SUPERSEDED by the owner decision (2026-12-08) removing the standalone Returns Queue from scope. Their implemented code is scheduled for removal in T057–T067; no replacement functionality is falsely marked complete.
 - T057–T070 are new tasks for the revised US1: T057–T067 remove standalone queue components; T068 adds the minimal Sheets-level returned-transaction indicator; T069/T070 verify existing Sheets filtering and correction entry points require no new work.
 - T068 is pending a server data availability decision: `SheetSummary` carries no per-sheet returned-transaction count, and no new API property may be introduced merely to display the indicator (FR-012-103).
+- US5 tasks (T071–T084) implement the shared two-tab Transaction Details Modal: T071–T073 create the modal structure and tabs; T079–T081 handle backend timestamp projection and evidence membership; T074/T076/T078 integrate with existing entry points; T082 handles localization/responsive; T083–T084 handle testing and owner visual acceptance.
+
+## Reconciliation notes (Preliminary corrections)
+
+- T041–T048 (US4 revision history/comparison) and T071–T084 (US5 shared transaction details modal) are **distinct user stories with no overlapping responsibilities**. US4 covers the read-only revision timeline, field/evidence comparison, and decision/audit revision association reached from existing entry points. US5 covers the shared two-tab modal consumed across purchaser and management entry points. T041–T048 remain unchanged; T071–T084 consume their backend artifacts (revisionId, evidence membership reconstruction, submission timestamp projection).
+- The mandatory backend historical evidence lifecycle regression test (three-revision scenario) is implemented in `tests/Integration/Workflow/HistoricalEvidenceMembershipTest.php` and assigned to **T080**. It covers D4 verification: evidence membership reconstruction across correction cycles, historical amount per revision, decision association, deactivation actor/timestamp, and honest-unavailable for missing submission timestamps.
+- T083 remains focused on frontend component testing for US5 only; it does not duplicate T047 (US4 Vitest tests).
+- Test infrastructure corrections (constructor signature mismatch in formatter tests) were fixed directly: `TransactionPayloadFormatterDecisionRevisionIdTest.php` and `TransactionPayloadFormatterEffectiveDecisionsTest.php` now pass the required `AuditEventRepository` constructor argument.

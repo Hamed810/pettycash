@@ -231,6 +231,41 @@ final readonly class SubmitSheet
                     ]);
                 }
 
+                // One REVISION_CREATED event per transaction at the submission stage (ADR-008).
+                // Formal history begins at first successful submission; the working revision (number 1)
+                // is activated here, and no draft-stage event precedes it. Written after ROUTED so the
+                // revision references the same active revision that was just routed.
+                foreach ($routingTargets as $target) {
+                    $transaction = $target['transaction'];
+                    $revision = $transaction->revision();
+
+                    $this->auditWriter->append([
+                        'id' => (string)\OCA\PettyCash\Domain\Shared\Uuid::random(),
+                        'sheet_id' => $sheet->dbId,
+                        'transaction_id' => $transaction->dbId,
+                        'revision_id' => $revision->dbId,
+                        'stage' => WorkflowStage::CostCenter->value,
+                        'decision_id' => null,
+                        'entity_type' => 'transaction',
+                        'entity_id' => $transaction->publicId,
+                        'event_type' => AuditEventType::RevisionCreated->value,
+                        'actor_uid' => $ownerUid,
+                        'actor_role' => 'PURCHASER',
+                        'explanation' => '',
+                        // A first revision supersedes nothing, so there is no prior state to compare
+                        // against.
+                        'before' => [],
+                        'after' => [
+                            'revision_number' => $revision->number(),
+                            'amount_minor' => $revision->amount()->minorUnits(),
+                            'currency' => (string) $revision->amount()->currency(),
+                            'expense_date' => $revision->expenseDate()->format(\DateTimeInterface::ATOM),
+                            'is_correction' => false,
+                        ],
+                        'command_id' => $commandId,
+                    ]);
+                }
+
                 // Persist the sheet
                 $this->sheetRepository->save($sheet);
 

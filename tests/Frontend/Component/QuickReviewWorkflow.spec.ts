@@ -6,7 +6,7 @@
 // sheet, search) untouched. The transport is stubbed at the axios boundary with a stateful server
 // double, so a recorded decision actually changes what the next read answers.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createRouter, createWebHashHistory, type Router } from 'vue-router'
@@ -202,6 +202,14 @@ describe('Quick review workflow (T028)', () => {
 		ocsRequest.mockReset()
 	})
 
+	afterEach(() => {
+		const sheetClose = document.body.querySelector('[data-testid="sheet-details-modal-close"]')
+		if (sheetClose) (sheetClose as HTMLElement).click()
+		const detailClose = document.body.querySelector('[data-testid="transaction-details-modal-close"]')
+		if (detailClose) (detailClose as HTMLElement).click()
+		void flushPromises()
+	})
+
 	async function mountView(items: unknown[]): Promise<VueWrapper> {
 		const reviewsStore = useReviewsStore()
 		reviewsStore.costCenterQueue = { items, total: items.length, page: 1, pageSize: 500 } as never
@@ -321,7 +329,7 @@ describe('Quick review workflow (T028)', () => {
 		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
 	})
 
-	it('renders a refusal of the detail read as a refusal in the inline expansion (UXC-V2-09)', async () => {
+	it('renders a refusal of the detail read as a refusal in the transaction details modal', async () => {
 		ocsRequest.mockImplementation((config: { url?: string; method?: string }) => {
 			const url = config?.url ?? ''
 			if (/\/transactions\/[^/?]+$/.test(url) && (!config.method || config.method === 'GET')) {
@@ -339,66 +347,51 @@ describe('Quick review workflow (T028)', () => {
 		await (document.body.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
 		await flushPromises()
 
-		expect(document.body.querySelector('[data-testid="inline-forbidden"]')).not.toBeNull()
-		expect(document.body.querySelector('[data-testid="inline-loading"]')).toBeNull()
-		expect(document.body.querySelector('[data-testid="inline-field-sheet"]')).toBeNull()
-		// The refusal is the expansion's own honest state, rendered in place.
+		expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="modal-forbidden"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="modal-loading"]')).toBeNull()
+		// The refusal is the modal's own honest state, rendered above the sheet.
 
-		// Collapse the expansion (the title toggles it), then close the sheet so this test's
-		// markup cannot leak into later tests' queries.
-		await (document.body.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
+		// Escape closes the modal, then close the sheet so this test's markup cannot leak.
+		document.body.querySelector('[data-testid="transaction-details-modal"]')?.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+		)
 		await flushPromises()
-		expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
+		expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).toBeNull()
 		await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
 		await flushPromises()
 		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
 	})
 
-	it('keeps exactly one overlay open, keeps detail inline, and hands the layer over on a transition (UXC-V2-09)', async () => {
+	it('keeps exactly one transaction detail surface open above the sheet', async () => {
 		installServer(transactionDetail())
 		const wrapper = await mountView([queueItem('tx-1')])
 		await openSheetModal(wrapper)
 
-		const previewLayer = () => document.body.querySelector('[data-test="evidence-preview-layer"]')
 		const confirmLayer = () => document.body.querySelector('[data-testid="decision-modal-layer"]')
-		const expansion = () => document.body.querySelector('[data-testid="transaction-expanded-detail"]')
+		const modal = () => document.body.querySelector('[data-testid="transaction-details-modal"]')
 
-		// The expansion is inline detail, not a layer: it opens in place under the still-mounted
-		// modal, and the sheet modal remains the only dialog frame in this view.
+		// The detail modal opens above the still-mounted sheet modal; the sheet stays the frame.
 		await (document.body.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
 		await flushPromises()
-		expect(expansion()).not.toBeNull()
-		expect(previewLayer()).toBeNull()
+		expect(modal()).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 		expect(confirmLayer()).toBeNull()
 
-		await (document.body.querySelector('[data-testid="transaction-card-thumb-ev-1"]') as HTMLElement).click()
+		// Only one detail surface is ever active.
+		await (document.body.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
 		await flushPromises()
-		expect(previewLayer()).not.toBeNull()
-		expect(confirmLayer()).toBeNull()
+		expect(document.querySelectorAll('[data-testid="transaction-details-modal"]')).toHaveLength(1)
 
-		// With the modal, the expansion and the preview stacked at once, the nesting must not
-		// introduce duplicate element ids (UXC-10-09): each surface owns a distinct labelled-title
-		// id and `aria-labelledby` stays resolvable.
-		const ids = [...document.body.querySelectorAll('[id]')].map((el) => el.id)
-		expect(new Set(ids).size).toBe(ids.length)
-
-		// Escape closes the preview; nothing is left open, and the Sheet modal stays beneath. The
-		// expansion survives the overlay cycle — the preview returned to the same transaction.
-		// The preview's dialog section owns the Escape handler; the layer wrapper does not.
-		document.body.querySelector('[data-test="evidence-preview"]')?.dispatchEvent(
+		// Escape closes the detail modal; the Sheet modal stays beneath.
+		document.body.querySelector('[data-testid="transaction-details-modal"]')?.dispatchEvent(
 			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
 		)
 		await flushPromises()
-		expect(previewLayer()).toBeNull()
-		expect(confirmLayer()).toBeNull()
-		expect(expansion()).not.toBeNull()
+		expect(modal()).toBeNull()
 		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 
-		// Collapse the expansion via its own toggle, then close the sheet so this test's markup
-		// cannot leak into later tests' queries.
-		await (document.body.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
-		await flushPromises()
-		expect(expansion()).toBeNull()
+		// Close the sheet so this test's teleported overlay cannot leak into later tests' queries.
 		await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
 		await flushPromises()
 		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
@@ -418,10 +411,10 @@ describe('Quick review workflow (T028)', () => {
 
 		await (document.body.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
 		await flushPromises()
-		await (document.body.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
+		await (document.body.querySelector('[data-testid="transaction-details-modal-close"]') as HTMLElement).click()
 		await flushPromises()
 
-		// The Sheet review context survives the overlay cycle: the modal is still open over the
+		// The Sheet review context survives the overlay cycle: the modal is closed over the
 		// still-mounted, still-filtered queue.
 		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 		expect((wrapper.find('[data-testid="sheet-search"]').element as HTMLInputElement).value).toBe('sheet-1')

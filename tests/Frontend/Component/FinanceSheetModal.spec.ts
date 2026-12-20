@@ -497,16 +497,18 @@ describe('Finance shared Sheet review — content (Phase D retargeted)', () => {
 		expect(cardA?.querySelector('[data-testid="transaction-card-thumb-ev-b"]')).toBeNull()
 	})
 
-	it('expands one transaction in place without leaving the Sheet modal (UXC-V2-11)', async () => {
+	it('opens the shared transaction details modal above the sheet for the selected transaction', async () => {
 		seedDetails(['a'])
 		await mountModal(sheetItem('sheet-1', [summary('a')]))
 		await flushPromises()
 
 		await document.body.querySelector<HTMLElement>('[data-testid="transaction-card-title"]')!.click()
 		await flushPromises()
-		expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).not.toBeNull()
-		// The Sheet Details Modal stays open beneath the expansion — same Sheet review context.
+		expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
+		// The Sheet Details Modal stays open beneath the detail modal — same Sheet review context.
 		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
+		// No transaction details expand underneath a card.
+		expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
 	})
 
 	it('renders no bulk decision control', async () => {
@@ -744,7 +746,7 @@ describe('Finance shared Sheet review — decisions & evidence (Phase E/F retarg
 		expect(document.body.querySelector('[data-testid="evidence-delete"]')).toBeNull()
 	})
 
-	it('keeps Cost Center / Senior / Finance decisions distinguishable in the expansion (F-05)', async () => {
+	it('keeps Cost Center / Senior / Finance decisions distinguishable in the detail modal (F-05)', async () => {
 		seedDetails(['a'])
 		reviewsStore.managerTransactionDetails = {
 			a: decidedDetail('a', 'APPROVE'),
@@ -752,7 +754,7 @@ describe('Finance shared Sheet review — decisions & evidence (Phase E/F retarg
 		const wrapper = await mountModal(sheetItem('sheet-1', [summary('a')]))
 		await flushPromises()
 
-		// Expand the transaction: the Previous Decisions section renders one group per stage.
+		// Open the detail modal: Previous Decisions renders one group per stage.
 		await document.body.querySelector<HTMLElement>('[data-testid="transaction-card-title"]')!.click()
 		await flushPromises()
 
@@ -764,12 +766,12 @@ describe('Finance shared Sheet review — decisions & evidence (Phase E/F retarg
 		expect(stages).toContain('SENIOR')
 		expect(stages).toContain('FINANCE')
 		// Each stage renders separately; no stage is collapsed into another's group.
-		expect(document.body.querySelector('[data-testid="inline-decisions-cost-center"]')).not.toBeNull()
-		expect(document.body.querySelector('[data-testid="inline-decisions-senior"]')).not.toBeNull()
-		expect(document.body.querySelector('[data-testid="inline-decisions-finance"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="modal-decisions-cost-center"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="modal-decisions-senior-manager"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="modal-decisions-finance-manager"]')).not.toBeNull()
 	})
 
-	it('keeps the expanded decide row gated by the server grant only (E-02, UXC-V2-11)', async () => {
+	it('keeps the detail modal decide row gated by the server grant only (E-02)', async () => {
 		seedDetails(['a'])
 		const aDetail = reviewsStore.managerTransactionDetails['a']
 		aDetail!.allowedActions = { canApprove: false, canReject: true, canReturn: true }
@@ -779,11 +781,11 @@ describe('Finance shared Sheet review — decisions & evidence (Phase E/F retarg
 		await document.body.querySelector<HTMLElement>('[data-testid="transaction-card-title"]')!.click()
 		await flushPromises()
 
-		const approve = document.body.querySelector<HTMLButtonElement>('[data-testid="inline-decide-approve"]')
+		const approve = document.body.querySelector<HTMLButtonElement>('[data-testid="modal-decide-approve"]')
 		expect(approve).not.toBeNull()
 		expect(approve!.disabled).toBe(true)
-		expect(document.body.querySelector('[data-testid="inline-decide-reject"]')).not.toBeNull()
-		expect(document.body.querySelector('[data-testid="inline-decide-return"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="modal-decide-reject"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="modal-decide-return"]')).not.toBeNull()
 	})
 })
 
@@ -1003,130 +1005,127 @@ describe('Finance sheet — transaction retention after Finance decisions', () =
 	})
 })
 
-describe('Finance inline transaction expansion (UXC-V2-11)', () => {
-	let pinia: ReturnType<typeof createPinia>
-	let reviewsStore: ReturnType<typeof useReviewsStore>
-	let recordDecision: ReturnType<typeof vi.fn>
+	describe('transaction details modal', () => {
+		let pinia: ReturnType<typeof createPinia>
+		let reviewsStore: ReturnType<typeof useReviewsStore>
+		let recordDecision: ReturnType<typeof vi.fn>
 
-	beforeEach(() => {
-		pinia = createPinia()
-		setActivePinia(pinia)
-		reviewsStore = useReviewsStore()
-		// Details are seeded into the store cache (the prefetch/confirm paths read from it), and the
-		// queue/decision store methods are mocked directly — matching the sibling describes here.
-		recordDecision = vi.fn()
-		reviewsStore.recordDecision = recordDecision as never
-		reviewsStore.fetchFinanceQueue = vi.fn().mockResolvedValue(undefined) as never
-		reviewsStore.fetchFinanceSheets = vi.fn().mockResolvedValue(undefined) as never
-		reviewsStore.fetchFinanceSheetReview = vi.fn().mockImplementation(async (sheetId: string) =>
-			reviewsStore.financeSheetReviews[sheetId] ?? null
-		) as never
-		reviewsStore.fetchManagerTransactionDetail = vi.fn(async (id: string) => reviewsStore.managerTransactionDetails[id] ?? null) as never
-	})
-
-	afterEach(() => {
-		document.body.innerHTML = ''
-		vi.restoreAllMocks()
-	})
-
-	/** Mounts the Finance queue, seeds the sheet, and opens the shared Sheet Details Modal. */
-	async function mountModal(item: FinanceSheetQueueItem) {
-		seedQueue(reviewsStore, [item])
-		const wrapper = mount(FinanceQueueView, {
-			global: { plugins: [pinia], stubs: ['RouterLink'] },
-			attachTo: document.body,
+		beforeEach(() => {
+			pinia = createPinia()
+			setActivePinia(pinia)
+			reviewsStore = useReviewsStore()
+			recordDecision = vi.fn()
+			reviewsStore.recordDecision = recordDecision as never
+			reviewsStore.fetchFinanceQueue = vi.fn().mockResolvedValue(undefined) as never
+			reviewsStore.fetchFinanceSheets = vi.fn().mockResolvedValue(undefined) as never
+			reviewsStore.fetchFinanceSheetReview = vi.fn().mockImplementation(async (sheetId: string) =>
+				reviewsStore.financeSheetReviews[sheetId] ?? null
+			) as never
+			reviewsStore.fetchManagerTransactionDetail = vi.fn(async (id: string) =>
+				reviewsStore.managerTransactionDetails[id] ?? null
+			) as never
 		})
-		await flushPromises()
-		await document.body.querySelector<HTMLElement>(
-			`[data-testid="sheet-row-${item.id}"] [data-testid="sheet-title"]`
-		)!.click()
-		await flushPromises()
-		return wrapper
-	}
 
-	async function openExpansion(id: string): Promise<void> {
-		await document.body.querySelector<HTMLElement>(
-			`[data-testid="transaction-review-card-${id}"] [data-testid="transaction-card-title"]`
-		)!.click()
-		await flushPromises()
-	}
+		afterEach(() => {
+			document.body.innerHTML = ''
+			vi.restoreAllMocks()
+		})
 
-	it('opens exactly one expansion at a time and binds the inline detail to the selected transaction', async () => {
-		seedDetails(['a', 'b'])
-		await mountModal(sheetItem('sheet-1', [summary('a'), summary('b')]))
-		await flushPromises()
+		async function mountModal(item: FinanceSheetQueueItem) {
+			seedQueue(reviewsStore, [item])
+			const wrapper = mount(FinanceQueueView, {
+				global: { plugins: [pinia], stubs: ['RouterLink'] },
+				attachTo: document.body,
+			})
+			await flushPromises()
+			await document.body.querySelector<HTMLElement>(
+				`[data-testid="sheet-row-${item.id}"] [data-testid="sheet-title"]`
+			)!.click()
+			await flushPromises()
+			return wrapper
+		}
 
-		await openExpansion('a')
-		const region = document.body.querySelector('[data-testid="transaction-expanded-detail"]')
-		expect(region).not.toBeNull()
-		expect(region?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-		expect(document.body.querySelectorAll('[data-testid="sheet-details-modal-dialog"]')).toHaveLength(1)
+		async function openModal(id: string): Promise<void> {
+			await document.body.querySelector<HTMLElement>(
+				`[data-testid="transaction-review-card-${id}"] [data-testid="transaction-card-title"]`
+			)!.click()
+			await flushPromises()
+		}
 
-		await openExpansion('b')
-		const regions = document.body.querySelectorAll('[data-testid="transaction-expanded-detail"]')
-		expect(regions).toHaveLength(1)
-		expect(regions[0]?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-		expect(document.body.querySelector('[data-testid="transaction-review-card-a"] [data-testid="transaction-expanded-detail"]')).toBeNull()
+		it('opens exactly one detail surface at a time and binds it to the selected transaction', async () => {
+			seedDetails(['a', 'b'])
+			await mountModal(sheetItem('sheet-1', [summary('a'), summary('b')]))
+			await flushPromises()
+
+			await openModal('a')
+			expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
+			expect(document.body.querySelectorAll('[data-testid="transaction-details-modal"]')).toHaveLength(1)
+			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
+
+			await openModal('b')
+			expect(document.body.querySelectorAll('[data-testid="transaction-details-modal"]')).toHaveLength(1)
+			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
+		})
+
+		it('keeps a Finance-decided transaction read-only in the modal: details visible, decide row withheld', async () => {
+			reviewsStore.managerTransactionDetails = { a: decidedDetail('a', 'APPROVE') } as never
+			reviewsStore.managerTransactionReads = { a: 'loaded' } as never
+			await mountModal(sheetItem('sheet-1', [summary('a', { status: 'FINANCE_APPROVED' })]))
+			await flushPromises()
+
+			await openModal('a')
+			const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+			expect(modal).not.toBeNull()
+			expect(modal?.querySelector('[data-testid="modal-field-sheet"]')).not.toBeNull()
+			// Resolved for Finance: no decide row in the modal.
+			expect(document.body.querySelector('[data-testid="modal-decide-approve"]')).toBeNull()
+			expect(document.body.querySelector('[data-testid="modal-decide-reject"]')).toBeNull()
+			expect(document.body.querySelector('[data-testid="modal-decide-return"]')).toBeNull()
+			// The previous decisions stay visible in the modal (transaction-level history).
+			expect(document.body.querySelector('[data-testid="modal-decisions-finance-manager"]')).not.toBeNull()
+		})
+
+		it('routes the detail modal decide row through the same single confirmation and closes on completion', async () => {
+			seedDetails(['a'])
+			recordDecision.mockResolvedValue(decisionResult('a', 'APPROVE'))
+			await mountModal(sheetItem('sheet-1', [summary('a')]))
+			await flushPromises()
+
+			await openModal('a')
+			await document.body.querySelector<HTMLElement>('[data-testid="modal-decide-approve"]')!.click()
+			await flushPromises()
+			expect(document.body.querySelector('[data-testid="decision-modal"]')).not.toBeNull()
+
+			await document.body.querySelector<HTMLElement>('[data-testid="decision-confirm-btn"]')!.click()
+			await flushPromises()
+			expect(recordDecision).toHaveBeenCalledTimes(1)
+			expect(recordDecision).toHaveBeenCalledWith('a', {
+				decision: 'APPROVE',
+				explanation: '',
+				expectedVersion: expect.anything(),
+			}, { commandId: expect.any(String) })
+			expect(document.body.querySelector('[data-testid="decision-modal"]')).toBeNull()
+			// Deterministic post-decision state: the detail modal closed with the confirmation.
+			expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).toBeNull()
+			expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
+		})
+
+		it('keeps the legacy inline drawer unreachable through normal Finance interaction', async () => {
+			seedDetails(['a', 'b'])
+			await mountModal(sheetItem('sheet-1', [summary('a'), summary('b')]))
+			await flushPromises()
+
+			await openModal('a')
+			await openModal('b')
+			// A thumbnail still opens the shared preview overlay above the still-mounted sheet.
+			await document.body.querySelector<HTMLElement>('[data-testid="transaction-review-card-a"] [data-testid="transaction-card-thumb-ev-a"]')!.click()
+			await flushPromises()
+			expect(document.body.querySelector('[data-test="evidence-preview-layer"]')).not.toBeNull()
+			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
+			// Every interaction produced the detail modal or a shared overlay — never a second dialog frame.
+			expect(document.body.querySelectorAll('[data-testid="sheet-details-modal-dialog"]')).toHaveLength(1)
+		})
 	})
-
-	it('keeps a Finance-decided transaction expanded read-only: details visible, decide row withheld, card keeps no decide bar', async () => {
-		reviewsStore.managerTransactionDetails = { a: decidedDetail('a', 'APPROVE') } as never
-		reviewsStore.managerTransactionReads = { a: 'loaded' } as never
-		await mountModal(sheetItem('sheet-1', [summary('a', { status: 'FINANCE_APPROVED' })]))
-		await flushPromises()
-
-		await openExpansion('a')
-		const region = document.body.querySelector('[data-testid="transaction-expanded-detail"]')
-		expect(region).not.toBeNull()
-		expect(region?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-		// Resolved for Finance: no decide row in the expansion, no decide bar on the card.
-		expect(document.body.querySelector('[data-testid="inline-decide-approve"]')).toBeNull()
-		expect(document.body.querySelector('[data-testid="transaction-card-decide-approve"]')).toBeNull()
-		// The previous decisions stay visible in the expansion (transaction-level history).
-		expect(document.body.querySelector('[data-testid="inline-decisions-finance"]')).not.toBeNull()
-	})
-
-	it('routes the expanded decide row through the same single confirmation and collapses on completion', async () => {
-		seedDetails(['a'])
-		recordDecision.mockResolvedValue(decisionResult('a', 'APPROVE'))
-		await mountModal(sheetItem('sheet-1', [summary('a')]))
-		await flushPromises()
-
-		await openExpansion('a')
-		await document.body.querySelector<HTMLElement>('[data-testid="inline-decide-approve"]')!.click()
-		await flushPromises()
-		expect(document.body.querySelector('[data-testid="decision-modal"]')).not.toBeNull()
-
-		await document.body.querySelector<HTMLElement>('[data-testid="decision-confirm-btn"]')!.click()
-		await flushPromises()
-		expect(recordDecision).toHaveBeenCalledTimes(1)
-		expect(recordDecision).toHaveBeenCalledWith('a', {
-			decision: 'APPROVE',
-			explanation: '',
-			expectedVersion: expect.anything(),
-		}, { commandId: expect.any(String) })
-		expect(document.body.querySelector('[data-testid="decision-modal"]')).toBeNull()
-		// Deterministic post-decision state: the expansion collapsed with the confirmation.
-		expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
-	})
-
-	it('keeps the legacy drawer unreachable through normal Finance interaction', async () => {
-		seedDetails(['a', 'b'])
-		await mountModal(sheetItem('sheet-1', [summary('a'), summary('b')]))
-		await flushPromises()
-
-		await openExpansion('a')
-		await openExpansion('b')
-		// A thumbnail still opens the shared preview overlay; the preview stays bound to transaction
-		// a's own evidence set while the expansion stays mounted behind it.
-		await document.body.querySelector<HTMLElement>('[data-testid="transaction-review-card-a"] [data-testid="transaction-card-thumb-ev-a"]')!.click()
-		await flushPromises()
-		expect(document.body.querySelector('[data-test="evidence-preview-layer"]')).not.toBeNull()
-		expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).not.toBeNull()
-		// Every interaction produced the expansion or a shared overlay — never a second dialog frame.
-		expect(document.body.querySelectorAll('[data-testid="sheet-details-modal-dialog"]')).toHaveLength(1)
-	})
-})
 
 describe('Cross-role tab semantics — Approvals is sheet-level (UXC-7-01/02/03)', () => {
 

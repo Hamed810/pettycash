@@ -962,7 +962,15 @@
     "financeAccounts.status.mixed": "Mixed",
     "financeLedger.caption.account": "Account {currency}",
     "financeLedger.caption.irrAccount": "IRR account",
-    "financeLedger.movementCount": "{count} movements"
+    "financeLedger.movementCount": "{count} movements",
+    "common.loadFailed": "Failed to load",
+    "transactions.purchaser": "Purchaser",
+    "transactions.activeRevision": "Active revision",
+    "transactions.effectiveDecisions": "Effective decisions",
+    "transactions.noEvidence": "No evidence",
+    "transactions.evidenceMembershipUnavailable": "Evidence membership unavailable",
+    "transactions.subsequentChanges": "Changes from previous revision",
+    "transactions.transactionUnavailable": "Transaction unavailable"
   },
   "pluralForm": "nplurals=2; plural=(n != 1);"
 }

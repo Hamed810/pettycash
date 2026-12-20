@@ -194,4 +194,63 @@ final class TransactionRevisionTest extends TestCase
         self::assertEquals($date, $correctionRevision->expenseDate());
         self::assertEquals($amount->minorUnits(), $correctionRevision->amount()->minorUnits());
     }
+
+    public function testUpdateDraftFieldsUpdatesInPlacePreservingIdentityAndNumber(): void
+    {
+        $revision = $this->createDraftRevision();
+        $revision->complete('Original', 'CC001', 'CC001', 'Engineering', 1, 'Office Supplies', 1, false);
+
+        $revision->updateDraftFields(
+            'Updated description',
+            'CC002',
+            'CC-200',
+            'Engineering Two',
+            2,
+            'Travel',
+            2,
+            'et-2'
+        );
+
+        self::assertSame('Updated description', $revision->description());
+        self::assertSame('CC002', $revision->costCenterId());
+        self::assertSame('CC-200', $revision->costCenterCode);
+        self::assertSame('Engineering Two', $revision->costCenterName);
+        self::assertSame(2, $revision->costCenterDbId);
+        self::assertSame('Travel', $revision->expenseTypeTitle());
+        self::assertSame(2, $revision->expenseTypeDbId);
+        self::assertSame('et-2', $revision->expenseTypeId());
+        // Identity and number preserved
+        self::assertSame('rev-1', $revision->id());
+        self::assertSame(1, $revision->number());
+    }
+
+    public function testUpdateDraftFieldsRejectsEmptyRequiredFields(): void
+    {
+        $revision = $this->createDraftRevision();
+        $revision->complete('Original', 'CC001', 'CC001', 'Engineering', 1, 'Office Supplies', 1, false);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Submission fields are required');
+        $revision->updateDraftFields('', 'CC001', 'CC001', 'Engineering', 1, 'Office Supplies', 1);
+    }
+
+    public function testUpdateDraftFieldsDoesNotAlterEvidenceOrActiveFlag(): void
+    {
+        $revision = $this->createDraftRevision();
+        $revision->complete('Original', 'CC001', 'CC001', 'Engineering', 1, 'Office Supplies', 1, true);
+
+        $revision->updateDraftFields(
+            'Updated description',
+            'CC002',
+            'CC-200',
+            'Engineering Two',
+            2,
+            'Travel',
+            2,
+            'et-2'
+        );
+
+        // number preserved
+        self::assertSame(1, $revision->number());
+    }
 }

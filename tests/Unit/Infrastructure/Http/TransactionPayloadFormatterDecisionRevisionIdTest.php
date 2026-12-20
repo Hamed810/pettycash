@@ -16,6 +16,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryEvidenceRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseSheetRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTypeRepository;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryAuditEventRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryWorkflowDecisionRepository;
 use PHPUnit\Framework\TestCase;
@@ -65,7 +66,8 @@ final class TransactionPayloadFormatterDecisionRevisionIdTest extends TestCase
             new InMemoryRoleAssignmentRepository(),
             new InMemoryExpenseSheetRepository(),
             new InMemoryCurrentUser('purchaser-1'),
-            new InMemoryExpenseTypeRepository()
+            new InMemoryExpenseTypeRepository(),
+            new InMemoryAuditEventRepository()
         );
     }
 }

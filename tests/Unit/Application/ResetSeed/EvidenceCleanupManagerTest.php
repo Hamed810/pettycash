@@ -96,10 +96,11 @@ final class EvidenceCleanupManagerTest extends TestCase
                     }
                 };
             }
-            public function executeQuery(string $sql): object
+            public function executeQuery(string $sql, array $params = []): object
             {
                 return new class {
                     public function fetchOne(): int|string|false { return 0; }
+                    public function rowCount(): int { return 0; }
                 };
             }
         };

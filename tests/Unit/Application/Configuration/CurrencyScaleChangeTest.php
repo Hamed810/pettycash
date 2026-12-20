@@ -86,7 +86,7 @@ final class CurrencyScaleChangeTest extends TestCase
 
         try {
             // Version 0: the double seeds IRR at lockVersion 0, and no prior update has run in this test.
-            $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0);
+            $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0, 'Adjust the currency records.');
             self::fail('changing the scale of a currency that holds amounts must be refused');
         } catch (InvalidArgumentException $e) {
             self::assertStringContainsString('IRR', $e->getMessage(), 'the message must name the currency');
@@ -128,13 +128,13 @@ final class CurrencyScaleChangeTest extends TestCase
         // First raise the scale on the *unused* currency so the stored value is 2, then lower it to 0 while
         // amounts exist. Asserting only the raise direction would let a `>` comparison through, and lowering
         // silently divides every stored amount instead of multiplying it.
-        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0);
+        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0, 'Adjust the currency records.');
         $this->addRialAccount(balanceMinor: 50000);
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('from 2 to 0');
 
-        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 0, true, 1);
+        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 0, true, 1, 'Adjust the currency records.');
     }
 
     // ===== the rule must not over-refuse =====
@@ -151,7 +151,7 @@ final class CurrencyScaleChangeTest extends TestCase
     {
         $this->addRialAccount(balanceMinor: 50000);
 
-        $updated = $this->service->update('test-admin', 'IRR', 'Iranian Rial (renamed)', 0, true, 0);
+        $updated = $this->service->update('test-admin', 'IRR', 'Iranian Rial (renamed)', 0, true, 0, 'Adjust the currency records.');
 
         self::assertSame('Iranian Rial (renamed)', $updated->name, 'renaming a used currency must still work');
         self::assertSame(0, $updated->minorUnit, 'the scale is untouched when it was not requested to change');
@@ -163,7 +163,8 @@ final class CurrencyScaleChangeTest extends TestCase
             'Iranian Rial (renamed)',
             0,
             false,
-            $updated->lockVersion
+            $updated->lockVersion,
+            'Adjust the currency records.'
         );
         self::assertFalse($deactivated->active, 'deactivating a used currency must still work — it is the stated remedy');
     }
@@ -180,7 +181,7 @@ final class CurrencyScaleChangeTest extends TestCase
         $usd->id = 7;
         $this->currencies->save($usd);
 
-        $updated = $this->service->update('test-admin', 'USD', 'United States Dollar', 2, true, 0);
+        $updated = $this->service->update('test-admin', 'USD', 'United States Dollar', 2, true, 0, 'Adjust the currency records.');
 
         self::assertSame(2, $updated->minorUnit, 'a currency holding no amounts may have its scale set');
     }
@@ -195,7 +196,7 @@ final class CurrencyScaleChangeTest extends TestCase
     {
         $this->addRialAccount(balanceMinor: 50000);
 
-        $updated = $this->service->update('test-admin', 'IRR', 'Iranian Rial', 0, true, 0);
+        $updated = $this->service->update('test-admin', 'IRR', 'Iranian Rial', 0, true, 0, 'Adjust the currency records.');
 
         self::assertSame(0, $updated->minorUnit, 'saving an unchanged form must not be refused for the scale');
     }
@@ -214,7 +215,7 @@ final class CurrencyScaleChangeTest extends TestCase
         $this->addRialAccount(balanceMinor: 50000);
 
         try {
-            $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 999);
+            $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 999, 'Adjust the currency records.');
             self::fail('a stale caller must be refused');
         } catch (\OCA\PettyCash\Application\Configuration\ConfigurationConflict $e) {
             self::assertSame(
@@ -242,7 +243,7 @@ final class CurrencyScaleChangeTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('already holds amounts');
 
-        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0);
+        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0, 'Adjust the currency records.');
     }
 
     /**
@@ -264,7 +265,7 @@ final class CurrencyScaleChangeTest extends TestCase
             true
         ));
 
-        $updated = $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0);
+        $updated = $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0, 'Adjust the currency records.');
 
         self::assertSame(2, $updated->minorUnit, 'another currency\'s use must not freeze this one');
     }

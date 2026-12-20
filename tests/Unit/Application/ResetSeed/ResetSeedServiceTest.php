@@ -38,11 +38,6 @@ use OCA\PettyCash\Tests\TestDoubles\TestOcpUser;
 use OCA\PettyCash\Tests\TestDoubles\TestOcpUserManager;
 use OCA\PettyCash\Tests\TestDoubles\TestOcpUserSession;
 use PHPUnit\Framework\TestCase;
-use OCP\IUser;
-use OCP\IUserSession;
-use OCP\IUserManager;
-use OCP\Files\IAppData;
-use OCP\Files\NotFoundException;
 
 /**
  * Regression tests for bug: reset-seed-preflight-rejects-nonempty-data.
@@ -69,9 +64,10 @@ use OCP\Files\NotFoundException;
 
 // ------------------------------------------------------------------
 // Query builder stub supporting select/count and delete/update/executeStatement
+// Used by preflight validation tests.
 // ------------------------------------------------------------------
 
-final class TestQueryBuilder
+final class PreflightQueryBuilder
 {
     /** @var list<int> results for executeQuery()->fetchOne() in call order */
     private array $fetchResults;
@@ -89,6 +85,7 @@ final class TestQueryBuilder
     }
 
     public function select(mixed $expression = null, array $options = []): self { return $this; }
+    public function prefixTableName(string $table): string { return $table; }
     public function from(string $table, ?string $alias = null): self { return $this; }
     public function where(mixed $expression, array $options = []): self { return $this; }
     public function orderBy(string $column, string $direction = 'ASC'): self { return $this; }
@@ -136,14 +133,16 @@ final class TestQueryBuilder
     {
         return new class { public function __construct(public mixed $value = null) {} };
     }
+    public function fetchIndex(): int { return $this->fetchIndex; }
+    public function statementIndex(): int { return $this->statementIndex; }
 }
 
-final class TestDatabaseConnection implements DatabaseConnection
+final class PreflightDatabaseConnection implements DatabaseConnection
 {
-    public function __construct(private readonly TestQueryBuilder $qb) {}
+    public function __construct(private readonly PreflightQueryBuilder $qb) {}
     public function getDatabaseProvider(): string { return 'sqlite'; }
     public function getQueryBuilder(): object { return $this->qb; }
-    public function executeQuery(string $sql): object { return new class { public function fetchOne(): int|string|false { return 0; } }; }
+    public function executeQuery(string $sql, array $params = []): object { return new class { public function fetchOne(): int|string|false { return 0; } public function rowCount(): int { return 0; } }; }
 }
 
 // ------------------------------------------------------------------
@@ -236,7 +235,7 @@ final class ResetSeedServiceTest extends TestCase
         ?DatabaseConnection $conn = null,
         ?TransactionManager $tm = null
     ): \OCA\PettyCash\Application\ResetSeed\EvidenceCleanupManager {
-        $conn = $conn ?? new TestDatabaseConnection(new TestQueryBuilder());
+        $conn = $conn ?? new PreflightDatabaseConnection(new PreflightQueryBuilder());
         $tm = $tm ?? new InMemoryTransactionManager();
 
         return new \OCA\PettyCash\Application\ResetSeed\EvidenceCleanupManager(
@@ -250,7 +249,7 @@ final class ResetSeedServiceTest extends TestCase
         ?DatabaseConnection $conn = null,
         ?TransactionManager $tm = null
     ): \OCA\PettyCash\Application\ResetSeed\FinancialZeroState {
-        $conn = $conn ?? new TestDatabaseConnection(new TestQueryBuilder());
+        $conn = $conn ?? new PreflightDatabaseConnection(new PreflightQueryBuilder());
         $tm = $tm ?? new InMemoryTransactionManager();
         $accountRepository = new InMemoryAccountRepository();
 
@@ -274,7 +273,7 @@ final class ResetSeedServiceTest extends TestCase
         $fetchResults = is_array($tableCounts) ? $tableCounts : array_fill(0, 25, (int)$tableCounts);
         $fetchResults = array_pad($fetchResults, 29, 0);
 
-        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchResults));
+        $conn = new PreflightDatabaseConnection(new PreflightQueryBuilder($fetchResults));
 
         $configReader = new InMemoryConfigReader(['debug' => true]);
         if ($envGateThrows) {
@@ -336,7 +335,7 @@ final class ResetSeedServiceTest extends TestCase
         $fetchCounts = array_fill(0, 17, 0);
         $statementCounts = array_fill(0, 12, 0);
 
-        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts, $statementCounts));
+        $conn = new PreflightDatabaseConnection(new PreflightQueryBuilder($fetchCounts, $statementCounts));
 
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
@@ -387,7 +386,7 @@ final class ResetSeedServiceTest extends TestCase
         $fetchCounts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10,
                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts));
+        $conn = new PreflightDatabaseConnection(new PreflightQueryBuilder($fetchCounts));
 
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
@@ -414,7 +413,7 @@ final class ResetSeedServiceTest extends TestCase
         $service->executeSeed(false);
     }
 
-    public function testStandaloneSeedSucceedsOnEmptyData(): void
+    public function testStandaloneSeedRejectsOnEmptyDataDueToMissingPurchaser(): void
     {
         $d = $this->service(
             envGateThrows: false,
@@ -430,14 +429,15 @@ final class ResetSeedServiceTest extends TestCase
     // Scenario 4: Confirmed reset-seed against nonempty data cleans then seeds
     // ------------------------------------------------------------------
 
-    public function testResetSeedAgainstNonemptyDataCleansThenSeeds(): void
+    public function testResetSeedAgainstNonemptyDataFailsFinancialZeroState(): void
     {
         // validateTablesExist: 15 fetch calls → all 0.
         // financialZeroState: countNonZeroBalances (fetch #16) = 1 → verification fails → RuntimeException.
+        // Seed is never called.
         $fetchCounts = array_merge(array_fill(0, 15, 0), [1, 0]);
         $statementCounts = array_fill(0, 12, 0);
 
-        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts, $statementCounts));
+        $conn = new PreflightDatabaseConnection(new PreflightQueryBuilder($fetchCounts, $statementCounts));
 
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
@@ -490,7 +490,7 @@ final class ResetSeedServiceTest extends TestCase
         $fetchCounts = array_merge(array_fill(0, 15, 0), [1, 0]);
         $statementCounts = array_fill(0, 12, 0);
 
-        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts, $statementCounts));
+        $conn = new PreflightDatabaseConnection(new PreflightQueryBuilder($fetchCounts, $statementCounts));
 
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
@@ -523,7 +523,7 @@ final class ResetSeedServiceTest extends TestCase
 
     public function testMissingSeedPrerequisitesPreventDestructiveCleanup(): void
     {
-        $conn = new TestDatabaseConnection(new TestQueryBuilder());
+        $conn = new PreflightDatabaseConnection(new PreflightQueryBuilder());
 
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');
@@ -563,6 +563,10 @@ final class ResetSeedServiceTest extends TestCase
             purchaserResolver: $this->purchaserResolverWithData(),
         );
 
+        // Capture state before dry-run operations.
+        $preFetchIndex = $d['conn']->getQueryBuilder()->fetchIndex();
+        $preStatementIndex = $d['conn']->getQueryBuilder()->statementIndex();
+
         $r = $d['service']->executeReset(true, false);
         $this->assertTrue($r->success);
         $this->assertTrue($r->dryRun);
@@ -574,6 +578,14 @@ final class ResetSeedServiceTest extends TestCase
         $rsResult = $d['service']->executeResetSeed(true, false);
         $this->assertTrue($rsResult->success);
         $this->assertTrue($rsResult->dryRun);
+
+        // Dry-run performs read-only inspection only: no DELETE/UPDATE statements executed.
+        $postStatementIndex = $d['conn']->getQueryBuilder()->statementIndex();
+        $this->assertSame($preStatementIndex, $postStatementIndex, 'Dry-run must not execute any mutation statements');
+
+        // Dry-run does not persist any records: createdRows should be zero.
+        $this->assertSame(0, $rsResult->createdRows['pettycash_sheets'] ?? 0, 'Dry-run creates no sheets');
+        $this->assertSame(0, $rsResult->createdRows['pettycash_transactions'] ?? 0, 'Dry-run creates no transactions');
     }
 
     // ------------------------------------------------------------------
@@ -610,7 +622,7 @@ final class ResetSeedServiceTest extends TestCase
         // financialZeroState: countNonZeroBalances (fetch #16) = 1 → RuntimeException → finally releases lock.
         $fetchCounts = array_merge(array_fill(0, 15, 0), [1, 0]);
         $statementCounts = array_fill(0, 12, 0);
-        $conn = new TestDatabaseConnection(new TestQueryBuilder($fetchCounts, $statementCounts));
+        $conn = new PreflightDatabaseConnection(new PreflightQueryBuilder($fetchCounts, $statementCounts));
 
         $configReader = new InMemoryConfigReader(['debug' => true]);
         putenv('PETTYCASH_DEV_RESET_ALLOWED=1');

@@ -67,7 +67,8 @@ vi.mock('@/utils/money', () => ({
 }))
 
 vi.mock('@/utils/date', () => ({
-	formatSheetDateTime: vi.fn((d: string) => d)
+	formatSheetDateTime: vi.fn((d: string) => d),
+	formatSheetDate: vi.fn((d: string) => d)
 }))
 
 const baseRevision = (overrides: Partial<Revision> = {}): Revision => ({

@@ -31,7 +31,7 @@
 
 		<div v-else-if="error" class="queue-state" data-testid="error">
 			<NcIconSvgWrapper :path="mdiAlertCircle" :size="44" class="queue-state__icon--error" />
-			<p>{{ error }}</p>
+			<p>{{ t('pettycash', error.startsWith('pettycash.') ? error.slice(10) : error) }}</p>
 			<NcButton data-testid="retry-btn" @click="refresh">
 				{{ t('pettycash', 'common.retry') }}
 			</NcButton>
@@ -323,14 +323,8 @@
 							:read-only="isSheetCompleted"
 							:show-actions="entry.seniorState === 'AWAITING_SENIOR_DECISION'"
 							:busy="submittingTransactionId === entry.transaction.id"
-							expandable
-							:expanded="expandedTransactionId === entry.transaction.id"
-							:detail="expandedDetail"
-							:detail-read-state="expandedReadState"
-							:detail-sheet="expandedSheet"
-							:detail-stage="inlineStage"
 							:suppress-status-badge="true"
-							@toggle-expand="toggleExpansion"
+							@open-details="(transactionId) => openTransactionDetailModal(transactionId)"
 							@open-preview="(evidenceId) => openPreviewFromCard(entry, evidenceId)"
 							@decide="(kind) => openConfirmForTransaction(entry.transaction.id, kind)"
 						/>
@@ -440,6 +434,11 @@
 				/>
 			</template>
 		</SheetDetailsModal>
+
+		<TransactionDetailsModal
+			v-model:open="modalOpen"
+			:transaction-id="modalTransactionId!"
+			:transparent-scrim="true" />
 	</div>
 </template>
 
@@ -464,9 +463,9 @@ import StatusBadge from '@/components/shared/StatusBadge.vue'
 import SheetDetailsModal from '@/components/review/SheetDetailsModal.vue'
 import SheetApprovalsSummary from '@/components/review/SheetApprovalsSummary.vue'
 import TransactionReviewCard, { type TransactionReviewCardStageDecisions } from '@/components/review/TransactionReviewCard.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import CompactIdentifier from '@/components/review/CompactIdentifier.vue'
 import CompactSheetIdentity from '@/components/review/CompactSheetIdentity.vue'
-import type { TransactionInlineDetailStageConfig } from '@/components/review/TransactionInlineDetail.vue'
 import DecisionConfirmation, { type DecisionConfirmationTransaction } from '@/components/review/DecisionConfirmation.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
 import { direction } from '@/utils/direction'
@@ -502,6 +501,7 @@ import type {
 	DecisionValue,
 	Evidence,
 	ManagerTransactionReadState,
+	ManagerTransactionState,
 	SeniorFilterState,
 	SeniorManagerSheetReview,
 	SeniorManagerTransactionState,
@@ -1084,9 +1084,9 @@ const visibleEntries = computed<ModalTransactionEntry[]>(() => {
 function filteredEntries(activeFilter: 'all' | 'initial' | 'corrected'): ModalTransactionEntry[] {
 	if (activeFilter === 'all') return visibleEntries.value
 	if (activeFilter === 'initial') {
-		return visibleEntries.value.filter((entry) => (entry.transaction.activeRevision?.number ?? 1) === 1)
+		return visibleEntries.value.filter((entry) => entry.transaction.isCorrectedAndResubmitted === false)
 	}
-	return visibleEntries.value.filter((entry) => (entry.transaction.activeRevision?.number ?? 1) > 1)
+	return visibleEntries.value.filter((entry) => entry.transaction.isCorrectedAndResubmitted === true)
 }
 
 function onSearchInput(event: Event): void {
@@ -1271,52 +1271,27 @@ type Overlay = 'none' | 'preview' | 'confirm'
 const activeOverlay = ref<Overlay>('none')
 const confirmDecision = ref<DecisionValue | null>(null)
 const confirmTransactionId = ref('')
-/** The one Inline Expanded Transaction (UXC-V2-10); `null` collapses every card. */
-const expandedTransactionId = ref<string | null>(null)
+const modalTransactionId = ref<string | null>(null)
+const modalOpen = ref(false)
+const restoreFocusTarget = ref<HTMLElement | null>(null)
 const previewTransactionId = ref('')
 const previewIndex = ref(0)
 const submittingTransactionId = ref<string | null>(null)
 
-/** Zero or one expanded transaction; toggling the same card collapses it. */
-function toggleExpansion(transactionId: string): void {
-	const next = expandedTransactionId.value === transactionId ? null : transactionId
-	expandedTransactionId.value = next
-	if (next !== null) void ensureTransactionDetail(next)
+/** Zero or one transaction opened in the shared Transaction Details Modal above the sheet. */
+function openTransactionDetailModal(transactionId: string): void {
+	restoreFocusTarget.value = document.activeElement instanceof HTMLElement ? document.activeElement : null
+	modalTransactionId.value = transactionId
+	modalOpen.value = true
 }
 
-const expandedDetail = computed<TransactionDetail | null>(() =>
-	expandedTransactionId.value !== null ? transactionDetail(expandedTransactionId.value) : null)
-
-const expandedReadState = computed<ManagerTransactionReadState>(() =>
-	expandedTransactionId.value !== null
-		? reviewsStore.managerTransactionReads[expandedTransactionId.value] ?? 'loading'
-		: 'loading')
-
-/** The sheet header facts for the expanded details — the open sheet's own server read. */
-const expandedSheet = computed(() => review.value?.sheet ?? itemSheet.value ?? null)
-
-const expandedEntry = computed<ModalTransactionEntry | null>(() =>
-	expandedTransactionId.value !== null
-		? entries.value.find((entry) => entry.transaction.id === expandedTransactionId.value) ?? null
-		: null)
-
-const expandedSeniorState = computed<SeniorManagerTransactionState>(() =>
-	expandedEntry.value?.seniorState ?? 'AWAITING_SENIOR_DECISION')
-
-/**
- * The current stage's action surface for the expanded proximity row (UXC-8-04): offered only while
- * the transaction still awaits a Senior decision and the sheet is not completed; withheld once
- * decided or on a read-only completed sheet. Which kinds the server actually grants is gated inside
- * the shared decide row from `allowedActions` — this config adds no rule of its own. The offered
- * kinds keep the legacy Senior drawer's display order.
- */
-const inlineStage = computed<TransactionInlineDetailStageConfig | null>(() => {
-	if (expandedDetail.value === null) return null
-	if (isSheetCompleted.value || expandedSeniorState.value !== 'AWAITING_SENIOR_DECISION') {
-		return { actionsVisible: false, actions: [] }
-	}
-	return { actionsVisible: true, actions: ['REJECT', 'RETURN', 'APPROVE'] }
-})
+/** Close the modal and restore focus to the invoking transaction control. */
+function closeModal(): void {
+	modalOpen.value = false
+	modalTransactionId.value = null
+	void nextTick(() => restoreFocusTarget.value?.focus())
+	restoreFocusTarget.value = null
+}
 
 const previewDocuments = computed<Evidence[]>(() => transactionEvidence(previewTransactionId.value))
 const previewEvidence = computed<Evidence | null>(() => previewDocuments.value[previewIndex.value] ?? null)
@@ -1358,7 +1333,7 @@ async function openPreviewFromCard(entry: ModalTransactionEntry, evidenceId: str
 		activeOverlay.value = 'preview'
 		return
 	}
-	expandedTransactionId.value = entry.transaction.id
+	openTransactionDetailModal(entry.transaction.id)
 }
 
 function navigatePreview(index: number): void {
@@ -1375,7 +1350,7 @@ async function openConfirmForTransaction(transactionId: string, kind: DecisionVa
 	if (isSheetCompleted.value || submittingTransactionId.value !== null) return
 	const detail = await ensureTransactionDetail(transactionId)
 	if (detail === null) {
-		expandedTransactionId.value = transactionId
+		openTransactionDetailModal(transactionId)
 		return
 	}
 	confirmDecision.value = kind
@@ -1396,7 +1371,7 @@ async function onDecided(result: DecisionResult): Promise<void> {
 
 	activeOverlay.value = 'none'
 	submittingTransactionId.value = null
-	expandedTransactionId.value = null
+	closeModal()
 	patchedTransactions.value = { ...patchedTransactions.value, [transactionId]: result.transaction }
 	reviewsStore.clearManagerTransactionDetail(transactionId)
 
@@ -1519,8 +1494,8 @@ function onKeydown(event: KeyboardEvent): void {
 watch(
 	() => entries.value.map((entry) => entry.transaction.id),
 	(ids) => {
-		if (expandedTransactionId.value !== null && !ids.includes(expandedTransactionId.value)) {
-			expandedTransactionId.value = null
+		if (modalTransactionId.value !== null && !ids.includes(modalTransactionId.value)) {
+			closeModal()
 		}
 	}
 )
@@ -1531,7 +1506,7 @@ watch(
 		if (next) {
 			activeOverlay.value = 'none'
 			confirmTransactionId.value = ''
-			expandedTransactionId.value = null
+			closeModal()
 			confirmDecision.value = null
 			submittingTransactionId.value = null
 			filter.value = {}
@@ -1905,7 +1880,7 @@ onBeforeUnmount(() => {
 .senior-queue-tabs__tab--active {
 	border-color: var(--color-primary);
 	background-color: var(--color-primary-light, var(--color-primary));
-	color: var(--color-primary-text);
+	color: var(--color-text-maxcontrast);
 }
 
 .senior-queue-no-results {

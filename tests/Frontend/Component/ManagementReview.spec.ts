@@ -179,6 +179,16 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
     ocsRequest.mockImplementation((config: { url?: string }) => Promise.resolve(emptyOcsResponse(config)))
   })
 
+  afterEach(() => {
+    // Teleported overlays live in document.body and outlast a single wrapper; close anything a
+    // test left open so it cannot leak into the next test's queries.
+    const sheetClose = document.body.querySelector('[data-testid="sheet-details-modal-close"]')
+    if (sheetClose) (sheetClose as HTMLElement).click()
+    const detailClose = document.body.querySelector('[data-testid="transaction-details-modal-close"]')
+    if (detailClose) (detailClose as HTMLElement).click()
+    void flushPromises()
+  })
+
   /** Mounts with the plugins the view legitimately requires, and awaits its mount-time loads. */
   async function mountView(component: unknown, path = '/', props?: Record<string, unknown>): Promise<VueWrapper> {
     // A navigation is always performed: `router.isReady()` resolves after the first one, so asking
@@ -450,27 +460,28 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
       // transaction's history (asserted below via the inline Cost Center group).
       expect(returnedCard.querySelector('[data-testid="transaction-card-decision-costCenter"]')?.textContent).toContain('reviews.decisionStage.noDecision')
 
-      // The decision explanations live in the expanded transaction's Cost Center previous-decisions
-      // group (UXC-V2-09: the drawer path is retired in favour of the inline expansion).
+      // The decision explanations live in the modal's per-stage previous-decisions groups.
       await (approvedCard.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
       await flushPromises()
-      expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).not.toBeNull()
-      const ccGroup = document.body.querySelector('[data-testid="inline-decisions-cost-center"]')
+      const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+      expect(modal).not.toBeNull()
+      const ccGroup = modal?.querySelector('[data-testid="modal-decisions-cost-center"]')
       expect(ccGroup?.textContent).toContain('Looks right')
       expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 
-      // One Escape collapses only the expanded card; the sheet modal stays open beneath it.
-      document.body.querySelector('[data-testid="transaction-expanded-detail"]')?.dispatchEvent(
+      // One Escape closes only the detail modal; the sheet modal stays open beneath it.
+      document.body.querySelector('[data-testid="transaction-details-modal"]')?.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
       )
       await flushPromises()
-      expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
+      expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).toBeNull()
       expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 
-      // The returned transaction's explanation is equally authoritative.
+      // The returned transaction's explanation is equally authoritative in the modal.
       await (returnedCard.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
       await flushPromises()
-      expect(document.body.querySelector('[data-testid="inline-decisions-cost-center"]')?.textContent).toContain('Receipt is missing')
+      const returnedModal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+      expect(returnedModal?.querySelector('[data-testid="modal-decisions-cost-center"]')?.textContent).toContain('Receipt is missing')
 
       // Close the sheet so this test's teleported overlay cannot leak into later tests' queries
       // (the shared concept testids would otherwise answer another surface's selectors).
@@ -622,11 +633,11 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
       const modal = document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')
       expect(modal).not.toBeNull()
 
-      // The transaction title toggles the inline expansion — same Sheet review context,
-      // no route navigation, no second full-height overlay (UXC-V2-09).
+      // The transaction title opens the transaction details modal — same Sheet review context,
+      // no route navigation, no second full-height overlay.
       await (document.body.querySelector('[data-testid="transaction-card-title"]') as HTMLElement).click()
       await flushPromises()
-      expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).not.toBeNull()
+      expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
       expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 
       // Each card carries the transaction-level decide bar (the decide buttons open the shared
@@ -769,186 +780,172 @@ describe('Management Review - Vue Component Tests (RED: behavior not implemented
       expect(below, 'no declaration in this view may fall below the 12pt floor').toEqual([])
     })
 
-    describe('inline transaction expansion (UXC-V2-09)', () => {
+    describe('transaction details modal', () => {
     async function openSheetModal(wrapper: VueWrapper, sheetId = 'sheet-1'): Promise<void> {
         await wrapper.find(`[data-testid="sheet-row-${sheetId}"] [data-testid="sheet-title"]`).trigger('click')
         await flushPromises()
     }
 
-      async function openExpansion(id: string): Promise<void> {
+    async function openModal(id: string): Promise<void> {
         await (document.body.querySelector(
           `[data-testid="transaction-review-card-${id}"] [data-testid="transaction-card-title"]`
         ) as HTMLElement).click()
         await flushPromises()
-      }
+    }
 
-      it('expands the selected transaction in place with its own detail — never another transaction\'s', async () => {
-        seedTransactionDetails([{ id: 'tx-1' }, { id: 'tx-2' }])
-        const wrapper = await mountQueue([queueItem('tx-1'), queueItem('tx-2')], { total: 2, page: 1, pageSize: 500 })
-        await openSheetModal(wrapper)
-        await flushPromises()
+    it('opens the shared transaction details modal above the sheet for the selected transaction', async () => {
+      seedTransactionDetails([{ id: 'tx-1' }, { id: 'tx-2' }])
+      const wrapper = await mountQueue([queueItem('tx-1'), queueItem('tx-2')], { total: 2, page: 1, pageSize: 500 })
+      await openSheetModal(wrapper)
+      await flushPromises()
 
-        await openExpansion('tx-2')
-        const region = document.body.querySelector('[data-testid="transaction-expanded-detail"]')
-        expect(region).not.toBeNull()
-        // The inline detail shows complementary fields (sheet, purchaser, submitted, evidence);
-        // transaction-scoped metadata stays on the card above (UXC-V2-FU-02).
-        expect(region?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-        expect(region?.querySelector('[data-testid="inline-attachment-ev-tx-2"]')).not.toBeNull()
-        // The originating card's toggle carries the disclosure state.
-        const card = document.body.querySelector('[data-testid="transaction-review-card-tx-2"]')
-        expect(card?.querySelector('[data-testid="transaction-card-title"]')?.getAttribute('aria-expanded')).toBe('true')
-        expect(card?.querySelector('[data-testid="transaction-card-title"]')?.getAttribute('aria-controls'))
-          .toBe('transaction-expanded-tx-2')
-        // No route change: the sheet modal is still the only frame.
-        expect(document.body.querySelectorAll('[data-testid="sheet-details-modal-dialog"]')).toHaveLength(1)
-        // The neighbouring transaction stays mounted and collapsed beside the expansion.
-        const neighbor = document.body.querySelector('[data-testid="transaction-review-card-tx-1"]')
-        expect(neighbor).not.toBeNull()
-        expect(neighbor?.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
-        expect(neighbor?.querySelector('[data-testid="transaction-card-title"]')?.getAttribute('aria-expanded')).toBe('false')
-      
-        // Close the sheet so this test's markup cannot leak into later tests' queries.
-        await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
-      })
-
-      it('opens exactly one expansion at a time — opening B collapses A', async () => {
-        seedTransactionDetails([{ id: 'tx-1' }, { id: 'tx-2' }])
-        const wrapper = await mountQueue([queueItem('tx-1'), queueItem('tx-2')], { total: 2, page: 1, pageSize: 500 })
-        await openSheetModal(wrapper)
-        await flushPromises()
-
-        await openExpansion('tx-1')
-        await openExpansion('tx-2')
-        const regions = document.body.querySelectorAll('[data-testid="transaction-expanded-detail"]')
-        expect(regions).toHaveLength(1)
-        expect(regions[0]?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-        expect(document.body.querySelector('[data-testid="transaction-review-card-tx-1"] [data-testid="transaction-expanded-detail"]')).toBeNull()
-      
-        // Close the sheet so this test's markup cannot leak into later tests' queries.
-        await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
-      })
-
-      it('keeps evidence bound to the selected transaction: the preview opens at that document and returns to the same expansion', async () => {
-        seedTransactionDetails([{ id: 'tx-1' }, { id: 'tx-2' }])
-        const wrapper = await mountQueue([queueItem('tx-1'), queueItem('tx-2')], { total: 2, page: 1, pageSize: 500 })
-        await openSheetModal(wrapper)
-        await flushPromises()
-
-        await openExpansion('tx-2')
-        // Precondition: the expansion is open and shows tx-2 before the preview cycle.
-        const before = document.body.querySelector('[data-testid="transaction-expanded-detail"]')
-        expect(before?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-
-        // A thumbnail on tx-2 opens the preview bound to tx-2's evidence set.
-        await (document.body.querySelector('[data-testid="transaction-review-card-tx-2"] [data-testid="transaction-card-thumb-ev-tx-2"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-test="evidence-preview-layer"]')).not.toBeNull()
-        expect(document.body.querySelector('[data-test="evidence-preview-name"]')?.textContent).toContain('receipt-tx-2.png')
-
-        // Closing the preview returns to the same expanded transaction context.
-        document.body.querySelector('[data-test="evidence-preview"]')?.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-        )
-        await flushPromises()
-        expect(document.body.querySelector('[data-test="evidence-preview-layer"]')).toBeNull()
-        const region = document.body.querySelector('[data-testid="transaction-expanded-detail"]')
-        expect(region?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-      
-        // Close the sheet so this test's markup cannot leak into later tests' queries.
-        await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
-      })
-
-      it('routes the expanded decide row through the same single confirmation as the collapsed bar', async () => {
-        seedTransactionDetails([{ id: 'tx-1' }, { id: 'tx-2' }])
-        const wrapper = await mountQueue([queueItem('tx-1'), queueItem('tx-2')], { total: 2, page: 1, pageSize: 500 })
-        await openSheetModal(wrapper)
-        await flushPromises()
-
-        await openExpansion('tx-1')
-        await (document.body.querySelector('[data-testid="inline-decide-approve"]') as HTMLElement).click()
-        await flushPromises()
-        // The confirmation opens over the still-expanded transaction — one overlay, one decision.
-        expect(document.body.querySelector('[data-testid="decision-modal"]')).not.toBeNull()
-
-        // Completing the decision posts exactly one decision for the EXPANDED transaction and
-        // collapses the expansion deterministically (the drawer closed on decision too).
-        await (document.body.querySelector('[data-testid="decision-confirm-btn"]') as HTMLElement).click()
-        await flushPromises()
-        const decisionCalls = ocsRequest.mock.calls.filter((call: unknown[]) => {
-          const config = call[0] as { url?: string; method?: string }
-          return /\/transactions\/tx-1\/decisions$/.test(config?.url ?? '') && config?.method === 'POST'
-        })
-        expect(decisionCalls).toHaveLength(1)
-        expect(document.body.querySelector('[data-testid="decision-modal"]')).toBeNull()
-        expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
-      
-        // Close the sheet so this test's markup cannot leak into later tests' queries.
-        await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
-      })
-
-      it('collapses the expansion when the modal closes and never retains it into the next sheet', async () => {
-        seedTransactionDetails([{ id: 'tx-1' }, { id: 'tx-2' }])
-        const wrapper = await mountQueue([queueItem('tx-1'), queueItem('tx-2')], { total: 2, page: 1, pageSize: 500 })
-        await openSheetModal(wrapper)
-        await flushPromises()
-
-        await openExpansion('tx-1')
-        await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
-
-        // Reopening the same sheet starts collapsed — no stale expansion survives the close/reopen.
-        await openSheetModal(wrapper)
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
-        expect(document.body.querySelector('[data-testid="transaction-review-card-tx-1"] [data-testid="transaction-card-title"]')?.getAttribute('aria-expanded')).toBe('false')
-
-        // Close the sheet so this test's markup cannot leak into later tests' queries.
-        await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
-      })
-
-      it('keeps the legacy drawer unreachable through normal Cost Center interaction', async () => {
-        seedTransactionDetails([{ id: 'tx-1' }, { id: 'tx-2' }])
-        const wrapper = await mountQueue([queueItem('tx-1'), queueItem('tx-2')], { total: 2, page: 1, pageSize: 500 })
-        await openSheetModal(wrapper)
-        await flushPromises()
-
-        // Every user-reachable entry into detail — title toggle, thumbnail, decide, Escape —
-        // produces the expansion or the shared overlays, never the drawer element.
-        await openExpansion('tx-1')
-        await (document.body.querySelector('[data-testid="transaction-card-thumb-ev-tx-2"]') as HTMLElement).click()
-        await flushPromises()
-        document.body.querySelector('[data-test="evidence-preview"]')?.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-        )
-        await flushPromises()
-        await (document.body.querySelector('[data-testid="transaction-card-decide-approve"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="decision-modal"]')).not.toBeNull()
-
-        // Cancel the confirmation, collapse the expansion, and close the sheet so this test's
-        // markup cannot leak into later tests' queries.
-        await (document.body.querySelector('[data-testid="decision-cancel-btn"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="decision-modal"]')).toBeNull()
-
-        // Close the sheet so this test's markup cannot leak into later tests' queries.
-        await (document.body.querySelector('[data-testid="sheet-details-modal-close"]') as HTMLElement).click()
-        await flushPromises()
-        expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).toBeNull()
-      })
+      await openModal('tx-2')
+      const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+      expect(modal).not.toBeNull()
+      // The sheet workspace stays mounted behind the modal.
+      expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
+      // The modal presents the selected transaction's own detail.
+      expect(modal?.querySelector('[data-testid="modal-field-sheet"]')).not.toBeNull()
+      // No transaction details expand underneath a card.
+      expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
     })
+
+    it('selects the correct transaction — opening tx-2 does not reveal tx-1', async () => {
+      seedTransactionDetails([{ id: 'tx-1' }, { id: 'tx-2' }])
+      const wrapper = await mountQueue([queueItem('tx-1'), queueItem('tx-2')], { total: 2, page: 1, pageSize: 500 })
+      await openSheetModal(wrapper)
+      await flushPromises()
+
+      await openModal('tx-2')
+      expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
+      await openModal('tx-1')
+      // Reopening with a different transaction swaps the presented transaction; only one surface.
+      expect(document.body.querySelectorAll('[data-testid="transaction-details-modal"]')).toHaveLength(1)
+    })
+
+    it('has no inline-expanded transaction details anywhere on a card', async () => {
+      seedTransactionDetails([{ id: 'tx-1' }])
+      const wrapper = await mountQueue([queueItem('tx-1')], { total: 1, page: 1, pageSize: 500 })
+      await openSheetModal(wrapper)
+      await flushPromises()
+      await openModal('tx-1')
+      await (document.body.querySelector('[data-testid="transaction-details-modal-close"]') as HTMLElement).click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
+      // The sheet modal remains the only frame; closing the detail modal does not close the sheet.
+      expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
+    })
+
+    it('restores sheet state and closes without navigating away', async () => {
+      seedTransactionDetails([{ id: 'tx-1' }])
+      const wrapper = await mountQueue([queueItem('tx-1')], { total: 1, page: 1, pageSize: 500 })
+      await openSheetModal(wrapper)
+      await flushPromises()
+
+      await openModal('tx-1')
+      const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+      expect(modal).not.toBeNull()
+      // Escape closes the detail modal while the sheet modal stays mounted beneath it.
+      document.body.querySelector('[data-testid="transaction-details-modal"]')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      )
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).toBeNull()
+      expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
+    })
+
+    it('opens the evidence preview from the modal and cleans up on close', async () => {
+      seedTransactionDetails([{ id: 'tx-1' }])
+      const wrapper = await mountQueue([queueItem('tx-1')], { total: 1, page: 1, pageSize: 500 })
+      await openSheetModal(wrapper)
+      await flushPromises()
+
+      await openModal('tx-1')
+      await (document.body.querySelector('[data-testid="modal-attachment-ev-tx-1"]') as HTMLElement).click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-test="evidence-preview-layer"]')).not.toBeNull()
+      expect(document.body.querySelector('[data-test="evidence-preview-name"]')?.textContent).toContain('receipt-tx-1.png')
+
+      document.body.querySelector('[data-test="evidence-preview"]')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      )
+      await flushPromises()
+      expect(document.body.querySelector('[data-test="evidence-preview-layer"]')).toBeNull()
+      // The detail modal survives the preview cycle.
+      expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
+    })
+
+    it('keeps effective and historical decisions clearly separated', async () => {
+      const historical = {
+        id: 'd-hist', stage: 'COST_CENTER', decision: 'REJECT',
+        actor: { userId: 'manager1', displayName: 'Manager One', role: 'COST_CENTER_MANAGER' },
+        decidedAt: '2026-09-21T10:00:00Z', explanation: 'First look'
+      }
+      const effective = { id: 'd-eff', stage: 'COST_CENTER', decision: 'APPROVE', actor: historical.actor, decidedAt: '2026-09-22T10:00:00Z' }
+      seedTransactionDetails([{ id: 'tx-1', decisions: [historical], effectiveDecisions: [effective] }])
+      const wrapper = await mountQueue([queueItem('tx-1')], { total: 1, page: 1, pageSize: 500 })
+      await openSheetModal(wrapper)
+      await flushPromises()
+
+      await openModal('tx-1')
+      const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+      expect(modal).not.toBeNull()
+      // The effective current-revision outcome is presented distinctly from history.
+      expect(modal?.querySelector('[data-testid="modal-effective-cost-center"]')?.textContent).toContain('reviews.outcome.approved')
+      // The historical REJECT decision remains in the per-stage history group.
+      expect(modal?.querySelector('[data-testid="modal-decisions-cost-center"]')?.textContent).toContain('First look')
+    })
+
+    it('posts exactly one decision through the shared confirmation when the decide bar is present', async () => {
+      seedTransactionDetails([{ id: 'tx-1', decisions: [], effectiveDecisions: [] }])
+      const wrapper = await mountQueue([queueItem('tx-1')], { total: 1, page: 1, pageSize: 500 })
+      await openSheetModal(wrapper)
+      await flushPromises()
+
+      await openModal('tx-1')
+      const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+      expect(modal).not.toBeNull()
+      // The current-stage decide bar offers the decision actions.
+      expect(document.body.querySelector('[data-testid="modal-decide-approve"]')).not.toBeNull()
+      expect(document.body.querySelector('[data-testid="modal-decide-reject"]')).not.toBeNull()
+      expect(document.body.querySelector('[data-testid="modal-decide-return"]')).not.toBeNull()
+
+      await (document.body.querySelector('[data-testid="modal-decide-approve"]') as HTMLElement).click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="decision-modal-layer"]')).not.toBeNull()
+      await (document.body.querySelector('[data-testid="decision-confirm-btn"]') as HTMLElement).click()
+      await flushPromises()
+
+      const decisionCalls = ocsRequest.mock.calls.filter((call: unknown[]) => {
+        const config = call[0] as { url?: string; method?: string }
+        return /\/transactions\/tx-1\/decisions$/.test(config?.url ?? '') && config?.method === 'POST'
+      })
+      expect(decisionCalls).toHaveLength(1)
+      expect(document.body.querySelector('[data-testid="decision-modal-layer"]')).toBeNull()
+      // A recorded decision closes the detail modal (the transaction is decided); the sheet stays
+      // open — no navigation away from it.
+      expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).toBeNull()
+      expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
+    })
+
+    it('withholds the decide bar once the transaction is already decided', async () => {
+      const decided = { id: 'd-1', stage: 'COST_CENTER', decision: 'APPROVE', actor: { userId: 'manager1', displayName: 'Manager One', role: 'COST_CENTER_MANAGER' }, decidedAt: '2026-09-20T10:00:00Z' }
+      seedTransactionDetails([{ id: 'tx-1', decisions: [decided], effectiveDecisions: [decided] }])
+      const wrapper = await mountQueue(
+        [queueItem('tx-1', { managerState: 'DECIDED_BY_MANAGER' })],
+        { total: 1, page: 1, pageSize: 500 }
+      )
+      await openSheetModal(wrapper)
+      await flushPromises()
+
+      await openModal('tx-1')
+      const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+      expect(modal).not.toBeNull()
+      expect(document.body.querySelector('[data-testid="modal-decide-approve"]')).toBeNull()
+      expect(document.body.querySelector('[data-testid="modal-decide-reject"]')).toBeNull()
+      expect(document.body.querySelector('[data-testid="modal-decide-return"]')).toBeNull()
+    })
+  })
 
     /** FU-11.B: Cost Center multi-cost-center filtering. */
     describe('Cost Center cost-center filter', () => {

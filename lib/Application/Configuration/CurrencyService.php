@@ -91,7 +91,7 @@ final readonly class CurrencyService
      * 500. The unique index still exists and is still the last line of defence; this is the layer
      * that speaks.
      */
-    public function create(string $actorUid, string $code, string $name, int $minorUnit, bool $active = true): Currency
+    public function create(string $actorUid, string $code, string $name, int $minorUnit, bool $active = true, ?string $changeReason = null): Currency
     {
         $this->requireAdministrator($actorUid);
 
@@ -100,15 +100,15 @@ final readonly class CurrencyService
             throw ConfigurationConflict::alreadyExists('currency', $normalised);
         }
 
-        // T086 / FR-017: the write and its audit record are one unit. No `changeReason` parameter
-        // exists here because `contracts/ocs-api.yaml`'s `CurrencyWrite` has no such field -- inventing
-        // one would let a caller supply an explanation the contract never accepted, and FR-017's
-        // "explanation" for a currency is then recorded as null.
+        $explanation = trim($changeReason ?? '');
+        if ($explanation === '') {
+            throw new InvalidArgumentException('A currency creation requires a non-empty change explanation');
+        }
+
         return $this->configurationAudit->record(
             eventType: ConfigurationEventType::CurrencyCreated->value,
             entityType: 'currency',
-            // The code, because `pettycash_currencies` has no `public_id` column at all -- see the
-            // report. The code is also the identity this service resolves every read on.
+            changeReason: $explanation,
             subjectOf: static fn(Currency $c): string => $c->code(),
             afterSnapshot: static fn(Currency $c): array => [
                 'code' => $c->code(),
@@ -146,7 +146,8 @@ final readonly class CurrencyService
         string $name,
         int $minorUnit,
         bool $active,
-        int $expectedVersion
+        int $expectedVersion,
+        ?string $changeReason = null
     ): Currency {
         $this->requireAdministrator($actorUid);
 
@@ -161,6 +162,11 @@ final readonly class CurrencyService
                 $expectedVersion,
                 $existing->lockVersion
             );
+        }
+
+        $explanation = trim($changeReason ?? '');
+        if ($explanation === '') {
+            throw new InvalidArgumentException('A currency change requires a non-empty change explanation');
         }
 
         // T422 / FR-023: a currency's decimal scale decides what every stored amount in it **means**, because
@@ -196,6 +202,7 @@ final readonly class CurrencyService
         return $this->configurationAudit->record(
             eventType: ConfigurationEventType::CurrencyUpdated->value,
             entityType: 'currency',
+            changeReason: $explanation,
             subjectOf: static fn(Currency $c): string => $c->code(),
             beforeSnapshot: static fn(): array => [
                 'code' => $existing->code(),

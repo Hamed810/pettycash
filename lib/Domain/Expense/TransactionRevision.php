@@ -121,6 +121,38 @@ final class TransactionRevision
         $this->active = $active;
     }
 
+    /**
+     * Update the business fields of a draft revision in place (ADR-008 pre-submission boundary).
+     *
+     * Unlike `complete()`, this does not refuse an already-active revision: a draft's working
+     * revision is active by definition (it is `active_revision_id`), yet it remains the purchaser's
+     * to edit until the first successful submission. Revision identity and number are preserved;
+     * `lock_version` is bumped by the transaction aggregate, not here.
+     */
+    public function updateDraftFields(
+        string $description,
+        string $costCenterId,
+        string $costCenterCode,
+        string $costCenterName,
+        int $costCenterDbId,
+        string $expenseTypeTitle,
+        int $expenseTypeDbId,
+        ?string $expenseTypeId = null
+    ): void {
+        if (trim($description) === '' || trim($costCenterId) === '' || trim($expenseTypeTitle) === '') {
+            throw new InvalidArgumentException('Submission fields are required');
+        }
+        $this->description = $description;
+        $this->costCenterId = $costCenterId;
+        $this->costCenterCode = $costCenterCode;
+        $this->costCenterName = $costCenterName;
+        $this->costCenterDbId = $costCenterDbId;
+        $this->expenseTypeTitle = $expenseTypeTitle;
+        $this->expenseTypeDbId = $expenseTypeDbId;
+        $this->expenseTypeId = $expenseTypeId;
+        // hasEvidence is preserved: evidence changes go through the evidence service.
+    }
+
     public function assertSubmittable(bool $evidenceRequired = false): void
     {
         if ($this->description === null || $this->costCenterId === null || $this->expenseTypeTitle === null || ($evidenceRequired && !$this->evidence)) {

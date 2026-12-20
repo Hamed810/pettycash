@@ -21,8 +21,8 @@ final readonly class NextcloudDatabaseConnection implements DatabaseConnection
         return $this->connection->getQueryBuilder();
     }
 
-    public function executeQuery(string $sql): object
+    public function executeQuery(string $sql, array $params = []): object
     {
-        return $this->connection->executeQuery($sql);
+        return $this->connection->executeQuery($sql, $params);
     }
 }

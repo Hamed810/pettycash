@@ -127,6 +127,10 @@ For **new writes after approval**:
 
 ## Approval
 
-**Status: Proposed — not approved, not implemented.** Approval requires an explicit owner
-statement naming this ADR and 001 `T437`. Nothing in the 2026-10-24 planning amendment grants that
-approval.
+**Status: Approved — implemented.** Explicit owner approval recorded 2026-12-15 naming this ADR
+and 001 `T437`. Implementation: pre-submission drafts create exactly one working revision (number 1)
+with no formal transaction-audit event; draft edits update that revision in place with no second
+revision and no `TRANSACTION_CHANGED` event; first successful submission activates the working
+revision as revision 1 and records `SUBMITTED`, `ROUTED`, and `REVISION_CREATED` for revision 1 at
+the submission stage; failed submissions create no boundary; genuine correction preserves existing
+FR-048 behavior; legacy rows remain untouched with no migration, backfill, or deletion.

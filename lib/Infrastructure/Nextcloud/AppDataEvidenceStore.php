@@ -19,7 +19,12 @@ final readonly class AppDataEvidenceStore implements PrivateFileStore
 
     public function __construct(private IAppData $appData) {}
 
-    private function getEvidenceFolder(): ISimpleFolder
+    private function getExistingEvidenceFolder(): ISimpleFolder
+    {
+        return $this->appData->getFolder(self::EVIDENCE_FOLDER);
+    }
+
+    private function getEvidenceFolderForWrite(): ISimpleFolder
     {
         try {
             return $this->appData->getFolder(self::EVIDENCE_FOLDER);
@@ -30,7 +35,7 @@ final readonly class AppDataEvidenceStore implements PrivateFileStore
 
     private function getTransactionFolder(string $transactionUuid): ISimpleFolder
     {
-        $evidenceFolder = $this->getEvidenceFolder();
+        $evidenceFolder = $this->getEvidenceFolderForWrite();
         try {
             return $evidenceFolder->getFolder($transactionUuid);
         } catch (NotFoundException) {
@@ -55,7 +60,7 @@ final readonly class AppDataEvidenceStore implements PrivateFileStore
         if (strlen($content) > self::MAX_FILE_SIZE) {
             throw new RuntimeException('File size exceeds 100 MB limit');
         }
-        $folder = $this->getEvidenceFolder();
+        $folder = $this->getEvidenceFolderForWrite();
         $file = $folder->newFile($key);
         $file->putContent($content);
     }
@@ -89,7 +94,7 @@ final readonly class AppDataEvidenceStore implements PrivateFileStore
         }
 
         $fileName = array_pop($segments);
-        $folder = $this->getEvidenceFolder();
+        $folder = $this->getExistingEvidenceFolder();
         foreach ($segments as $segment) {
             $folder = $folder->getFolder($segment);
         }

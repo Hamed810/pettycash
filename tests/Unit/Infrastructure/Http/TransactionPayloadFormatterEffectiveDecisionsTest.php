@@ -14,6 +14,7 @@ use OCA\PettyCash\Domain\Workflow\Decision;
 use OCA\PettyCash\Domain\Workflow\WorkflowDecision;
 use OCA\PettyCash\Domain\Workflow\WorkflowStage;
 use OCA\PettyCash\Infrastructure\Http\TransactionPayloadFormatter;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryAuditEventRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCostCenterRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrencyRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
@@ -229,6 +230,7 @@ final class TransactionPayloadFormatterEffectiveDecisionsTest extends TestCase
                     'explanation' => null,
                     'actor' => ['userId' => 'manager-d-cc', 'displayName' => 'Alice Reviewer', 'role' => 'MANAGER'],
                     'decidedAt' => '2026-11-20T08:00:00+00:00',
+                    'revisionId' => 'rev-1',
                 ],
                 [
                     'id' => 'd-senior',
@@ -237,6 +239,7 @@ final class TransactionPayloadFormatterEffectiveDecisionsTest extends TestCase
                     'explanation' => 'Explanation for d-senior',
                     'actor' => ['userId' => 'manager-d-senior', 'displayName' => 'Bob Senior', 'role' => 'SENIOR'],
                     'decidedAt' => '2026-11-20T08:00:00+00:00',
+                    'revisionId' => 'rev-1',
                 ],
             ],
             $projection
@@ -318,7 +321,8 @@ final class TransactionPayloadFormatterEffectiveDecisionsTest extends TestCase
             new InMemoryRoleAssignmentRepository(),
             new InMemoryExpenseSheetRepository(),
             new InMemoryCurrentUser('purchaser-1'),
-            new InMemoryExpenseTypeRepository()
+            new InMemoryExpenseTypeRepository(),
+            new InMemoryAuditEventRepository()
         );
     }
 

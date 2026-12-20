@@ -1193,27 +1193,21 @@ final class PurchaserFlowControllerTest extends TestCase
      */
     private function recordThreeAuditEvents(): void
     {
-        $version = ContractFixtures::transactionVersion();
+        // ADR-008: draft edits no longer create audit events. Formal history begins at first
+        // submission, which records SUBMITTED, ROUTED, and REVISION_CREATED — exactly three events
+        // for a single-transaction sheet. That is what this helper needs for paging assertions.
+        $sheetVersion = ContractFixtures::sheetVersion();
+        $commandId = ContractFixtures::commandId();
 
-        for ($i = 1; $i <= 3; $i++) {
-            $response = $this->client->request(
-                'PATCH',
-                '/ocs/v2.php/apps/pettycash/api/v1/transactions/' . ContractFixtures::transactionId(),
-                [
-                    'headers' => ['X-PettyCash-Command-ID' => ContractFixtures::commandId()],
-                    'json' => [
-                        'expenseDate' => '2026-09-2' . $i,
-                        'amountMinor' => 1000 + $i,
-                        'description' => 'audit paging fixture ' . $i,
-                        'expectedVersion' => $version,
-                    ],
-                ]
-            );
-            self::assertSame(200, $response->getStatusCode(), 'edit ' . $i . ' must succeed to record an audit event');
-
-            $version = json_decode((string) $response->getBody(), true)['ocs']['data']['version'] ?? null;
-            self::assertIsInt($version, 'the edit response must report the new lock version');
-        }
+        $response = $this->client->request(
+            'POST',
+            '/ocs/v2.php/apps/pettycash/api/v1/sheets/' . ContractFixtures::sheetId() . '/submit',
+            [
+                'headers' => ['X-PettyCash-Command-ID' => $commandId],
+                'json' => ['expectedVersion' => $sheetVersion],
+            ]
+        );
+        self::assertSame(200, $response->getStatusCode(), 'submission must succeed to record audit events');
     }
 
     /**

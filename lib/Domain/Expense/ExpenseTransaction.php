@@ -267,6 +267,17 @@ final class ExpenseTransaction
     }
 
     /**
+     * Update the working revision in place (pre-submission boundary, ADR-008).
+     * Preserves the revision identity and number; only bumps lock_version for
+     * optimistic concurrency protection. No new revision row is created.
+     */
+    public function updateWorkingRevision(): void
+    {
+        $this->lockVersion++;
+        $this->updatedAt = new DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    }
+
+    /**
      * Resubmit a correction draft for review
      * Activates the draft revision and routes it back to cost-center review
      */

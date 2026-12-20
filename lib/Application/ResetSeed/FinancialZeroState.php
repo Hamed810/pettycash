@@ -58,15 +58,22 @@ final class FinancialZeroState
 
     private function resetAllBalances(): int
     {
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $timestamp = $now->format('Y-m-d H:i:s');
         $qb = $this->connection->getQueryBuilder();
-        $qb->update('pettycash_accounts')
-            ->set('balance_minor', $qb->createNamedParameter(0))
-            ->set('lock_version', $qb->expr()->add('lock_version', $qb->createNamedParameter(1)))
-            ->set('updated_at', $qb->createNamedParameter(new \DateTimeImmutable('now', new \DateTimeZone('UTC'))))
-            ->set('updated_by', $qb->createNamedParameter('system:reset'))
-            ->where($qb->expr()->neq('balance_minor', $qb->createNamedParameter(0)));
+        $tableName = $qb->prefixTableName('pettycash_accounts');
+        $result = $this->connection->executeQuery(
+            "UPDATE $tableName
+             SET balance_minor = ?, lock_version = lock_version + 1, updated_at = ?, updated_by = ?
+             WHERE balance_minor != ?",
+            [0, $timestamp, 'system:reset', 0],
+        );
 
-        return $qb->executeStatement();
+        if (method_exists($result, 'rowCount')) {
+            return (int) $result->rowCount();
+        }
+
+        return 0;
     }
 
     private function deleteAllMovements(): int

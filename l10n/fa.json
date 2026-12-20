@@ -962,7 +962,15 @@
     "financeAccounts.status.mixed": "مخلوط",
     "financeLedger.caption.account": "حساب {currency}",
     "financeLedger.caption.irrAccount": "حساب ریالی",
-    "financeLedger.movementCount": "{count} حرکت"
+    "financeLedger.movementCount": "{count} حرکت",
+    "common.loadFailed": "بارش ناموفق در بارگذاری",
+    "transactions.purchaser": "خریدار",
+    "transactions.activeRevision": "نسخه فعال",
+    "transactions.effectiveDecisions": "تصمیم‌های مؤثر",
+    "transactions.noEvidence": "بدون سوابق",
+    "transactions.evidenceMembershipUnavailable": "عضویت سوابق در دسترس نیست",
+    "transactions.subsequentChanges": "تغییرات از نسخه قبلی",
+    "transactions.transactionUnavailable": "تراکنش در دسترس نیست"
   },
   "pluralForm": "nplurals=2; plural=(n > 1);"
 }

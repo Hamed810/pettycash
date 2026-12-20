@@ -59,8 +59,8 @@ final class CurrencyServiceTest extends TestCase
         // exactly the field every stored amount is read against.
         foreach (
             [
-            fn () => $this->service->create('test-user', 'USD', 'US Dollar', 2),
-            fn () => $this->service->update('test-user', 'IRR', 'Rial', 0, true, 0),
+            fn () => $this->service->create('test-user', 'USD', 'US Dollar', 2, true, 'Adjust the currency records.'),
+            fn () => $this->service->update('test-user', 'IRR', 'Rial', 0, true, 0, 'Adjust the currency records.'),
             fn () => $this->service->listForCaller('test-user'),
             ] as $index => $write
         ) {
@@ -76,14 +76,14 @@ final class CurrencyServiceTest extends TestCase
     public function testAnEmptyActorIsRefusedRatherThanTreatedAsAnAdministrator(): void
     {
         $this->expectException(LogicException::class);
-        $this->service->create('', 'USD', 'US Dollar', 2);
+        $this->service->create('', 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
     }
 
     // --- create ---
 
     public function testCreateRegistersAnActiveCurrency(): void
     {
-        $currency = $this->service->create('test-admin', 'USD', 'US Dollar', 2);
+        $currency = $this->service->create('test-admin', 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
 
         self::assertSame('USD', $currency->code());
         self::assertSame('US Dollar', $currency->name);
@@ -96,7 +96,7 @@ final class CurrencyServiceTest extends TestCase
     {
         // The domain requires `^[A-Z]{3}$`; accepting `usd` and storing `USD` is the only behaviour
         // that lets a caller's casing typo reach the uniqueness check rather than the domain's regex.
-        $currency = $this->service->create('test-admin', 'usd', 'US Dollar', 2);
+        $currency = $this->service->create('test-admin', 'usd', 'US Dollar', 2, true, 'Adjust the currency records.');
 
         self::assertSame('USD', $currency->code());
         self::assertNotNull($this->currencies->findByCode('USD'));
@@ -105,7 +105,7 @@ final class CurrencyServiceTest extends TestCase
     public function testCreateRefusesADuplicateCodeAsAConflictNotAsAnInvalidRequest(): void
     {
         try {
-            $this->service->create('test-admin', 'IRR', 'Rial Again', 0);
+            $this->service->create('test-admin', 'IRR', 'Rial Again', 0, true, 'Adjust the currency records.');
             self::fail('a duplicate currency code was accepted');
         } catch (ConfigurationConflict $e) {
             self::assertSame('CONFIGURATION_CURRENCY_ALREADY_EXISTS', $e->errorCode());
@@ -116,20 +116,20 @@ final class CurrencyServiceTest extends TestCase
     public function testCreateRefusesAnInvalidCodeThroughTheDomainRatherThanDuplicatingTheRule(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->service->create('test-admin', 'US', 'Too short', 2);
+        $this->service->create('test-admin', 'US', 'Too short', 2, true, 'Adjust the currency records.');
     }
 
     public function testCreateRefusesAMinorUnitOutsideTheDomainRange(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->service->create('test-admin', 'USD', 'US Dollar', 5);
+        $this->service->create('test-admin', 'USD', 'US Dollar', 5, true, 'Adjust the currency records.');
     }
 
     // --- update ---
 
     public function testUpdateChangesNameScaleAndActiveState(): void
     {
-        $updated = $this->service->update('test-admin', 'IRR', 'Iranian Rial', 0, true, 0);
+        $updated = $this->service->update('test-admin', 'IRR', 'Iranian Rial', 0, true, 0, 'Adjust the currency records.');
 
         self::assertSame('Iranian Rial', $updated->name);
         self::assertTrue($updated->active);
@@ -140,13 +140,13 @@ final class CurrencyServiceTest extends TestCase
         // The version is the whole point of FR-042's atomicity rule applied to configuration: two
         // administrators editing one currency must not silently lose one edit.
         $this->expectException(ConfigurationConflict::class);
-        $this->service->update('test-admin', 'IRR', 'Renamed', 0, true, 7);
+        $this->service->update('test-admin', 'IRR', 'Renamed', 0, true, 7, 'Adjust the currency records.');
     }
 
     public function testUpdateNamesBothVersionsSoTheCallerCanRecoverByReloading(): void
     {
         try {
-            $this->service->update('test-admin', 'IRR', 'Renamed', 0, true, 7);
+            $this->service->update('test-admin', 'IRR', 'Renamed', 0, true, 7, 'Adjust the currency records.');
             self::fail('a stale version was accepted');
         } catch (ConfigurationConflict $e) {
             self::assertSame('CONFIGURATION_CURRENCY_VERSION_CONFLICT', $e->errorCode());
@@ -157,7 +157,7 @@ final class CurrencyServiceTest extends TestCase
     public function testUpdateRefusesAnUnknownCodeAsAnInvalidRequest(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->service->update('test-admin', 'ZZZ', 'Nope', 0, true, 0);
+        $this->service->update('test-admin', 'ZZZ', 'Nope', 0, true, 0, 'Adjust the currency records.');
     }
 
     public function testUpdateValidatesThroughTheDomainSoAnInvalidNameCannotBeStored(): void
@@ -165,7 +165,7 @@ final class CurrencyServiceTest extends TestCase
         // An update that assigned the properties instead of re-running the factory would accept a blank
         // name, because `Currency::create()` is the only thing that refuses one.
         $this->expectException(InvalidArgumentException::class);
-        $this->service->update('test-admin', 'IRR', '   ', 0, true, 0);
+        $this->service->update('test-admin', 'IRR', '   ', 0, true, 0, 'Adjust the currency records.');
     }
 
     // --- deactivation, which is how retirement works ---
@@ -175,7 +175,7 @@ final class CurrencyServiceTest extends TestCase
         // FR-012's historical retention in the only form a currency can express it: the row keyed
         // `IRR` still resolves, so a stored amount keeps the scale it was filed against, while no new
         // record can select it.
-        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 0, false, 0);
+        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 0, false, 0, 'Adjust the currency records.');
 
         $byCode = $this->currencies->findByCode('IRR');
         self::assertNotNull($byCode, 'a deactivated currency must still resolve by code');
@@ -191,9 +191,9 @@ final class CurrencyServiceTest extends TestCase
 
     public function testListingReturnsOnlyActiveCurrenciesPaged(): void
     {
-        $this->service->create('test-admin', 'USD', 'US Dollar', 2);
-        $this->service->create('test-admin', 'EUR', 'Euro', 2);
-        $this->service->update('test-admin', 'EUR', 'Euro', 2, false, 0);
+        $this->service->create('test-admin', 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
+        $this->service->create('test-admin', 'EUR', 'Euro', 2, true, 'Adjust the currency records.');
+        $this->service->update('test-admin', 'EUR', 'Euro', 2, false, 0, 'Adjust the currency records.');
 
         $page = $this->service->listForCaller('test-admin', 1, 25);
 
@@ -206,8 +206,8 @@ final class CurrencyServiceTest extends TestCase
 
     public function testListingSlicesRatherThanReturningEverythingRegardlessOfPageSize(): void
     {
-        $this->service->create('test-admin', 'USD', 'US Dollar', 2);
-        $this->service->create('test-admin', 'EUR', 'Euro', 2);
+        $this->service->create('test-admin', 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
+        $this->service->create('test-admin', 'EUR', 'Euro', 2, true, 'Adjust the currency records.');
 
         $page = $this->service->listForCaller('test-admin', 2, 1);
 
@@ -260,7 +260,7 @@ final class CurrencyServiceTest extends TestCase
     {
         // Rial has no minor unit. A configured `IRR` with `minorUnit = 2` would round every rial amount
         // by 100, so identifying it as "the rial" without checking the scale would be worse than failing.
-        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0);
+        $this->service->update('test-admin', 'IRR', 'Iranian Rial', 2, true, 0, 'Adjust the currency records.');
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('minor unit 2');

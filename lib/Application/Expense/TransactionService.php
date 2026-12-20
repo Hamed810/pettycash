@@ -24,12 +24,12 @@ use OCA\PettyCash\Domain\Expense\Repository\ExpenseTransactionRepository;
 use OCA\PettyCash\Domain\Expense\Repository\TransactionRevisionRepository;
 use OCA\PettyCash\Domain\Expense\TransactionRevision;
 use OCA\PettyCash\Domain\Shared\CurrencyCode;
-use OCA\PettyCash\Domain\Shared\Money;
 use OCA\PettyCash\Domain\Shared\Enum\AuditEventType;
+use OCA\PettyCash\Domain\Shared\Money;
 use OCA\PettyCash\Domain\Shared\Uuid;
-use OCA\PettyCash\Domain\Workflow\WorkflowStage;
 use OCA\PettyCash\Domain\Workflow\SheetStatus;
 use OCA\PettyCash\Domain\Workflow\TransactionStatus;
+use OCA\PettyCash\Domain\Workflow\WorkflowStage;
 
 final readonly class TransactionService
 {
@@ -195,34 +195,6 @@ final readonly class TransactionService
                 $sheet->addTransaction($transaction);
                 $this->sheetRepository->save($sheet);
 
-                // FR-051 "revision creation". Written inside the transaction so the event and the rows
-                // it describes commit together -- an audit event for a revision that was rolled back
-                // would be a record of something that never happened, and the reverse would lose the
-                // event silently. Inside the idempotent closure, so a replay writes no second event.
-                $this->auditWriter->append([
-                    'id' => (string)Uuid::random(),
-                    'sheet_id' => $sheet->dbId,
-                    'transaction_id' => $transaction->dbId,
-                    'revision_id' => $revision->dbId,
-                    'stage' => WorkflowStage::Draft->value,
-                    'decision_id' => null,
-                    'entity_type' => 'transaction',
-                    'entity_id' => $transaction->id,
-                    'event_type' => AuditEventType::RevisionCreated->value,
-                    'explanation' => '',
-                    // A first revision supersedes nothing, so there is no prior state to compare
-                    // against. Stated explicitly rather than left to look like a missing capture.
-                    'before' => [],
-                    'after' => [
-                        'revision_number' => $revision->number(),
-                        'amount_minor' => $revision->amount()->minorUnits(),
-                        'currency' => (string) $revision->amount()->currency(),
-                        'expense_date' => $revision->expenseDate()->format(\DateTimeInterface::ATOM),
-                        'is_correction' => false,
-                    ],
-                    'command_id' => $commandId,
-                ]);
-
                 return ['transaction_id' => $transaction->id];
             }, 201);
 
@@ -346,6 +318,71 @@ final readonly class TransactionService
         $currency = $sheet->currency;
         $amount = Money::positive($amountMinor, $currency);
 
+        $current = $transaction->revision();
+
+        // Pre-submission boundary (ADR-008 / FR-025): a never-submitted draft updates its one
+        // working revision in place — no second revision row, no TRANSACTION_CHANGED event,
+        // revision identity and number preserved, lock_version incremented for optimistic
+        // concurrency. A correction draft (AWAITING_PURCHASER_CORRECTION) keeps the existing
+        // new-revision path under FR-048.
+        if ($transaction->status === \OCA\PettyCash\Domain\Workflow\TransactionStatus::Draft) {
+            // Update the working revision in place.
+            if ($costCenterId !== null) {
+                $costCenter = $this->costCenterRepository->findByPublicId($costCenterId);
+                if ($costCenter === null) {
+                    throw new InvalidArgumentException("Cost center not found: {$costCenterId}");
+                }
+                $costCenterPublicId = $costCenter->publicId;
+                $costCenterCode = $costCenter->code();
+                $costCenterName = $costCenter->name;
+                $costCenterDbId = $costCenter->id ?? 0;
+            } else {
+                $costCenterPublicId = $current->costCenterId();
+                $costCenterCode = $current->costCenterCode;
+                $costCenterName = $current->costCenterName;
+                $costCenterDbId = $current->costCenterDbId ?? 0;
+            }
+
+            if ($expenseTypeId !== null) {
+                $expenseType = $this->expenseTypeRepository->findByPublicId($expenseTypeId);
+                if ($expenseType === null) {
+                    throw new InvalidArgumentException("Expense type not found: {$expenseTypeId}");
+                }
+                if (!$expenseType->active) {
+                    throw new InvalidArgumentException("Expense type is inactive: {$expenseTypeId}");
+                }
+                $expenseTypeTitle = $expenseType->title;
+                $expenseTypeDbId = $expenseType->id ?? 0;
+                $expenseTypePublicId = $expenseType->publicId;
+            } else {
+                $expenseTypeTitle = $current->expenseTypeTitle();
+                $expenseTypeDbId = $current->expenseTypeDbId ?? 0;
+                $expenseTypePublicId = $current->expenseTypeId();
+            }
+
+            $current->updateDraftFields(
+                $description ?? $current->description(),
+                $costCenterPublicId,
+                $costCenterCode,
+                $costCenterName,
+                $costCenterDbId,
+                $expenseTypeTitle,
+                $expenseTypeDbId,
+                $expenseTypePublicId
+            );
+
+            // Increment the lock version for the in-place edit; the active revision is unchanged.
+            $transaction->updateWorkingRevision();
+
+            $this->transactionRepository->save($transaction);
+            $current->transactionDbId = $transaction->dbId;
+            $this->revisionRepository->save($current);
+            $this->transactionRepository->save($transaction);
+
+            return ['transaction_id' => $transaction->id];
+        }
+
+        // Correction draft: create a new revision (existing FR-048 behavior).
         // Create a new revision for the update
         $revisionId = (string)Uuid::random();
         $revision = TransactionRevision::draft($revisionId, $transaction->revision()->number() + 1, $date, $amount, $transaction->revision()->id());
@@ -376,8 +413,6 @@ final readonly class TransactionService
         // Both are worse than the failure they replaced, because the finance queue reads these columns
         // and neither value is wrong-looking. FR-037 requires the code and name to be snapshotted, and
         // a snapshot of a different record than the one referenced is not a snapshot.
-        $current = $transaction->revision();
-
         if ($costCenterId !== null) {
             $costCenter = $this->costCenterRepository->findByPublicId($costCenterId);
             if ($costCenter === null) {

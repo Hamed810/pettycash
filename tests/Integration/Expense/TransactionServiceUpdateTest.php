@@ -318,11 +318,10 @@ final class TransactionServiceUpdateTest extends TestCase
     }
 
     /**
-     * The edit produces a *new* revision and leaves the old one readable, per FR-022's immutability.
-     * Asserted because the fix rewrites how the revision is completed, and a rewrite that mutated in
-     * place would satisfy every assertion above.
+     * ADR-008 pre-submission boundary: a draft edit updates the working revision in place.
+     * Revision identity and number are preserved; no second revision row is created.
      */
-    public function testTheEditCreatesANewRevisionAndLeavesTheOldOneIntact(): void
+    public function testTheEditUpdatesTheWorkingRevisionInPlaceAndPreservesRevisionOne(): void
     {
         $before = count($this->revisions->findByTransactionId(1));
 
@@ -337,22 +336,21 @@ final class TransactionServiceUpdateTest extends TestCase
             'cmd-t317-7'
         );
 
-        self::assertCount($before + 1, $this->revisions->findByTransactionId(1));
+        self::assertSame($before, count($this->revisions->findByTransactionId(1)), 'no second revision row is created for a draft edit');
         self::assertSame(
-            'original description',
+            'new description',
             $this->revisions->findByPublicId(self::REVISION_ID)?->description(),
-            'the prior revision must not be rewritten by a correction'
+            'the prior revision is updated in place, not rewritten'
         );
-        self::assertSame(2, $this->activeRevision()->number());
+        self::assertSame(1, $this->activeRevision()->number(), 'the working revision stays number 1');
     }
 
     /**
      * OPEN-sheet edit regression: a save is not a submission.
      *
-     * Both "Save draft" and "Update" reach `updateTransaction()`. Activating the revision here put
-     * the draft into the cost-center queue and made it read-only to its owner while the sheet was
-     * still OPEN. The assertion is on the stored aggregate as well as the return value, because the
-     * wrong status is written to `current_status` and read back by every later request.
+     * Both "Save draft" and "Update" reach `updateTransaction()`. ADR-008: draft edits update the
+     * working revision in place, so the revision stays number 1 and the transaction stays DRAFT.
+     * The assertion is on the stored aggregate as well as the return value.
      */
     public function testUpdatingADraftOnAnOpenSheetPreservesDraftStatus(): void
     {
@@ -378,7 +376,7 @@ final class TransactionServiceUpdateTest extends TestCase
         self::assertSame(WorkflowStage::Draft, $stored->stage, 'the persisted stage must stay at the draft stage');
         self::assertSame(SheetStatus::Open, $sheet->status, 'an edit must not submit the owning sheet');
         self::assertSame(1, $stored->lockVersion, 'the edit must bump the version exactly once');
-        self::assertSame(2, $stored->revision()->number(), 'the edit must attach the new revision');
+        self::assertSame(1, $stored->revision()->number(), 'the working revision stays number 1');
     }
 
     /**

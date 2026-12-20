@@ -37,7 +37,7 @@ onMounted(async () => {
 
 // ===== currencies =====
 
-const currencyForm = ref({ code: '', name: '', minorUnit: 0, active: true })
+const currencyForm = ref({ code: '', name: '', minorUnit: 0, active: true, changeReason: '' })
 const editingCurrency = ref<string | null>(null)
 const editingCurrencyVersion = ref(0)
 
@@ -46,12 +46,12 @@ function editCurrency(code: string) {
 	if (!row) return
 	editingCurrency.value = code
 	editingCurrencyVersion.value = row.version
-	currencyForm.value = { code: row.code, name: row.name, minorUnit: row.minorUnit, active: row.active }
+	currencyForm.value = { code: row.code, name: row.name, minorUnit: row.minorUnit, active: row.active, changeReason: '' }
 }
 
 function resetCurrencyForm() {
 	editingCurrency.value = null
-	currencyForm.value = { code: '', name: '', minorUnit: 0, active: true }
+	currencyForm.value = { code: '', name: '', minorUnit: 0, active: true, changeReason: '' }
 }
 
 async function saveCurrency() {
@@ -196,6 +196,7 @@ async function saveAssignment() {
 					<input v-model="currencyForm.active" type="checkbox" data-test="currency-active-input">
 					{{ t('pettycash', 'administration.active') }}
 				</label>
+				<NcTextField v-model="currencyForm.changeReason" :label="t('pettycash', 'administration.changeReason')" data-test="currency-reason-input" />
 				<NcButton variant="primary" type="submit" data-test="currency-save">
 					{{ editingCurrency === null ? t('pettycash', 'common.create') : t('pettycash', 'common.update') }}
 				</NcButton>

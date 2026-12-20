@@ -31,7 +31,7 @@
 
 		<div v-else-if="error" class="queue-state" data-testid="error">
 			<NcIconSvgWrapper :path="mdiAlertCircle" :size="44" class="queue-state__icon--error" />
-			<p>{{ error }}</p>
+			<p>{{ t('pettycash', error.startsWith('pettycash.') ? error.slice(10) : error) }}</p>
 			<NcButton data-testid="retry-btn" @click="refresh">
 				{{ t('pettycash', 'common.retry') }}
 			</NcButton>
@@ -223,13 +223,7 @@
 								:allowed-actions="allowedActionsFor(entry.id)"
 								:busy="submittingTransactionId === entry.id"
 								:show-actions="!financeCardDecided(entry)"
-								expandable
-								:expanded="expandedTransactionId === entry.id"
-								:detail="expandedDetail"
-								:detail-read-state="expandedReadState"
-								:detail-sheet="null"
-								:detail-stage="inlineStage"
-								@toggle-expand="toggleExpansion"
+								@open-details="(transactionId) => openTransactionDetailModal(transactionId)"
 								@open-preview="(evidenceId) => openPreviewFromCard(entry, evidenceId)"
 								@decide="(kind) => openConfirmForTransaction(entry.id, kind)"
 							/>
@@ -314,6 +308,11 @@
 				/>
 			</template>
 		</SheetDetailsModal>
+
+		<TransactionDetailsModal
+			v-model:open="modalOpen"
+			:transaction-id="modalTransactionId!"
+			:transparent-scrim="true" />
 	</div>
 </template>
 
@@ -333,7 +332,7 @@ import CompactIdentifier from '@/components/review/CompactIdentifier.vue'
 import CompactSheetIdentity from '@/components/review/CompactSheetIdentity.vue'
 import SheetApprovalsSummary from '@/components/review/SheetApprovalsSummary.vue'
 import TransactionReviewCard, { type TransactionReviewCardStageDecisions } from '@/components/review/TransactionReviewCard.vue'
-import type { TransactionInlineDetailStageConfig } from '@/components/review/TransactionInlineDetail.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import DecisionConfirmation, { type DecisionConfirmationTransaction } from '@/components/review/DecisionConfirmation.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
 import { direction } from '@/utils/direction'
@@ -352,7 +351,7 @@ import type {
 	DecisionResult,
 	DecisionValue,
 	Evidence,
-	ManagerTransactionReadState,
+	ManagerTransactionState,
 	TransactionDetail,
 	TransactionSummary,
 } from '@/types/api'
@@ -673,8 +672,6 @@ let openSheetItem = ref<FinanceSheetQueueItem | null>(null)
 type Overlay = 'none' | 'preview' | 'confirm'
 
 const activeOverlay = ref<Overlay>('none')
-/** The one Inline Expanded Transaction (UXC-V2-11); `null` collapses every card. */
-const expandedTransactionId = ref<string | null>(null)
 const previewTransactionId = ref('')
 const previewIndex = ref(0)
 const confirmDecision = ref<DecisionValue | null>(null)
@@ -712,9 +709,9 @@ const entries = computed<TransactionSummary[]>(() => {
 function filteredEntries(activeFilter: 'all' | 'initial' | 'corrected'): TransactionSummary[] {
 	if (activeFilter === 'all') return entries.value
 	if (activeFilter === 'initial') {
-		return entries.value.filter((tx) => (tx.activeRevision?.number ?? 1) === 1)
+		return entries.value.filter((tx) => tx.isCorrectedAndResubmitted === false)
 	}
-	return entries.value.filter((tx) => (tx.activeRevision?.number ?? 1) > 1)
+	return entries.value.filter((tx) => tx.isCorrectedAndResubmitted === true)
 }
 
 /** Per-transaction detail reads (evidence, decisions, capabilities), from the bounded prefetch. */
@@ -844,35 +841,44 @@ const financeAdapter = computed<SheetDetailsModalAdapter>(() => {
 	}
 })
 
-/** Zero or one expanded transaction; toggling the same card collapses it. */
-function toggleExpansion(transactionId: string): void {
-	const next = expandedTransactionId.value === transactionId ? null : transactionId
-	expandedTransactionId.value = next
-	if (next !== null) void ensureTransactionDetail(next)
+/** Zero or one transaction opened in the shared Transaction Details Modal above the sheet. */
+const modalTransactionId = ref<string | null>(null)
+const modalOpen = ref(false)
+const restoreFocusTarget = ref<HTMLElement | null>(null)
+
+/** Open the transaction-detail modal for one transaction, remembering the focus target to restore. */
+function openTransactionDetailModal(transactionId: string): void {
+	restoreFocusTarget.value = document.activeElement instanceof HTMLElement ? document.activeElement : null
+	modalTransactionId.value = transactionId
+	modalOpen.value = true
 }
 
-const expandedDetail = computed<TransactionDetail | null>(() =>
-	expandedTransactionId.value !== null ? transactionDetail(expandedTransactionId.value) : null)
+/** Close the modal and restore focus to the invoking transaction control. */
+function closeModal(): void {
+	modalOpen.value = false
+	modalTransactionId.value = null
+	void nextTick(() => restoreFocusTarget.value?.focus())
+	restoreFocusTarget.value = null
+}
 
-const expandedReadState = computed<ManagerTransactionReadState>(() =>
-	expandedTransactionId.value !== null
-		? reviewsStore.managerTransactionReads[expandedTransactionId.value] ?? 'loading'
-		: 'loading')
-
-/**
- * The current stage's action surface for the expanded proximity row (UXC-5-03): offered while the
- * transaction still awaits a Finance decision; withheld once decided. Which kinds the server
- * actually grants is gated inside the shared decide row from `allowedActions` — this config adds no
- * rule of its own (the senior-rejected Approve restriction stays server-authoritative).
- */
-const inlineStage = computed<TransactionInlineDetailStageConfig | null>(() => {
-	const detail = expandedDetail.value
-	if (detail === null) return null
-	if (financeCardDecided(detail)) {
-		return { actionsVisible: false, actions: [] }
-	}
-	return { actionsVisible: true, actions: ['APPROVE', 'REJECT', 'RETURN'] }
+/** This manager's state for the modal's transaction; gates the current-stage decide bar. */
+const modalManagerState = computed<ManagerTransactionState | null>(() => {
+	const entry = modalTransactionId.value !== null
+		? entries.value.find((entry) => entry.id === modalTransactionId.value) ?? null
+		: null
+	return entry && financeCardDecided(entry) ? 'DECIDED_BY_MANAGER' : 'AWAITING_MANAGER_DECISION'
 })
+
+/** Open the evidence preview for one document of the modal's transaction. */
+async function openPreviewFromModal(transactionId: string, evidence: Evidence): Promise<void> {
+	const detail = await ensureTransactionDetail(transactionId)
+	const index = detail?.evidence.findIndex((item) => item.id === evidence.id) ?? -1
+	if (detail && index >= 0) {
+		previewTransactionId.value = transactionId
+		previewIndex.value = index
+		activeOverlay.value = 'preview'
+	}
+}
 
 /**
  * Dangling-expansion guard (UXC-V2-11 state lifecycle): if the expanded transaction leaves the
@@ -882,8 +888,8 @@ const inlineStage = computed<TransactionInlineDetailStageConfig | null>(() => {
 watch(
 	() => entries.value.map((entry) => entry.id),
 	(ids) => {
-		if (expandedTransactionId.value !== null && !ids.includes(expandedTransactionId.value)) {
-			expandedTransactionId.value = null
+		if (modalTransactionId.value !== null && !ids.includes(modalTransactionId.value)) {
+			closeModal()
 		}
 	}
 )
@@ -922,14 +928,12 @@ const sheetReviewUnavailable = computed(() => {
 const reviewLoading = computed(() =>
 	sheetReviewLoading.value
 	|| (entries.value.length > 0
-		&& entries.value.every((tx) => !transactionDetail(tx.id))
-		&& expandedReadState.value === 'loading'))
+		&& entries.value.every((tx) => !transactionDetail(tx.id))))
 
 const reviewUnavailable = computed(() =>
 	sheetReviewUnavailable.value
 	|| (entries.value.length > 0
-		&& entries.value.every((tx) => !transactionDetail(tx.id))
-		&& expandedReadState.value === 'unavailable'))
+		&& entries.value.every((tx) => !transactionDetail(tx.id))))
 
 /** Bounded prefetch of the sheet's per-transaction details (evidence + decisions + capabilities). */
 async function prefetchTransactionDetails(transactionIds?: readonly string[]): Promise<void> {
@@ -993,7 +997,7 @@ async function openPreviewFromCard(entry: TransactionSummary, evidenceId: string
 		activeOverlay.value = 'preview'
 		return
 	}
-	expandedTransactionId.value = entry.id
+	openTransactionDetailModal(entry.id)
 }
 
 function navigatePreview(index: number): void {
@@ -1012,7 +1016,7 @@ async function openConfirmForTransaction(transactionId: string, kind: DecisionVa
 	if (entry && financeCardDecided(entry)) return
 	const detail = await ensureTransactionDetail(transactionId)
 	if (detail === null) {
-		expandedTransactionId.value = transactionId
+		openTransactionDetailModal(transactionId)
 		return
 	}
 	confirmDecision.value = kind
@@ -1033,7 +1037,7 @@ async function onDecided(result: DecisionResult): Promise<void> {
 
 	activeOverlay.value = 'none'
 	submittingTransactionId.value = null
-	expandedTransactionId.value = null
+	closeModal()
 	patchedTransactions.value = { ...patchedTransactions.value, [transactionId]: result.transaction }
 	decidedTransactionIds.value = new Set([...decidedTransactionIds.value, transactionId])
 	reviewsStore.clearManagerTransactionDetail(transactionId)
@@ -1076,7 +1080,7 @@ watch(
 	([open]) => {
 		if (open) {
 			activeOverlay.value = 'none'
-			expandedTransactionId.value = null
+			closeModal()
 			previewTransactionId.value = ''
 			previewIndex.value = 0
 			confirmTransactionId.value = ''
@@ -1254,7 +1258,7 @@ onMounted(() => {
 .senior-queue-tabs__tab--active {
 	border-color: var(--color-primary);
 	background-color: var(--color-primary-light, var(--color-primary));
-	color: var(--color-primary-text);
+	color: var(--color-text-maxcontrast);
 }
 
 .senior-queue-no-results {

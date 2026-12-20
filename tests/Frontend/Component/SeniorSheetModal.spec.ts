@@ -643,44 +643,40 @@ describe('Senior sheet modal over the shared shell (US2)', () => {
 		expect(error?.textContent ?? '').toContain('reviews.quickReview.decision.forbidden')
 	})
 
-	it('expands full detail in place inside the modal, shows per-transaction CC and Senior history, and restores focus on collapse (UXC-V2-10)', async () => {
+	it('opens the shared transaction details modal above the sheet for the selected transaction', async () => {
 		seedDetails(['tx-1'])
 		await mountModal({}, [modalRow('tx-1')])
 
 		const detailsBtn = cardButton('tx-1', 'transaction-card-title')
 		expect(detailsBtn).not.toBeNull()
-		detailsBtn?.focus()
 		detailsBtn?.click()
 		await flushPromises()
 
-		// The expansion opens in place inside the still-mounted modal — no second full-height layer,
-		// with the shared decide row for the awaiting transaction (T013 semantics preserved).
-		expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).not.toBeNull()
-		expect(document.body.querySelector('[data-testid="sheet-details-modal"]')).not.toBeNull()
-		expect(document.body.querySelector('[data-testid="inline-decide-approve"]')).not.toBeNull()
+		// The detail modal opens above the still-mounted sheet modal — no second full-height layer.
+		expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
+		// No inline-expanded transaction details underneath a card.
+		expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
 
 		// Previous Decisions renders stage-separated per transaction (UXC-4-04) — the CC approval
 		// here in the Cost Center group (FR-034 / FR-007-004).
-		const ccGroup = document.body.querySelector('[data-testid="inline-decisions-cost-center"]')
+		const ccGroup = document.body.querySelector('[data-testid="modal-decisions-cost-center"]')
 		expect(ccGroup).not.toBeNull()
 		expect(ccGroup?.querySelector('[data-testid="decision-item-d-cc"]')).not.toBeNull()
-		// The group heading carries the canonical stage label; the decision item keeps its own
-		// actor and outcome.
 		expect(ccGroup?.textContent ?? '').toContain('reviews.decisionStage.costCenter')
 		expect(document.body.querySelector('[data-testid="decision-item-d-cc"]')?.textContent ?? '')
 			.toContain('reviews.decision.approve')
 
-		// Collapsing the expansion restores focus to the toggle that opened it.
-		document.body.querySelector<HTMLButtonElement>('[data-testid="transaction-card-title"]')?.click()
+		// Closing the modal returns to the sheet; the sheet stays mounted.
+		document.body.querySelector<HTMLButtonElement>('[data-testid="transaction-details-modal-close"]')?.click()
 		await flushPromises()
-		expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
-		expect(document.activeElement?.closest('[data-testid="transaction-review-card-tx-1"]')?.getAttribute('data-testid'))
-			.toBe('transaction-review-card-tx-1')
+		expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).toBeNull()
+		expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 	})
 
-	it('shows the parent modal sheet header in the full-details drawer metadata (BUG-05)', async () => {
+	it('shows the parent modal sheet header in the detail modal metadata (BUG-05)', async () => {
 		// The additive Senior read carries the sheet header the modal header already renders; the
-		// drawer must present the same title/owner instead of the unavailable fallbacks.
+		// detail modal must present the same title/owner instead of the unavailable fallbacks.
 		seedDetails(['tx-1'])
 		await mountModal(
 			{ title: 'Senior travel review', ownerDisplayName: 'User One' },
@@ -697,23 +693,27 @@ describe('Senior sheet modal over the shared shell (US2)', () => {
 		await flushPromises()
 		await nextTick()
 
-		const sheetField = document.body.querySelector('[data-testid="inline-field-sheet"]')
+		const sheetField = document.body.querySelector('[data-testid="modal-field-sheet"]')
 		expect(sheetField).not.toBeNull()
 		expect(sheetField?.textContent ?? '').toContain('Senior travel review')
 		expect(sheetField?.textContent ?? '').not.toContain('reviews.sheetQueue.sheetTitleUnavailable')
-		const purchaserField = document.body.querySelector('[data-testid="inline-field-purchaser"]')
+		const purchaserField = document.body.querySelector('[data-testid="modal-field-purchaser"]')
 		expect(purchaserField?.textContent ?? '').toContain('User One')
 		expect(purchaserField?.textContent ?? '').not.toContain('reviews.sheetQueue.purchaserUnavailable')
 	})
 
-	it('routes the expanded decide row through the same single confirmation modal (UXC-V2-10)', async () => {
+	it('routes the detail modal decide row through the same single confirmation modal', async () => {
 		recordDecision.mockResolvedValue(decidedResult('tx-1'))
 		seedDetails(['tx-1'])
 		await mountModal({}, [modalRow('tx-1')])
 
 		cardButton('tx-1', 'transaction-card-title')?.click()
 		await flushPromises()
-		document.body.querySelector<HTMLButtonElement>('[data-testid="inline-decide-approve"]')?.click()
+		const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+		expect(modal).not.toBeNull()
+		// The current-stage decide bar offers the decision actions.
+		expect(document.body.querySelector('[data-testid="modal-decide-approve"]')).not.toBeNull()
+		document.body.querySelector<HTMLButtonElement>('[data-testid="modal-decide-approve"]')?.click()
 		await nextTick()
 		await flushPromises()
 
@@ -834,7 +834,7 @@ describe('Senior sheet modal over the shared shell (US2)', () => {
 			expect(next?.disabled).toBe(true)
 		})
 
-		it('shows a transaction with no returned attachments as an explicit empty state in both the card and the expansion (no fabricated tile)', async () => {
+		it('shows a transaction with no returned attachments as an explicit empty state in both the card and the detail modal (no fabricated tile)', async () => {
 			seedDetailWithEvidence([])
 			await mountModal({}, [modalRow('tx-1')])
 
@@ -844,9 +844,11 @@ describe('Senior sheet modal over the shared shell (US2)', () => {
 			cardButton('tx-1', 'transaction-card-title')?.click()
 			await flushPromises()
 
-			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).not.toBeNull()
-			expect(document.body.querySelector('[data-testid="inline-no-attachments"]')).not.toBeNull()
-			expect(document.body.querySelector('[data-testid="inline-attachments"]')).toBeNull()
+			const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+			expect(modal).not.toBeNull()
+			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
+			expect(modal?.querySelector('[data-testid="modal-no-attachments"]')).not.toBeNull()
+			expect(modal?.querySelector('[data-testid="modal-attachments"]')).toBeNull()
 		})
 	})
 
@@ -871,69 +873,64 @@ describe('Senior sheet modal over the shared shell (US2)', () => {
 		node?.click()
 	}
 
-	describe('inline transaction expansion (UXC-V2-10)', () => {
-		async function openExpansion(id: string): Promise<void> {
+	describe('transaction details modal', () => {
+		async function openModal(id: string): Promise<void> {
 			cardButton(id, 'transaction-card-title')?.click()
 			await flushPromises()
 		}
 
-		it('opens exactly one expansion at a time and binds the inline detail to the selected transaction', async () => {
+		it('opens exactly one detail surface at a time and binds it to the selected transaction', async () => {
 			seedDetails(['tx-1', 'tx-2'])
 			await mountModal({}, [modalRow('tx-1'), modalRow('tx-2')])
 
-			await openExpansion('tx-1')
-			const region = document.body.querySelector('[data-testid="transaction-expanded-detail"]')
-			expect(region).not.toBeNull()
-			expect(region?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-			expect(document.body.querySelectorAll('[data-testid="sheet-details-modal-dialog"]')).toHaveLength(1)
+			await openModal('tx-1')
+			expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
+			expect(document.body.querySelectorAll('[data-testid="transaction-details-modal"]')).toHaveLength(1)
+			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
 
-			// Opening B collapses A — one expanded transaction at a time.
-			await openExpansion('tx-2')
-			const regions = document.body.querySelectorAll('[data-testid="transaction-expanded-detail"]')
-			expect(regions).toHaveLength(1)
-			expect(regions[0]?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-			// The collapsed card's toggle reports the disclosure state honestly.
-			expect(cardButton('tx-1', 'transaction-card-title')?.getAttribute('aria-expanded')).toBe('false')
-			expect(cardButton('tx-2', 'transaction-card-title')?.getAttribute('aria-expanded')).toBe('true')
+			// Opening B swaps the presented transaction; only one surface is ever active.
+			await openModal('tx-2')
+			expect(document.body.querySelectorAll('[data-testid="transaction-details-modal"]')).toHaveLength(1)
 		})
 
-		it('collapses on Escape inside the expanded card and keeps the modal open — the sheet-wide gate context is untouched', async () => {
+		it('closes on Escape inside the detail modal and keeps the sheet open — the gate context is untouched', async () => {
 			seedDetails(['tx-1'])
 			await mountModal({}, [modalRow('tx-1')])
 
-			await openExpansion('tx-1')
-			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).not.toBeNull()
+			await openModal('tx-1')
+			expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).not.toBeNull()
 
-			document.body.querySelector('[data-testid="transaction-expanded-detail"]')?.dispatchEvent(
+			document.body.querySelector('[data-testid="transaction-details-modal"]')?.dispatchEvent(
 				new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
 			)
 			await flushPromises()
-			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
+			expect(document.body.querySelector('[data-testid="transaction-details-modal"]')).toBeNull()
 			// The sheet modal stays open with its gate-passed sheet context.
 			expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 		})
 
-		it('keeps a completed sheet read-only in the expansion: details visible, decide row withheld', async () => {
+		it('keeps a completed sheet read-only in the modal: details visible, decide row withheld', async () => {
 			seedDetails(['tx-1'])
 			await mountModal({ reviewStatus: 'REVIEW_COMPLETED' }, [modalRow('tx-1', {}, 'DECIDED_BY_SENIOR')], { awaitingSenior: 0, decidedBySenior: 1, total: 1 })
-			const wrapper = document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')
-			expect(wrapper).not.toBeNull()
+			expect(document.body.querySelector('[data-testid="sheet-details-modal-dialog"]')).not.toBeNull()
 
-			await openExpansion('tx-1')
-			const region = document.body.querySelector('[data-testid="transaction-expanded-detail"]')
-			expect(region).not.toBeNull()
-			expect(region?.querySelector('[data-testid="inline-field-sheet"]')).not.toBeNull()
-			// Read-only: no decide row renders from the expanded surface either.
-			expect(document.body.querySelector('[data-testid="inline-decide-approve"]')).toBeNull()
+			await openModal('tx-1')
+			const modal = document.body.querySelector('[data-testid="transaction-details-modal"]')
+			expect(modal).not.toBeNull()
+			expect(modal?.querySelector('[data-testid="modal-field-sheet"]')).not.toBeNull()
+			// Read-only: no decide row renders from the detail surface either.
+			expect(document.body.querySelector('[data-testid="modal-decide-approve"]')).toBeNull()
+			expect(document.body.querySelector('[data-testid="modal-decide-reject"]')).toBeNull()
+			expect(document.body.querySelector('[data-testid="modal-decide-return"]')).toBeNull()
 		})
 
-		it('keeps the legacy drawer unreachable through normal Senior interaction', async () => {
+		it('keeps the legacy inline drawer unreachable through normal Senior interaction', async () => {
 			seedDetails(['tx-1', 'tx-2'])
 			await mountModal({}, [modalRow('tx-1'), modalRow('tx-2')])
 
-			await openExpansion('tx-1')
-			await openExpansion('tx-2')
-			// A thumbnail still opens the shared preview overlay above the still-mounted expansion.
+			await openModal('tx-1')
+			await openModal('tx-2')
+			// A thumbnail still opens the shared preview overlay above the still-mounted sheet.
 			cardButton('tx-2', 'transaction-card-thumb-ev-tx-2')?.click()
 			await flushPromises()
 			expect(document.body.querySelector('[data-test="evidence-preview-layer"]')).not.toBeNull()
@@ -941,7 +938,9 @@ describe('Senior sheet modal over the shared shell (US2)', () => {
 				new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
 			)
 			await flushPromises()
-			// Every interaction produced the expansion or a shared overlay — never a second dialog frame.
+			// Every interaction produced the detail modal or a shared overlay — never inline detail
+			// or a second dialog frame.
+			expect(document.body.querySelector('[data-testid="transaction-expanded-detail"]')).toBeNull()
 			expect(document.body.querySelectorAll('[data-testid="sheet-details-modal-dialog"]')).toHaveLength(1)
 		})
 	})

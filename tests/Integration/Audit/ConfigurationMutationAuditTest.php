@@ -135,17 +135,17 @@ final class ConfigurationMutationAuditTest extends TestCase
 
     public function testCurrencyCreateWritesExactlyOneEvent(): void
     {
-        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
 
         $this->assertOneEvent(ConfigurationEventType::CurrencyCreated, 'currency', 'USD');
     }
 
     public function testCurrencyUpdateWritesExactlyOneEvent(): void
     {
-        $created = $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $created = $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
         $this->audit->clear();
 
-        $this->currencyService->update(self::ADMIN, 'USD', 'US Dollar (revised)', 0, true, $created->lockVersion);
+        $this->currencyService->update(self::ADMIN, 'USD', 'US Dollar (revised)', 0, true, $created->lockVersion, 'Adjust the currency records.');
 
         $events = $this->audit->getConfigurationEvents();
         $this->assertCount(1, $events);
@@ -301,7 +301,7 @@ final class ConfigurationMutationAuditTest extends TestCase
     {
         // Seed real data first, so the reads below have something to return. A read over an empty set
         // would pass trivially and prove nothing.
-        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
         $this->expenseTypeService->create(self::ADMIN, 'Travel', 'taxi and hotel', true);
         $this->costCenterService->create(self::ADMIN, 'CC-ENG', 'Engineering', null, $this->today(), null, 'test-manager', 'test-senior');
         $this->financeAssignmentService->create(self::ADMIN, 'test-finance', '2026-01-01', 'officer appointed');
@@ -332,7 +332,7 @@ final class ConfigurationMutationAuditTest extends TestCase
     {
         $reason = 'quarterly reorganisation';
 
-        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
         $this->costCenterService->create(self::ADMIN, 'CC-A', 'A', null, $this->today(), null, 'test-manager', 'test-senior', true, $reason);
         $this->expenseTypeService->create(self::ADMIN, 'Travel', 'taxi', true, true, $reason);
         $this->financeAssignmentService->create(self::ADMIN, 'test-finance', '2026-01-01', $reason);
@@ -342,10 +342,9 @@ final class ConfigurationMutationAuditTest extends TestCase
             $byEntity[$event['entity_type']] = $event['explanation'];
         }
 
-        // `CurrencyWrite` has no `changeReason` field in `contracts/ocs-api.yaml`, so its explanation is
-        // null -- a recorded absence, not an invented one. Asserted explicitly because "silently null"
-        // is indistinguishable from "never threaded" without it.
-        $this->assertArrayNotHasKey('currency', array_filter($byEntity, static fn($v): bool => $v !== null));
+        // `CurrencyWrite` now carries `changeReason` (FR-017 / BUG-014-09), so its explanation is
+        // recorded alongside the other audited resources.
+        $this->assertSame('Adjust the currency records.', $byEntity['currency']);
         $this->assertSame($reason, $byEntity['cost_center']);
         $this->assertSame($reason, $byEntity['expense_type']);
         $this->assertSame($reason, $byEntity['finance_assignment']);
@@ -353,9 +352,9 @@ final class ConfigurationMutationAuditTest extends TestCase
 
     public function testACurrencyEventCarriesANullExplanationRatherThanAnEmptyString(): void
     {
-        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
 
-        $this->assertNull($this->audit->getConfigurationEvents()[0]['explanation']);
+        $this->assertSame('Adjust the currency records.', $this->audit->getConfigurationEvents()[0]['explanation']);
     }
 
     // --- 4. actor identity ---
@@ -366,7 +365,7 @@ final class ConfigurationMutationAuditTest extends TestCase
         // authenticated session, and an actor supplied in a payload would be a value the caller chose.
         // What the payload *can* fix is the role, and `AuditWriterService` would otherwise default it
         // to PURCHASER -- attributing every configuration change in the product to a purchaser.
-        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
 
         $event = $this->audit->getConfigurationEvents()[0];
 
@@ -379,7 +378,7 @@ final class ConfigurationMutationAuditTest extends TestCase
 
     public function testACreationRecordsAnEmptyBeforeAndAFilledAfter(): void
     {
-        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
 
         $event = $this->audit->getConfigurationEvents()[0];
 
@@ -389,10 +388,10 @@ final class ConfigurationMutationAuditTest extends TestCase
 
     public function testAnUpdateRecordsTheRealBeforeAndAfterPair(): void
     {
-        $created = $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $created = $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
         $this->audit->clear();
 
-        $this->currencyService->update(self::ADMIN, 'USD', 'US Dollar', 0, false, $created->lockVersion);
+        $this->currencyService->update(self::ADMIN, 'USD', 'US Dollar', 0, false, $created->lockVersion, 'Adjust the currency records.');
 
         $event = $this->audit->getConfigurationEvents()[0];
 
@@ -422,7 +421,7 @@ final class ConfigurationMutationAuditTest extends TestCase
     public function testARefusedMutationRecordsNoEvent(): void
     {
         try {
-            $this->currencyService->create('test-user', 'USD', 'US Dollar', 2);
+            $this->currencyService->create('test-user', 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
             $this->fail('a non-administrator must be refused');
         } catch (LogicException) {
             // expected
@@ -433,11 +432,11 @@ final class ConfigurationMutationAuditTest extends TestCase
 
     public function testADuplicateThatTheDomainRefusesRecordsNoEvent(): void
     {
-        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
         $this->audit->clear();
 
         try {
-            $this->currencyService->create(self::ADMIN, 'USD', 'Duplicate', 2);
+            $this->currencyService->create(self::ADMIN, 'USD', 'Duplicate', 2, true, 'Adjust the currency records.');
             $this->fail('a duplicate code must be refused');
         } catch (\OCA\PettyCash\Application\Configuration\ConfigurationConflict) {
             // expected
@@ -449,7 +448,7 @@ final class ConfigurationMutationAuditTest extends TestCase
     public function testAnInvalidWriteRecordsNoEvent(): void
     {
         try {
-            $this->currencyService->update(self::ADMIN, 'MISSING', 'No Such Currency', 2, true, 0);
+            $this->currencyService->update(self::ADMIN, 'MISSING', 'No Such Currency', 2, true, 0, 'Adjust the currency records.');
             $this->fail('updating a currency that does not exist must be refused');
         } catch (InvalidArgumentException) {
             // expected
@@ -475,7 +474,7 @@ final class ConfigurationMutationAuditTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
 
-        $currencies->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $currencies->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
     }
 
     // --- 8. the mutation and its event commit together ---
@@ -488,7 +487,7 @@ final class ConfigurationMutationAuditTest extends TestCase
             $observed[] = 'opened';
         });
 
-        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
+        $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
 
         $this->assertSame(['opened'], $observed);
         $this->assertCount(1, $this->audit->getConfigurationEvents());
@@ -498,10 +497,10 @@ final class ConfigurationMutationAuditTest extends TestCase
 
     public function testRepeatedMutationsAccumulateOneEventEachRatherThanOnePerCall(): void
     {
-        $created = $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2);
-        $this->currencyService->update(self::ADMIN, 'USD', 'Dollar', 0, true, $created->lockVersion);
-        $this->currencyService->update(self::ADMIN, 'USD', 'Dollar again', 0, true, 0);
-        $this->currencyService->update(self::ADMIN, 'USD', 'Dollar a third time', 0, true, 0);
+        $created = $this->currencyService->create(self::ADMIN, 'USD', 'US Dollar', 2, true, 'Adjust the currency records.');
+        $this->currencyService->update(self::ADMIN, 'USD', 'Dollar', 0, true, $created->lockVersion, 'Adjust the currency records.');
+        $this->currencyService->update(self::ADMIN, 'USD', 'Dollar again', 0, true, 0, 'Adjust the currency records.');
+        $this->currencyService->update(self::ADMIN, 'USD', 'Dollar a third time', 0, true, 0, 'Adjust the currency records.');
 
         $types = array_map(
             static fn(array $e): string => $e['event_type'],

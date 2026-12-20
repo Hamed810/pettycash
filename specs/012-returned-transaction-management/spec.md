@@ -292,7 +292,120 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 - **FR-012-082**: All new and changed surfaces MUST be localizable for English and Persian, support RTL and LTR, be responsive, and be accessible, consistent with the approved UI library and existing approved layouts outside this scope.
 - **FR-012-083**: This specification MUST NOT be implemented by adding API endpoints, changing the database schema, or expanding permissions; the existing authoritative contract and role-based visibility are reused. **Narrow B01 exception (owner-approved 2026-12-06):** the single additive, backward-compatible `correctedAwaitingDecisionCount` field is permitted on the existing authorized Cost Center Manager, Senior Manager, and Finance Manager queue/sheet responses, as recorded in the Clarifications (Session 2026-12-06) and delivered by the verified bug `manager-returned-count-scope` (B01). `financeReturnedCount` retains its existing meaning (transactions returned by Finance awaiting purchaser correction) and is not renamed, repurposed, or derived from the new field. **Additional owner-approved additive exception (2026-12-06, Option A):** two optional, additive, backward-compatible response properties — `Decision.revisionId: uuid` and `AuditEvent.revisionId: uuid` — are permitted on the existing authorized responses so historical decisions and audit events can be reliably associated with their immutable transaction revisions (FR-012-064/FR-012-065). They MUST remain optional (not added to any `required` list) so existing clients stay compatible; the contract change, backend population, and tests remain future planned work and are not authorized by this specification. **Additional owner-approved additive exception (2026-12-07, Option A — D5):** one optional, additive, backward-compatible `sheetTitle: string` property is permitted on the existing returned-transaction queue response object served by the existing `GET /returns` endpoint, so each returned-transaction entry can show its owning sheet title (FR-012-004). It MUST remain optional (not added to any `required` list), MUST be populated from the authoritative cost-sheet title, MUST NOT be inferred from transaction descriptions or unrelated fields, MUST preserve existing authorization behavior, and MUST NOT introduce a new endpoint; the contract change, backend population, and tests remain future planned work and are not authorized by this specification. Any API expansion beyond the B01 field, the two `revisionId` properties, and the `sheetTitle` property requires separate owner approval; none of these approvals is blanket authorization for unrelated API changes.
 
-### 4.6 Key Entities *(include if feature involves data)*
+### 4.6 Shared Transaction Details Modal *(approved design baseline)*
+
+#### FR-012-084 — Shared modal presentation
+A single transaction details modal MUST provide a consistent presentation and data model across all authorized entry points, including purchaser expense sheets, Cost Center Manager review, Senior Manager review, Finance Manager review, and other existing authorized transaction detail entry points. Both purchasers and managers MUST use the same transaction details presentation.
+
+#### FR-012-085 — Shared modal header
+The modal header MUST display, consistently across all authorized roles:
+1. Transaction identifier
+2. Transaction title
+3. Associated expense sheet
+4. Current transaction status
+5. Current amount and currency
+6. Active revision number
+7. Number of completed return events
+
+#### FR-012-086 — Tab 1: Transaction Information
+Tab 1 MUST display the complete authorized information of the active revision, including:
+1. Purchaser
+2. Cost center
+3. Expense type
+4. Expense date
+5. Description
+6. Original submission date and time
+7. Active revision submission date and time
+
+Tab 1 MUST display effective managerial decisions for the active revision, supplied by the server. Each displayed decision MUST include:
+1. Decision-maker display name at decision time
+2. Stable decision-maker identifier
+3. Organizational role at decision time
+4. Relevant cost center at decision time, where applicable
+5. Decision outcome
+6. Decision date and time
+7. Decision comment, where present
+8. Associated revision
+
+Historical decision-maker information MUST remain unchanged after manager reassignment, role changes, display name changes, cost center reassignment, and account deletion or deactivation.
+
+Tab 1 MUST NOT duplicate the active evidence list. Active evidence remains accessible through the existing transaction table evidence functionality.
+
+Effective decisions MUST NOT be derived from historical decisions in the client; they MUST be sourced exclusively from the server-computed `effectiveDecisions` projection.
+
+#### FR-012-087 — Submission and resubmission timestamps
+The modal MUST display the original submission date and time and the active revision submission date and time. These MUST be sourced from an authoritative persisted submission event or another verified authoritative timestamp — not from `createdAt`, `activatedAt`, or generic update timestamps without confirming their semantics.
+
+Revision creation time CAN precede actual submission; the two are distinct. Revision activation time records when a revision was activated (initial submission or resubmission), but is not itself the submission timestamp unless confirmed as such.
+
+For historical records without a recoverable authoritative submission timestamp, the modal MUST display a localized unavailable state.
+
+#### FR-012-088 — Tab 2: Previous Versions
+Tab 2 MUST display all authorized previous revisions in reverse chronological order using a vertical timeline. Each historical revision MUST provide a complete, independently understandable record containing:
+1. Revision number and historical outcome
+2. Historical transaction field values
+3. Historical amount and currency
+4. Purchaser and cost center
+5. Expense type, expense date, and description
+6. Revision creation date and time
+7. Actual submission or resubmission date and time
+8. Evidence belonging to that revision
+9. All managerial decisions associated with that revision
+10. Decision-maker identity and role at decision time
+11. Decision timestamps and comments
+12. Return reason, where applicable
+13. Changes introduced in the subsequent revision
+
+The change summary MUST identify previous and subsequent values for modified fields, including amount changes.
+
+Tab 2 MUST support any number of correction cycles. It MUST NOT assume a maximum of two or three revisions.
+
+Historical decisions MUST remain visible after final approval but MUST never contribute to active revision approval eligibility.
+
+#### FR-012-089 — Historical evidence membership (D4)
+The exact evidence membership of every submitted revision MUST be reconstructable. `Evidence.originRevisionId` alone is NOT sufficient proof of historical membership. Evidence carried forward from earlier revisions MUST remain associated with later submitted revisions where it was available. Subsequent evidence deactivation MUST NOT alter the historical representation of earlier submitted revisions.
+
+Evidence changes between revisions MUST be presented independently as added, deactivated, or unchanged. Replacement relationships MUST NOT be inferred from filenames, identifiers, upload order, or simultaneous addition and deactivation.
+
+#### FR-012-090 — Historical evidence file preservation (D2)
+After initial submission, evidence deactivation MUST NOT physically delete the historical file. For historical evidence, the modal MUST distinguish whether the evidence belonged to the submitted historical revision and whether the evidence is currently active or inactive.
+
+Where applicable, the modal MUST display: evidence filename, revision membership, addition information, deactivation information, deactivation actor, deactivation timestamp, and authorized historical preview and download.
+
+#### FR-012-091 — Decision-maker cost center (D1)
+The modal MUST NOT introduce a database migration or new API field solely to persist the decision-maker's cost center. The modal MUST preserve and display the existing immutable decision actor snapshot (actor identifier, display name, role, decision outcome, decision timestamp, decision explanation, associated revision).
+
+The modal MUST display the historical transaction cost center using the corresponding historical transaction revision. The transaction cost center MUST NOT be presented as proof of the decision-maker's historical organizational assignment. Historical manager assignments MUST NOT be derived from current organizational configuration.
+
+Where historical manager assignment information is unavailable, it MUST be omitted or explicitly represented as unavailable.
+
+#### FR-012-092 — Missing historical information states
+The modal MUST explicitly distinguish the following states and MUST NOT fabricate historical metadata:
+1. No decision (a stage with no recorded decision)
+2. No previous revision (a transaction with only one revision)
+3. No evidence (a revision with no evidence items)
+4. Information unavailable (historical metadata was never persisted or cannot be recovered)
+5. Information inaccessible under existing authorization (the caller is not authorized to access specific historical data)
+
+#### FR-012-093 — Compatibility
+The shared transaction details modal MUST preserve:
+1. Existing financial calculations
+2. Approval eligibility
+3. Return and resubmission behavior
+4. Historical decision isolation (historical decisions never satisfy active revision requirements)
+5. Existing evidence lifecycle policy
+6. Existing access-control boundaries
+7. English and Persian localization
+8. LTR and RTL layouts
+9. Responsive behavior, including the existing 390px mobile acceptance baseline
+
+#### FR-012-094 — No new workflow behavior
+The modal MUST preserve existing authorized transaction actions without introducing new workflow behavior. It MUST NOT expand business logic, API, persistence, schema, or authorization scope without explicit approval.
+
+#### FR-012-095 — Authoritative timestamp guarantee
+For new submissions and resubmissions, the implementation plan MUST guarantee accurate submission timestamp recording and retrieval. If persistence or API changes are necessary to support this, the minimum required change and its compatibility implications MUST be documented in the implementation plan.
+
+### 4.7 Key Entities *(include if feature involves data)*
 
 - **Returned Transaction**: a transaction in the awaiting-purchaser-correction state that has been returned by a review stage; the unit corrected and resubmitted through the existing correction experience, identified at sheet level in the purchaser Sheets list.
 - **Owning Sheet (Cost Sheet)**: the sheet that groups the transaction, provides its identity and title, and whose status and settlement are derived from its transactions.
@@ -324,6 +437,11 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 
 - **SC-012-012**: For transactions within a reviewer's authorized scope, cross-stage return detail (indicator, active revision number, returning stage, returning reviewer identity, return reason, return timestamp, authorized historical decisions, authorized revision comparison) is presented independently of the returning reviewer's role, with 0 unauthorized disclosures and 0 permission expansions.
 
+- **SC-012-013**: The shared transaction details modal presents identical structure (header + two tabs) across purchaser and all three management roles; 0 role-specific layout deviations.
+- **SC-012-014**: Tab 1 displays active revision fields and effective decisions sourced from `effectiveDecisions`; 0 cases of client-derived effectiveness or duplicated active evidence list.
+- **SC-012-015**: Tab 2 displays all previous revisions in reverse chronological order with complete per-revision records; 0 missing revisions across multiple correction cycles.
+- **SC-012-016**: Historical evidence membership is reconstructable per revision; evidence changes classified as added/deactivated/unchanged only; 0 fabricated replacement claims.
+
 ---
 
 ## 6. Assumptions
@@ -331,6 +449,10 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 - The product owner has approved the US1–US4 scope; this batch produces the specification and its quality checklist only and stops at the specification-quality review gate.
 - Feature ID 012 is the next available sequential identifier (specs 001–011 exist; no `012` directory existed before this batch), confirmed with the installed Spec Kit numbering rules.
 - The existing correction workflow, transaction revisions, review decisions, evidence lifecycle, transaction history, role-based visibility, and the authoritative OCS contract are reused. Except for the owner-approved additive API properties — the `correctedAwaitingDecisionCount` field (B01) and the two optional `Decision.revisionId` / `AuditEvent.revisionId` properties (Option A; Clarifications Session 2026-12-06; FR-012-083) and the optional `sheetTitle` property on the existing `GET /returns` response (Option A; Clarifications Session 2026-12-07; FR-012-004/FR-012-083) — no API, database, or permission change is required or authorized; any further API expansion requires separate owner approval. Contract and implementation changes for these properties remain future planned work.
+- **D1 — No decision cost center schema expansion:** No database migration or new API field is introduced solely to persist the decision-maker's cost center. The historical transaction cost center is displayed using the corresponding historical transaction revision. Decision-maker cost center is not presented as proof of historical organizational assignment.
+- **D2 — No evidence replacement association expansion:** No database field, migration, API field, or new workflow is introduced to associate a deactivated evidence item with a newly uploaded evidence item. Evidence changes are presented as added, deactivated, or unchanged only.
+- **D3 — Authoritative submission timestamps:** Actual initial submission and resubmission timestamps are mandatory transaction detail requirements. Revision creation time, revision activation time, actual submission time, return decision time, evidence activity time, and managerial decision time are distinguished. `createdAt`, `activatedAt`, or generic update timestamps are not assumed to represent submission without confirming their semantics. Historical records without a recoverable authoritative submission timestamp display a localized unavailable state.
+- **D4 — Verified historical evidence membership:** `Evidence.originRevisionId` alone is not sufficient proof of historical membership. Evidence carried forward from earlier revisions remains associated with later submitted revisions where it was available. Subsequent evidence deactivation does not alter the historical representation of earlier submitted revisions. Targeted automated verification covering multiple correction cycles is required.
 - The server-computed effective-decision projection (001 FR-094, delivered) and the existing per-decision revision/effectiveness semantics are the authoritative source for distinguishing effective from historical decisions; no client-invented effectiveness rule is permitted (FR-005-074/FR-005-076).
 - The returned-transaction identification surface is the existing purchaser Sheets list (SheetListView), not a standalone workspace. A sheet-level returned-transaction indicator is derived from existing authorized sheet/transaction data only; no new API property is introduced merely to display the indicator (FR-012-103). If the existing server data does not provide an accurate per-sheet returned-transaction count, the indicator is shown without a count (FR-012-102), and sourcing such a count requires a separate owner-approved API change outside this batch.
 - "Authorized" in this specification means the existing role- and scope-based visibility enforced server-side; this feature widens no visibility.
@@ -350,6 +472,7 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 | FR-012-040–054 (re-review, incl. cross-stage return detail per Clarifications 2026-12-04) | US3 | 006 FR-006-057; 007 FR-007-064; 009 FR-009-034, FR-009-038, FR-009-040, FR-009-043, FR-009-044; 001 FR-050, FR-062; 011 FR-011-004 |
 | FR-012-060–068 (revision comparison) | US4 | 001 FR-048, FR-050, FR-051, FR-052; 005 FR-005-074, FR-005-076, FR-005-043; 009 FR-009-043 |
 | FR-012-080–083 (cross-cutting) | All | Constitution Principles II–V; 001 FR-042/FR-051/FR-091; 011 FR-011-004/FR-011-007 |
+| FR-012-084–095 (shared transaction details modal) | All | 001 FR-048/FR-050/FR-051/FR-052; 005 FR-005-074/FR-005-076; 009 FR-009-043 |
 
 ### 7.2 Consistency findings
 
@@ -358,6 +481,10 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 - **Secondary-count semantics** (006 FR-006-057, 007 FR-007-064, 009 FR-009-034) are clarified by FR-012-041 to mean corrected transactions currently requiring the relevant reviewer's decision; this is the correct reading and is consistent with 009 FR-009-044. If source is later found to compute the count from the returning reviewer role instead (see §9, candidate 1), that is a defect to be fixed under the bug workflow, not a requirement change here.
 - **Settlement boundary** (011 FR-011-004, FR-011-007) is preserved without redefinition: in aggregate settlement mode a returned transaction is non-terminal, so aggregate sheet settlement and expense posting are withheld with no partial posting; in legacy settlement mode the established per-transaction settlement for eligible legacy sheets with existing postings is preserved. This feature changes no settlement behavior.
 - **Finance retention and returned-sheet visibility** (009 FR-009-038, FR-009-040) are preserved by FR-012-049 and exercised by US3 scenario 8.
+- **D1 — Decision cost center:** Feature 012 does not expand the `WorkflowDecision` entity or `pettycash_workflow_decisions` table to persist decision-maker cost center. This decision is consistent with Features 006, 007, and 009, which rely on the existing immutable actor snapshot and the historical transaction revision's cost center for organizational context.
+- **D2 — Evidence replacement:** Feature 012 does not introduce evidence replacement association. This preserves the existing evidence lifecycle policy in Feature 001 (FR-058/FR-059/FR-060) without schema expansion.
+- **D3 — Submission timestamps:** Feature 012 distinguishes revision creation time from activation time and actual submission time. This is consistent with Feature 001's revision lifecycle (FR-048) and audit stream (FR-051), which record `activatedAt` on revision activation and `CORRECTED`/`SUBMITTED` events on submission/resubmission.
+- **D4 — Evidence membership:** Feature 012 requires reconstructable historical evidence membership per revision. `Evidence.originRevisionId` alone is insufficient; evidence carried forward from earlier revisions must remain associated with later submitted revisions where available.
 
 ### 7.3 Required amendments
 
@@ -409,21 +536,32 @@ All three candidates, plus the unknown-indicator follow-up, have since been veri
 
 ## 10. Exclusions
 
-- No application source, test, build, generated asset, migration, database, or runtime change.
-- No API contract, workflow contract, data-model, or permission change.
-- No visual design creation, visual comparison, or visual approval.
-- No technical plan, task generation, bug fix, or implementation.
-- No Git branch creation or switching, and no staging, commit, push, reset, or cleanup.
-- No change to existing feature specifications.
-- No new correction workflow, no parallel status, and no new financial or business rule.
+- No application source implementation.
+- No database migrations.
+- No API contract modifications.
+- No new or modified test source files.
+- No financial rule changes.
+- No workflow transition changes.
+- No authorization changes.
+- No unrelated refactoring.
+- No new independent feature creation.
+- No staging, committing, pushing, resetting, or cleaning repository files.
+
+Authorized changes for this batch:
+- `specs/012-returned-transaction-management/spec.md` (this file).
+- `specs/012-returned-transaction-management/plan.md`.
+- `specs/012-returned-transaction-management/tasks.md`.
+- `docs/frontend-redesign/proposals/012-unified-transaction-details/` (Batch 1 documents).
+- Directly conflicting presentation requirements in related feature specifications, only where necessary and explicitly reported.
 
 ---
 
 ## 11. Boundary and stop condition
 
-**Authorized writes for this batch (documentation only):**
+**Authorized writes for this batch:**
 - `specs/012-returned-transaction-management/spec.md` (this file).
-- `specs/012-returned-transaction-management/checklists/requirements.md` (specification quality checklist).
-- `.specify/feature.json` (feature-selection metadata pointing at this feature).
+- `specs/012-returned-transaction-management/plan.md`.
+- `specs/012-returned-transaction-management/tasks.md`.
+- `docs/frontend-redesign/proposals/012-unified-transaction-details/` (Batch 1 documents — updated to reflect D1-D4 decisions).
 
-**Stop condition:** Stop after the specification and specification-quality validation. Do not proceed to clarify, plan, tasks, design creation, bug fixing, or implementation automatically.
+**Stop condition:** Stop after completing technical verification, specification amendment, planning, task convergence, and documentation consistency analysis. Do not execute implementation tasks. Await product owner review and explicit authorization for the next implementation batch.

@@ -67,6 +67,12 @@
         <command>OCA\PettyCash\Command\ResetSeedCommand</command>
     </commands>
 
+    <!-- Feature 014: one non-delegated native administration section. -->
+    <settings>
+        <admin>OCA\PettyCash\Controller\Settings\PettyCashSettingsController</admin>
+        <admin-section>OCA\PettyCash\Controller\Settings\PettyCashSettingsSection</admin-section>
+    </settings>
+
     <!--
       App-menu entry. Without a <navigations> block Nextcloud never lists the
       app in the menu, even though page#index answers /apps/pettycash/ fine.

@@ -12,12 +12,14 @@ use OCA\PettyCash\Application\Command\IdempotencyService;
 use OCA\PettyCash\Application\Port\AuditWriter;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Application\Port\TransactionManager;
+use OCA\PettyCash\Application\Port\UserDirectory;
 use OCA\PettyCash\Application\ResetSeed\Exception\ConcurrencyException;
 use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use OCA\PettyCash\Application\Security\AuthorizationService;
 use OCA\PettyCash\Application\Security\AuthorizationContext;
 use OCA\PettyCash\Application\StaleRecordVersion;
 use OCA\PettyCash\Domain\Audit\AuditEvent;
+use OCA\PettyCash\Domain\Audit\Repository\AuditEventRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository;
 use OCA\PettyCash\Domain\Expense\ExpenseTransaction;
@@ -26,6 +28,7 @@ use OCA\PettyCash\Domain\Expense\Repository\ExpenseTransactionRepository;
 use OCA\PettyCash\Domain\Expense\Repository\TransactionRevisionRepository;
 use OCA\PettyCash\Domain\Shared\ActorSnapshot;
 use OCA\PettyCash\Domain\Shared\Enum\Role;
+use OCA\PettyCash\Domain\Shared\Enum\AuditEventType;
 use OCA\PettyCash\Domain\Shared\Uuid;
 use OCA\PettyCash\Domain\Workflow\Decision;
 use OCA\PettyCash\Domain\Workflow\ManagerTransactionState;
@@ -46,6 +49,7 @@ final readonly class ManagementReviewService
         private RoleAssignmentRepository $roleAssignmentRepository,
         private WorkflowDecisionRepository $decisionRepository,
         private AuditWriter $auditWriter,
+        private AuditEventRepository $auditEventRepository,
         private IdempotencyService $idempotencyService,
         private CurrentUser $currentUser,
         private UserDirectory $userDirectory,
@@ -1075,10 +1079,37 @@ final readonly class ManagementReviewService
      */
     private function correctedAwaitingDecisionCount(iterable $transactions, WorkflowStage $stage): int
     {
+        $transactionList = iterator_to_array($transactions);
+        if ($transactionList === []) {
+            return 0;
+        }
+
+        // Authoritative classification (FR-012-040–054): a corrected/resubmitted transaction is one
+        // whose current active revision carries a CORRECTED audit event, written only by
+        // `ResubmitCorrection::execute()` on successful resubmission. The event associates both the
+        // transaction identity and the relevant official revision identity (`revision_id`), so a
+        // transaction whose active revision is an unsubmitted correction draft is not classified
+        // as corrected even if an earlier revision of the same transaction was corrected. Revision
+        // number > 1 alone is insufficient — legacy draft edits created numbered revisions (and
+        // supersedes links) without any genuine correction. Batch the check to avoid N+1 queries:
+        // one query resolves corrected status for every transaction in scope.
+        $transactionIds = array_map(
+            static fn (ExpenseTransaction $t): int => $t->dbId,
+            $transactionList
+        );
+        $correctedRevisionIds = array_flip(
+            $this->auditEventRepository->findRevisionIdsWithEventType(
+                AuditEventType::Corrected->value,
+                $transactionIds
+            )
+        );
+
         $count = 0;
 
-        foreach ($transactions as $transaction) {
-            if ($transaction->revision()->number() <= 1) {
+        foreach ($transactionList as $transaction) {
+            // Authoritative: corrected iff a CORRECTED audit event exists for this transaction's
+            // current active revision.
+            if (!isset($correctedRevisionIds[$transaction->revision()->dbId])) {
                 continue;
             }
 

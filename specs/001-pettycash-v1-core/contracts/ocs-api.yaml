@@ -250,8 +250,103 @@ paths:
           description: Assignment created
           content:
             application/json:
+              schema: { $ref: '#/components/schemas/RoleAssignment' }
+
+  /configuration/audit:
+    get:
+      tags: [Configuration]
+      summary: List configuration audit records for administrators
+      description: >
+        Returns configuration change records for administrator review. Supports filtering by
+        date range, entity type, actor, operation, and search. Results are paginated.
+        System administrator authorization required.
+      parameters:
+        - name: dateFrom
+          in: query
+          schema: { type: string, format: date }
+          description: Earliest occurred_at (inclusive), YYYY-MM-DD
+        - name: dateTo
+          in: query
+          schema: { type: string, format: date }
+          description: Latest occurred_at (inclusive), YYYY-MM-DD
+        - name: entityType
+          in: query
+          schema: { type: string }
+          description: Filter by entity type (cost_center, role_assignment, finance_assignment, expense_type, currency, account)
+        - name: actor
+          in: query
+          schema: { type: string }
+          description: Filter by actor identity substring
+        - name: operation
+          in: query
+          schema: { type: string }
+          description: Filter by operation (create, update, deactivate, activate, transfer)
+        - name: search
+          in: query
+          schema: { type: string }
+          description: Search across actor identity and entity identity
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paged configuration audit records
+          content:
+            application/json:
               schema:
-                $ref: '#/components/schemas/RoleAssignment'
+                $ref: '#/components/responses/ConfigurationAuditPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /configuration/overview:
+    get:
+      tags: [Configuration]
+      summary: Return configuration summary metrics and attention indicators
+      description: >
+        Returns aggregate counts for cost centers, finance assignments, expense types,
+        currencies, and accounts, plus attention items for cost centers expiring within
+        30 calendar days. System administrator authorization required.
+      responses:
+        '200':
+          description: Configuration overview metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationOverview'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /configuration/accounts:
+    get:
+      tags: [Configuration]
+      summary: List all petty-cash accounts for administrator review
+      description: >
+        Administrator-scoped account directory. Lists every petty-cash account in the system
+        (unlike /accounts which returns only the caller's own accounts). Supports search,
+        currency, status, and pagination. System administrator authorization required.
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+          description: Search across holder and public id
+        - name: currency
+          in: query
+          schema: { type: string }
+          description: Filter by currency code
+        - name: status
+          in: query
+          schema: { type: string, enum: [all, active, inactive] }
+          description: Filter by account active status
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paged account directory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/AccountDirectoryPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /accounts:
     get:
@@ -1605,6 +1700,26 @@ components:
                - type: object
                  properties:
                    items: { type: array, items: { $ref: '#/components/schemas/FinanceSheetQueueItem' } }
+    ConfigurationAuditPage:
+      description: Paged configuration audit records
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/PageMeta'
+              - type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConfigurationAuditEntry' } }
+    AccountDirectoryPage:
+      description: Paged administrator-scoped account directory
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/PageMeta'
+              - type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AccountDirectoryItem' } }
     AuditPage:
       description: Paged audit events
       content:
@@ -1779,12 +1894,13 @@ components:
         admin: { type: object, additionalProperties: true }
     CurrencyWrite:
       type: object
-      required: [code, name, minorUnit, active]
+      required: [code, name, minorUnit, active, changeReason]
       properties:
         code: { type: string, pattern: '^[A-Z]{3}$' }
         name: { type: string, minLength: 1, maxLength: 100 }
         minorUnit: { type: integer, minimum: 0, maximum: 4 }
         active: { type: boolean }
+        changeReason: { type: string, minLength: 1 }
     Currency:
       allOf:
         - $ref: '#/components/schemas/CurrencyWrite'
@@ -1847,6 +1963,55 @@ components:
           properties:
             id: { type: string, format: uuid }
             role: { type: string, enum: [FINANCE] }
+    ConfigurationOverview:
+      type: object
+      required: [activeCostCenters, validFinanceManagers, activeExpenseTypes, activeCurrencies, accountHolders, activeAccounts, inactiveAccounts, recentChanges, attentionItems]
+      properties:
+        activeCostCenters: { type: integer, minimum: 0 }
+        validFinanceManagers: { type: integer, minimum: 0 }
+        activeExpenseTypes: { type: integer, minimum: 0 }
+        activeCurrencies: { type: integer, minimum: 0 }
+        accountHolders: { type: integer, minimum: 0 }
+        activeAccounts: { type: integer, minimum: 0 }
+        inactiveAccounts: { type: integer, minimum: 0 }
+        recentChanges: { type: integer, minimum: 0 }
+        attentionItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationAttentionItem'
+    ConfigurationAttentionItem:
+      type: object
+      required: [id, entityType, entityIdentity, dueDate, section]
+      properties:
+        id: { type: string }
+        entityType: { type: string }
+        entityIdentity: { type: string }
+        dueDate: { type: string, format: date }
+        section: { type: string }
+    ConfigurationAuditEntry:
+      type: object
+      required: [id, occurredAt, actorIdentity, entityType, entityIdentity, operation]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actorIdentity: { type: string }
+        entityType: { type: string }
+        entityIdentity: { type: string }
+        operation: { type: string }
+        explanation: { type: string, nullable: true }
+    AccountDirectoryItem:
+      type: object
+      required: [id, holder, currency, currencyName, balance, minorUnit, active, version, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        holder: { type: string }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currencyName: { type: string }
+        balance: { type: integer, format: int64 }
+        minorUnit: { type: integer, minimum: 0 }
+        active: { type: boolean }
+        version: { type: integer, minimum: 0 }
+        createdAt: { type: string, format: date-time, nullable: true }
     AccountCreate:
       type: object
       required: [userId, currency]
@@ -2352,6 +2517,12 @@ components:
           description: >
             The genuine first-submission instant (`ExpenseSheet::firstSubmittedAt`), not the sheet's
             creation time and not a later correction's timestamp.
+        # Owner decision (2026-12-15): server-authoritative corrected/resubmitted classification.
+        # Emitted by the formatter from the CORRECTED audit event (ResubmitCorrection::execute()),
+        # never from revision number, supersedes references, or latest decision alone. Optional and
+        # absent until server-side classification is reliable; clients must treat absence as unknown,
+        # not as "initial submission".
+        isCorrectedAndResubmitted: { type: boolean }
     TransactionDetail:
       allOf:
         - $ref: '#/components/schemas/TransactionSummary'
@@ -2753,6 +2924,20 @@ components:
         expenseType: { $ref: '#/components/schemas/EntitySnapshot' }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
+        # Additive (FR-012-087/D3): the authoritative submission timestamp for this revision,
+        # recorded when the revision was activated (initial submission or resubmission).
+        # Distinct from `createdAt`, which records draft creation and can precede submission.
+        activatedAt: { type: string, format: date-time, nullable: true }
+        # Additive (FR-012-089/D4): reconstructed historical evidence membership for this
+        # revision — which evidence was available at its submission time, not the
+        # transaction's current evidence list. Each item carries active/inactive status
+        # and deactivation metadata. Empty array (`[]`) = confirmed absence of evidence.
+        # `null` = membership unavailable (e.g., legacy revisions without a submission
+        # timestamp). Non-empty array = confirmed historical evidence membership.
+        evidence:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/Evidence' }
         active: { type: boolean }
     EntitySnapshot:
       type: object

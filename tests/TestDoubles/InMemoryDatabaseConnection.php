@@ -43,7 +43,7 @@ final class InMemoryDatabaseConnection implements DatabaseConnection
         $this->callCount++;
     }
 
-    public function executeQuery(string $sql): object
+    public function executeQuery(string $sql, array $params = []): object
     {
         $result = $this->queryResults[$this->callCount] ?? 0;
         $this->callCount++;
@@ -53,6 +53,7 @@ final class InMemoryDatabaseConnection implements DatabaseConnection
         return new class($result) {
             public function __construct(private mixed $result) {}
             public function fetchOne(): int|string|false { return $this->result; }
+            public function rowCount(): int { return (int) $this->result; }
         };
     }
 }

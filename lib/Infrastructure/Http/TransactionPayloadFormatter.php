@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\PettyCash\Infrastructure\Http;
 
 use OCA\PettyCash\Application\Port\CurrentUser;
+use OCA\PettyCash\Domain\Audit\Repository\AuditEventRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\CurrencyRepository;
 use OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository;
@@ -14,6 +15,7 @@ use OCA\PettyCash\Domain\Expense\SheetTotals;
 use OCA\PettyCash\Domain\Expense\TransactionRevision;
 use OCA\PettyCash\Domain\Evidence\Evidence;
 use OCA\PettyCash\Domain\Shared\Enum\Role;
+use OCA\PettyCash\Domain\Shared\Enum\AuditEventType;
 use OCA\PettyCash\Domain\Workflow\Decision;
 use OCA\PettyCash\Domain\Workflow\WorkflowDecision;
 use OCA\PettyCash\Domain\Evidence\Repository\EvidenceRepository;
@@ -46,15 +48,76 @@ final readonly class TransactionPayloadFormatter
         private RoleAssignmentRepository $roleAssignmentRepository,
         private ExpenseSheetRepository $sheetRepository,
         private CurrentUser $currentUser,
-        private ExpenseTypeRepository $expenseTypeRepository
+        private ExpenseTypeRepository $expenseTypeRepository,
+        private AuditEventRepository $auditEventRepository
     ) {}
 
     /**
      * `TransactionSummary` — the queue and list shape.
      *
+     * Delegates to `summaryBatch()` so corrected/resubmitted status is resolved in one
+     * audit query regardless of call site. For a single transaction this is one query;
+     * for a queue of transactions it is one query for the whole batch (no N+1).
+     *
      * @return array<string, mixed>
      */
     public function summary(ExpenseTransaction $transaction): array
+    {
+        return $this->summaryBatch([$transaction])[0];
+    }
+
+    /**
+     * `TransactionSummary` for many transactions, resolving corrected/resubmitted status
+     * from the CORRECTED audit event in a single query (written only by
+     * `ResubmitCorrection::execute()` on successful resubmission).
+     *
+     * Revision number and supersedes references are insufficient — legacy draft edits created
+     * numbered revisions without any genuine correction cycle. The CORRECTED event is the
+     * authoritative proof of a completed correction-and-resubmission cycle.
+     *
+     * @param list<ExpenseTransaction> $transactions
+     * @return list<array<string, mixed>>
+     */
+    public function summaryBatch(array $transactions): array
+    {
+        if ($transactions === []) {
+            return [];
+        }
+
+        $ids = array_map(
+            static fn (ExpenseTransaction $t): int => $t->dbId,
+            $transactions
+        );
+        // Revision-specific classification: a transaction is corrected/resubmitted only when its
+        // current active revision carries a CORRECTED audit event (written only by
+        // ResubmitCorrection::execute() on successful resubmission). A legacy revision that was
+        // never resubmitted carries no such event, even if an earlier revision of the same
+        // transaction was corrected.
+        $correctedRevisionIds = array_flip(
+            $this->auditEventRepository->findRevisionIdsWithEventType(
+                AuditEventType::Corrected->value,
+                $ids
+            )
+        );
+
+        $result = [];
+        foreach ($transactions as $transaction) {
+            $isCorrectedAndResubmitted = $transaction->dbId !== null
+                && isset($correctedRevisionIds[$transaction->revision()->dbId]);
+            $result[] = $this->summaryArray($transaction, $isCorrectedAndResubmitted);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Shared formatting logic for `TransactionSummary`.
+     *
+     * @param bool $isCorrectedAndResubmitted authoritative corrected/resubmitted status;
+     *        false when no CORRECTED audit event is recorded for this transaction
+     * @return array<string, mixed>
+     */
+    private function summaryArray(ExpenseTransaction $transaction, bool $isCorrectedAndResubmitted): array
     {
         $decisions = $transaction->dbId === null
             ? []
@@ -90,6 +153,11 @@ final readonly class TransactionPayloadFormatter
             'evidenceRequired' => $this->evidenceRequired($transaction),
             'evidenceCount' => $evidenceCount,
             'version' => $transaction->lockVersion,
+            // Owner decision (2026-12-15): server-authoritative corrected/resubmitted classification,
+            // established by the CORRECTED audit event written only by
+            // ResubmitCorrection::execute(). Never derived from revision number, supersedes
+            // references, or latest decision alone. Optional and absent means unknown, not false.
+            'isCorrectedAndResubmitted' => $isCorrectedAndResubmitted,
         ];
     }
 
@@ -271,6 +339,11 @@ final readonly class TransactionPayloadFormatter
             'expenseType' => $this->expenseTypeSnapshot($revision),
             'createdBy' => $revision->createdBy ?? '',
             'createdAt' => $revision->createdAt?->format(\DateTimeInterface::ATOM),
+            // Additive (FR-012-087/D3): authoritative submission timestamp — recorded when the
+            // revision was activated (initial submission or resubmission), distinct from draft
+            // creation time (`createdAt`). Null for historical revisions submitted before this
+            // field existed; the frontend renders an honest-unavailable state.
+            'activatedAt' => $revision->activatedAt?->format(\DateTimeInterface::ATOM),
             'active' => $revision->isActive(),
         ];
     }

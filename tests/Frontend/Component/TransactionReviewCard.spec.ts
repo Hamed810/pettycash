@@ -92,21 +92,104 @@ describe('TransactionReviewCard corrected indicator (US3 T039)', () => {
 		})
 		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
 		expect(wrapper.find('[data-testid="transaction-card-corrected-badge"]').exists()).toBe(false)
-		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').exists()).toBe(false)
+		// Revision chip renders independently of corrected status
+		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').exists()).toBe(true)
+		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').text()).toContain('rev 1')
 	})
 
-	it('shows the corrected badge + revision chip for revision > 1', () => {
+	it('does not show the corrected badge for a high-numbered revision without a supersession link (legacy draft edit)', () => {
+		// ADR-008 / Feature 012: revision number > 1 alone is insufficient proof of correction.
+		// A legacy draft edit created revision 3 without superseding anything — not corrected.
 		const wrapper = mount(TransactionReviewCard, {
-			props: { transaction: baseTransaction({ activeRevision: { ...baseTransaction().activeRevision, number: 3 } }) }
+			props: {
+				transaction: baseTransaction({
+					activeRevision: {
+						...baseTransaction().activeRevision,
+						number: 3
+						// no supersedesRevisionId — not a genuine correction
+					}
+				})
+			}
 		})
-		const badge = wrapper.find('[data-testid="transaction-card-corrected"]')
-		expect(badge.exists()).toBe(true)
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="transaction-card-corrected-badge"]').exists()).toBe(false)
+	})
+
+	it('shows the corrected badge when isCorrectedAndResubmitted is true', () => {
+		// Authoritative server classification: CORRECTED audit event → isCorrectedAndResubmitted=true
+		const wrapper = mount(TransactionReviewCard, {
+			props: {
+				transaction: baseTransaction({
+					isCorrectedAndResubmitted: true,
+					activeRevision: { ...baseTransaction().activeRevision, number: 3 }
+				})
+			}
+		})
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(true)
 		expect(wrapper.find('[data-testid="transaction-card-corrected-badge"]').text()).toContain('Corrected / resubmitted')
 		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').text()).toContain('rev 3')
 	})
 
-	it('shows the corrected badge independently of which reviewer returned the transaction', () => {
+	it('does not show the corrected badge when isCorrectedAndResubmitted is false', () => {
+		const wrapper = mount(TransactionReviewCard, {
+			props: {
+				transaction: baseTransaction({
+					isCorrectedAndResubmitted: false,
+					activeRevision: { ...baseTransaction().activeRevision, number: 3 }
+				})
+			}
+		})
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="transaction-card-corrected-badge"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').text()).toContain('rev 3')
+	})
+
+	it('does not show the corrected badge when isCorrectedAndResubmitted is absent (unknown)', () => {
+		// Absent means unknown, not "initial submission" — badge is withheld honestly.
+		const wrapper = mount(TransactionReviewCard, {
+			props: {
+				transaction: baseTransaction({
+					activeRevision: { ...baseTransaction().activeRevision, number: 3 }
+				})
+			}
+		})
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="transaction-card-corrected-badge"]').exists()).toBe(false)
+	})
+
+	it('does not show the corrected badge for revision 1 (initial submission)', () => {
+		const wrapper = mount(TransactionReviewCard, {
+			props: { transaction: baseTransaction({ isCorrectedAndResubmitted: false, activeRevision: { ...baseTransaction().activeRevision, number: 1 } }) }
+		})
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="transaction-card-corrected-badge"]').exists()).toBe(false)
+		// Revision chip renders independently of corrected status
+		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').exists()).toBe(true)
+		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').text()).toContain('rev 1')
+	})
+
+	it('does not show the corrected badge for a high-numbered revision without correction history', () => {
+		// ADR-008 / Feature 012: revision number > 1 alone is insufficient proof of correction.
+		// A legacy draft edit created revision 3 without a CORRECTED audit event — not corrected.
+		const wrapper = mount(TransactionReviewCard, {
+			props: {
+				transaction: baseTransaction({
+					isCorrectedAndResubmitted: false,
+					activeRevision: {
+						...baseTransaction().activeRevision,
+						number: 3
+					}
+				})
+			}
+		})
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
+		expect(wrapper.find('[data-testid="transaction-card-corrected-badge"]').exists()).toBe(false)
+	})
+
+	it('does not show the corrected badge independently of which reviewer returned the transaction', () => {
+		// Corrected status comes from the CORRECTED audit event, not from the returning role.
 		const tx = baseTransaction({
+			isCorrectedAndResubmitted: false,
 			activeRevision: { ...baseTransaction().activeRevision, number: 2 },
 			latestDecision: {
 				id: 'dec-1',
@@ -118,23 +201,33 @@ describe('TransactionReviewCard corrected indicator (US3 T039)', () => {
 			}
 		})
 		const wrapper = mount(TransactionReviewCard, { props: { transaction: tx } })
-		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(true)
-		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').text()).toContain('rev 2')
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
 	})
 
 	it('does not replace the existing transaction status badge', () => {
 		const wrapper = mount(TransactionReviewCard, {
-			props: { transaction: baseTransaction({ activeRevision: { ...baseTransaction().activeRevision, number: 2 } }) }
+			props: {
+				transaction: baseTransaction({
+					isCorrectedAndResubmitted: false,
+					activeRevision: { ...baseTransaction().activeRevision, number: 2 }
+				})
+			}
 		})
 		expect(wrapper.find('[data-testid="transaction-card-status"]').exists()).toBe(true)
-		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(true)
-		// Both status and corrected badge are present — supplementary, not replacement
+		// Corrected badge is absent when not corrected
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
 	})
 
-	it('shows revision 2 as corrected', () => {
+	it('shows revision number chip without a corrected badge', () => {
 		const wrapper = mount(TransactionReviewCard, {
-			props: { transaction: baseTransaction({ activeRevision: { ...baseTransaction().activeRevision, number: 2 } }) }
+			props: {
+				transaction: baseTransaction({
+					isCorrectedAndResubmitted: false,
+					activeRevision: { ...baseTransaction().activeRevision, number: 2 }
+				})
+			}
 		})
 		expect(wrapper.find('[data-testid="transaction-card-revision-chip"]').text()).toContain('rev 2')
+		expect(wrapper.find('[data-testid="transaction-card-corrected"]').exists()).toBe(false)
 	})
 })

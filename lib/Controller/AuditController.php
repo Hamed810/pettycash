@@ -8,6 +8,7 @@ use OCA\PettyCash\Application\Audit\AuditQueryService;
 use OCA\PettyCash\Application\Port\CurrentUser;
 use OCA\PettyCash\Domain\Expense\TransactionRevision;
 use OCA\PettyCash\Domain\Audit\AuditEvent;
+use OCA\PettyCash\Domain\Evidence\Evidence;
 use OCA\PettyCash\Domain\Shared\PageBounds;
 use OCA\PettyCash\Infrastructure\Http\OcsErrorMapper;
 use OCA\PettyCash\Infrastructure\Http\TransactionPayloadFormatter;
@@ -42,7 +43,8 @@ class AuditController extends OCSController
     }
 
     /**
-     * List a transaction's immutable revisions, oldest first.
+     * List a transaction's immutable revisions, oldest first, with reconstructed
+     * historical evidence membership per revision.
      */
     #[NoAdminRequired]
     public function revisions(string $transactionId): DataResponse
@@ -55,8 +57,11 @@ class AuditController extends OCSController
                 return $this->ocsErrorMapper->notFound('Transaction not found');
             }
 
-            $revisions = $this->auditQueries->readRevisions($transaction);
-            $formatted = array_map([$this, 'formatRevision'], $revisions);
+            $revisions = $this->auditQueries->readRevisionsWithEvidence($transaction);
+            $formatted = array_map(
+                fn (array $entry): array => $this->formatRevisionWithEvidence($entry),
+                $revisions
+            );
             return new DataResponse($formatted);
         } catch (\Throwable $e) {
             return $this->ocsErrorMapper->map($e, null, ['publicId' => $transactionId]);
@@ -119,6 +124,37 @@ class AuditController extends OCSController
     private function formatRevision(TransactionRevision $rev): array
     {
         return $this->payloadFormatter->revision($rev);
+    }
+
+    /**
+     * Format a revision with its reconstructed historical evidence membership.
+     *
+     * Evidence is the per-revision historical membership reconstructed server-side —
+     * not the transaction's current evidence list. Each item carries its own
+     * active/inactive status and deactivation metadata, with `active` reflecting the
+     * state at the revision's submission time (not the current state).
+     *
+     * `evidence` is `null` when membership is unavailable (legacy revision without a
+     * submission timestamp), `[]` when confirmed empty, and non-empty when evidence
+     * existed at submission.
+     *
+     * @param array{revision: TransactionRevision, evidence: list<array{evidence: Evidence, activeAtSubmission: bool}>|null} $entry
+     */
+    private function formatRevisionWithEvidence(array $entry): array
+    {
+        $formatted = $this->formatRevision($entry['revision']);
+        if ($entry['evidence'] === null) {
+            $formatted['evidence'] = null;
+            return $formatted;
+        }
+        $formatted['evidence'] = array_map(
+            fn (array $item): array => array_merge(
+                $this->payloadFormatter->evidence($item['evidence']),
+                ['active' => $item['activeAtSubmission']]
+            ),
+            $entry['evidence']
+        );
+        return $formatted;
     }
 
     /** @param array<int, string> $revisionPublicIds */

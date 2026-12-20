@@ -6,5 +6,5 @@ interface DatabaseConnection
 {
     public function getDatabaseProvider(): string;
     public function getQueryBuilder(): object;
-    public function executeQuery(string $sql): object;
+    public function executeQuery(string $sql, array $params = []): object;
 }

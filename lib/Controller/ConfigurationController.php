@@ -18,6 +18,8 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
+use OCP\IDBConnection;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /**
  * The eleven `configuration#*` endpoints `appinfo/routes.php` already registers. T087.
@@ -99,7 +101,8 @@ class ConfigurationController extends OCSController
         private CurrentUser $currentUser,
         private AdministratorCheck $administrators,
         private OcsErrorMapper $ocsErrorMapper,
-        private ConfigurationPayloadFormatter $payload
+        private ConfigurationPayloadFormatter $payload,
+        private IDBConnection $connection
     ) {
         parent::__construct('pettycash', $request);
     }
@@ -126,14 +129,18 @@ class ConfigurationController extends OCSController
         ?string $name = null,
         ?int $minorUnit = null,
         ?bool $active = null,
+        ?string $changeReason = null,
         ?string $commandId = null
     ): DataResponse {
         $commandId = $this->commandId($commandId);
+
+        $changeReason = trim($changeReason ?? '');
 
         $fieldErrors = $this->fieldErrors([
             'code' => $this->missing($code),
             'name' => $this->missing($name),
             'active' => $active === null ? 'active is required' : '',
+            'changeReason' => $changeReason === '' ? 'changeReason is required' : '',
         ]);
 
         if ($minorUnit === null) {
@@ -153,7 +160,8 @@ class ConfigurationController extends OCSController
                     $code,
                     $name,
                     $minorUnit,
-                    (bool)$active
+                    (bool)$active,
+                    $changeReason
                 )),
                 Http::STATUS_CREATED,
             ],
@@ -170,15 +178,19 @@ class ConfigurationController extends OCSController
         ?int $minorUnit = null,
         ?bool $active = null,
         ?int $expectedVersion = null,
+        ?string $changeReason = null,
         ?string $commandId = null
     ): DataResponse {
         $commandId = $this->commandId($commandId);
+
+        $changeReason = trim($changeReason ?? '');
 
         $fieldErrors = $this->fieldErrors([
             'code' => $this->missing($code),
             'name' => $this->missing($name),
             'active' => $active === null ? 'active is required' : '',
             'expectedVersion' => $expectedVersion === null ? 'expectedVersion is required' : '',
+            'changeReason' => $changeReason === '' ? 'changeReason is required' : '',
         ]);
 
         if ($minorUnit < 0 || $minorUnit > 4) {
@@ -201,7 +213,8 @@ class ConfigurationController extends OCSController
                     $name,
                     $minorUnit,
                     (bool)$active,
-                    (int)$expectedVersion
+                    (int)$expectedVersion,
+                    $changeReason
                 )),
                 Http::STATUS_OK,
             ],
@@ -534,6 +547,210 @@ class ConfigurationController extends OCSController
         );
     }
 
+    // --- configuration audit (GAP-06) ---
+
+    #[NoAdminRequired]
+    public function audit(
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        ?string $entityType = null,
+        ?string $actor = null,
+        ?string $operation = null,
+        ?string $search = null,
+        ?int $page = null,
+        ?int $pageSize = null
+    ): DataResponse {
+        return $this->handle(function () use ($dateFrom, $dateTo, $entityType, $actor, $operation, $search, $page, $pageSize): array {
+            $uid = $this->requireUid();
+            if (!$this->administrators->isAdministrator($uid)) {
+                throw new \LogicException('Only an administrator may read the configuration audit');
+            }
+
+            $qb = $this->connection->getQueryBuilder();
+            $qb->select('*')
+                ->from('pettycash_configuration_audit');
+
+            if ($dateFrom !== null && $dateFrom !== '') {
+                $qb->andWhere($qb->expr()->gte('occurred_at', $dateFrom . ' 00:00:00'));
+            }
+            if ($dateTo !== null && $dateTo !== '') {
+                $qb->andWhere($qb->expr()->lte('occurred_at', $dateTo . ' 23:59:59'));
+            }
+            if ($entityType !== null && $entityType !== '' && $entityType !== 'all') {
+                $qb->andWhere($qb->expr()->eq('entity_type', $entityType));
+            }
+            if ($actor !== null && $actor !== '') {
+                $qb->andWhere($qb->expr()->like('actor_uid', '%' . $actor . '%'));
+            }
+            if ($operation !== null && $operation !== '' && $operation !== 'all') {
+                $qb->andWhere($qb->expr()->eq('event_type', $operation));
+            }
+            if ($search !== null && $search !== '') {
+                $qb->andWhere($qb->expr()->orX(
+                    $qb->expr()->like('actor_uid', '%' . $search . '%'),
+                    $qb->expr()->like('entity_id', '%' . $search . '%')
+                ));
+            }
+
+            $qb->addOrderBy('occurred_at', 'DESC')
+                ->addOrderBy('id', 'DESC');
+
+            $p = $page ?? 1;
+            $ps = $pageSize ?? 25;
+            if ($p < 1) $p = 1;
+            if ($ps < 1 || $ps > 100) $ps = 25;
+
+            $qb->setFirstResult(($p - 1) * $ps)
+                ->setMaxResults($ps);
+
+            $rows = $qb->executeQuery()->fetchAllAssociative();
+
+            // Count total
+            $countQb = $this->connection->getQueryBuilder();
+            $countQb->select($countQb->func()->count('*', 'audit_count'))
+                ->from('pettycash_configuration_audit');
+            // Re-apply same filters
+            if ($dateFrom !== null && $dateFrom !== '') {
+                $countQb->andWhere($countQb->expr()->gte('occurred_at', $dateFrom . ' 00:00:00'));
+            }
+            if ($dateTo !== null && $dateTo !== '') {
+                $countQb->andWhere($countQb->expr()->lte('occurred_at', $dateTo . ' 23:59:59'));
+            }
+            if ($entityType !== null && $entityType !== '' && $entityType !== 'all') {
+                $countQb->andWhere($countQb->expr()->eq('entity_type', $entityType));
+            }
+            if ($actor !== null && $actor !== '') {
+                $countQb->andWhere($countQb->expr()->like('actor_uid', '%' . $actor . '%'));
+            }
+            if ($operation !== null && $operation !== '' && $operation !== 'all') {
+                $countQb->andWhere($countQb->expr()->eq('event_type', $operation));
+            }
+            if ($search !== null && $search !== '') {
+                $countQb->andWhere($countQb->expr()->orX(
+                    $countQb->expr()->like('actor_uid', '%' . $search . '%'),
+                    $countQb->expr()->like('entity_id', '%' . $search . '%')
+                ));
+            }
+            $total = (int) $countQb->executeQuery()->fetchOne();
+
+            $items = array_map(fn (array $row): array => [
+                'id' => $row['public_id'] ?? $row['id'] ?? '',
+                'occurredAt' => $row['occurred_at'] ?? '',
+                'actorIdentity' => $row['actor_uid'] ?? '',
+                'actorRole' => $row['actor_role'] ?? '',
+                'entityType' => $row['entity_type'] ?? '',
+                'entityIdentity' => $row['entity_id'] ?? '',
+                'operation' => $row['event_type'] ?? '',
+                'explanation' => $row['explanation'] ?? null,
+                'previousValue' => json_decode($row['before_json'] ?? '[]', true) ?? [],
+                'newValue' => json_decode($row['after_json'] ?? '[]', true) ?? [],
+            ], $rows);
+
+            return [
+                [
+                    'items' => $items,
+                    'page' => $p,
+                    'pageSize' => $ps,
+                    'total' => $total,
+                ],
+                Http::STATUS_OK,
+            ];
+        });
+    }
+    // --- configuration overview (GAP-10) ---
+
+    #[NoAdminRequired]
+    public function overview(): DataResponse
+    {
+        return $this->handle(function (): array {
+            $uid = $this->requireUid();
+            if (!$this->administrators->isAdministrator($uid)) {
+                throw new \LogicException('Only an administrator may read the configuration overview');
+            }
+
+            $centers = $this->costCenterService->listValidOnForCaller($uid, null, 1, 1000);
+            $assignments = $this->financeAssignmentService->listForCaller($uid);
+            $types = $this->expenseTypeService->listActiveForCaller($uid, null, 1, 1000);
+            $currencies = $this->currencyService->listForCaller($uid, null, 1, 1000);
+
+            $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+            $today = $now->format('Y-m-d');
+            $thirtyDays = (clone $now)->modify('+30 days');
+
+            // BUG-014-07: count the complete dataset, not a single paged page (pageSize is clamped to 100).
+            $qb = $this->connection->getQueryBuilder();
+            $activeCostCenters = (int) $qb->select($qb->func()->count('*'))
+                ->from('pettycash_cost_centers')
+                ->where($qb->expr()->eq('active', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
+                ->andWhere($qb->expr()->lte('valid_from', $qb->createNamedParameter($today)))
+                ->andWhere($qb->expr()->orX(
+                    $qb->expr()->isNull('valid_to'),
+                    $qb->expr()->gte('valid_to', $qb->createNamedParameter($today))
+                ))
+                ->executeQuery()->fetchOne();
+            $attentionItems = [];
+
+            $validFinanceManagers = 0;
+            foreach ($assignments as $a) {
+                $validFrom = $a->validFrom instanceof \DateTimeImmutable ? $a->validFrom : new \DateTimeImmutable($a->validFrom);
+                $validTo = $a->validTo ? ($a->validTo instanceof \DateTimeImmutable ? $a->validTo : new \DateTimeImmutable($a->validTo)) : null;
+                if ($validFrom <= $now && ($validTo === null || $validTo >= $now)) {
+                    if ($a->active) $validFinanceManagers++;
+                }
+            }
+
+            $countQb = $this->connection->getQueryBuilder();
+            $activeExpenseTypes = (int) $countQb->select($countQb->func()->count('*'))
+                ->from('pettycash_expense_types')
+                ->where($countQb->expr()->eq('active', $countQb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
+                ->executeQuery()->fetchOne();
+            $countQb = $this->connection->getQueryBuilder();
+            $activeCurrencies = (int) $countQb->select($countQb->func()->count('*'))
+                ->from('pettycash_currencies')
+                ->where($countQb->expr()->eq('active', $countQb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
+                ->executeQuery()->fetchOne();
+
+            // BUG-014-08: account holders are unique holders, not account rows.
+            $countQb = $this->connection->getQueryBuilder();
+            $accountHolders = (int) $countQb->select($countQb->createFunction('COUNT(DISTINCT user_uid)'))
+                ->from('pettycash_accounts')
+                ->executeQuery()->fetchOne();
+
+            $countQb = $this->connection->getQueryBuilder();
+            $activeAccounts = (int) $countQb->select($countQb->func()->count('*'))
+                ->from('pettycash_accounts')
+                ->where($countQb->expr()->eq('active', $countQb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
+                ->executeQuery()->fetchOne();
+            $countQb = $this->connection->getQueryBuilder();
+            $inactiveAccounts = (int) $countQb->select($countQb->func()->count('*'))
+                ->from('pettycash_accounts')
+                ->where($countQb->expr()->eq('active', $countQb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL)))
+                ->executeQuery()->fetchOne();
+
+            $thirtyDaysAgo = $now->modify('-30 days')->format('Y-m-d H:i:s');
+            $countQb = $this->connection->getQueryBuilder();
+            $recentChanges = (int) $countQb->select($countQb->func()->count('*'))
+                ->from('pettycash_configuration_audit')
+                ->where($countQb->expr()->gte('occurred_at', $countQb->createNamedParameter($thirtyDaysAgo)))
+                ->executeQuery()->fetchOne();
+
+            return [
+                [
+                    'activeCostCenters' => $activeCostCenters,
+                    'validFinanceManagers' => $validFinanceManagers,
+                    'activeExpenseTypes' => $activeExpenseTypes,
+                    'activeCurrencies' => $activeCurrencies,
+                    'accountHolders' => $accountHolders,
+                    'activeAccounts' => $activeAccounts,
+                    'inactiveAccounts' => $inactiveAccounts,
+                    'recentChanges' => $recentChanges,
+                    'attentionItems' => array_values($attentionItems),
+                ],
+                Http::STATUS_OK,
+            ];
+        });
+    }
+
     // --- shared plumbing ---
 
     /**
@@ -735,5 +952,92 @@ class ConfigurationController extends OCSController
     private function validation(string $message, ?string $commandId, array $fieldErrors): DataResponse
     {
         return $this->ocsErrorMapper->validation($message, $commandId === '' ? null : $commandId, $fieldErrors);
+    }
+
+    /**
+     * Administrator-scoped account directory for native settings.
+     *
+     * Lists every petty-cash account in the system, unlike `account#index` which returns only the
+     * caller's own accounts. Intended for the Feature 014 native settings "Petty Cash Accounts"
+     * section, which is an administrator configuration read.
+     */
+    public function accounts(
+        ?string $search = null,
+        ?string $currency = null,
+        ?string $status = null,
+        int $page = 1,
+        int $pageSize = 25
+    ): DataResponse {
+        return $this->handle(function () use ($search, $currency, $status, $page, $pageSize): array {
+            $uid = $this->requireUid();
+            if (!$this->administrators->isAdministrator($uid)) {
+                throw new \LogicException('Only an administrator may list the account directory');
+            }
+
+            $qb = $this->connection->getQueryBuilder();
+            $qb->select('a.id', 'a.public_id', 'a.user_uid', 'a.currency_id', 'a.balance_minor', 'a.active', 'a.created_at', 'a.lock_version', 'c.code AS currency_code', 'c.name AS currency_name', 'c.minor_unit AS currency_minor_unit')
+                ->from('pettycash_accounts', 'a')
+                ->leftJoin('a', 'pettycash_currencies', 'c', 'a.currency_id = c.id');
+
+            if ($search !== null && trim($search) !== '') {
+                $like = '%' . trim($search) . '%';
+                $qb->andWhere($qb->expr()->orX(
+                    $qb->expr()->like('user_uid', $qb->expr()->literal($like)),
+                    $qb->expr()->like('public_id', $qb->expr()->literal($like))
+                ));
+            }
+
+            if ($status !== null && trim($status) !== '') {
+                $isActive = trim($status) === 'active';
+                $qb->andWhere($qb->expr()->eq('active', $qb->expr()->literal($isActive ? 1 : 0)));
+            }
+
+            $allRows = $qb->executeQuery()->fetchAllAssociative();
+            $total = count($allRows);
+
+            // Currency filter applied in PHP (requires join)
+            if ($currency !== null && trim($currency) !== '') {
+                $currencyCode = trim($currency);
+                $currQb = $this->connection->getQueryBuilder();
+                $currQb->select('id', 'code')
+                    ->from('pettycash_currencies')
+                    ->where($currQb->expr()->eq('code', $currQb->expr()->literal($currencyCode)));
+                $currencyRow = $currQb->executeQuery()->fetchAssociative();
+                $currencyId = $currencyRow ? (int) $currencyRow['id'] : null;
+                if ($currencyId !== null) {
+                    $allRows = array_values(array_filter($allRows, fn (array $row) => (int) $row['currency_id'] === $currencyId));
+                    $total = count($allRows);
+                    $offset = ($page - 1) * $pageSize;
+                    $rows = array_slice($allRows, $offset, $pageSize);
+                } else {
+                    $rows = [];
+                }
+            } else {
+                $offset = ($page - 1) * $pageSize;
+                $rows = array_slice($allRows, $offset, $pageSize);
+            }
+
+            $items = array_map(fn (array $row): array => [
+                'id' => $row['public_id'],
+                'holder' => $row['user_uid'],
+                'currency' => $row['currency_code'] ?? '',
+                'currencyName' => $row['currency_name'] ?? '',
+                'balance' => (int) $row['balance_minor'],
+                'minorUnit' => (int) ($row['currency_minor_unit'] ?? 0),
+                'active' => (bool) $row['active'],
+                'version' => (int) $row['lock_version'],
+                'createdAt' => null,
+            ], $rows);
+
+            return [
+                [
+                    'items' => $items,
+                    'page' => $page,
+                    'pageSize' => $pageSize,
+                    'total' => $total,
+                ],
+                Http::STATUS_OK,
+            ];
+        });
     }
 }

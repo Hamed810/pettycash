@@ -51,6 +51,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseSheetRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTransactionRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryTransactionRevisionRepository;
 use OCA\PettyCash\Tests\TestContainerAccessor;
+use OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock;
 use PHPUnit\Framework\TestCase;
 
 final class SheetSubmissionTest extends TestCase
@@ -345,12 +346,16 @@ $revision = TransactionRevision::draft(
         // Then: The sheet should be submitted
         self::assertEquals(\OCA\PettyCash\Domain\Workflow\SheetStatus::CostCenter, $submittedSheet->status);
         self::assertNotNull($submittedSheet->firstSubmittedAt);
-        
-        // And: An audit event should be created
-        $auditRepo = new \OCA\PettyCash\Tests\TestDoubles\InMemoryAuditEventRepository();
-        // Note: In a real implementation, the audit writer would have appended the event
-        // For this test, we verify the service executes without error
-        self::assertTrue(true);
+
+        // And: A REVISION_CREATED event should be recorded for the transaction's revision 1
+        // at the submission stage (ADR-008)
+        $auditRepo = $container->query(\OCA\PettyCash\Domain\Audit\Repository\AuditEventRepository::class);
+        $events = $auditRepo->findByTransactionId($tx->dbId);
+        $revisionCreated = array_values(array_filter($events, static fn($e) => $e->eventType === 'REVISION_CREATED'));
+        self::assertCount(1, $revisionCreated, 'first submission must record exactly one REVISION_CREATED event');
+        self::assertSame(\OCA\PettyCash\Domain\Workflow\WorkflowStage::CostCenter->value, $revisionCreated[0]->stage, 'REVISION_CREATED is at the submission stage');
+        $after = json_decode($revisionCreated[0]->afterJson, true);
+        self::assertSame(1, $after['revision_number'] ?? null, 'REVISION_CREATED is for revision 1');
     }
 
     public function testSubmitSheetServiceRoutesTransactionsToCostCenterQueues(): void
@@ -405,7 +410,8 @@ $revision = TransactionRevision::draft(
             $container->query(\OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository::class),
             $container->query(\OCA\PettyCash\Domain\Expense\Repository\ExpenseTransactionRepository::class),
             $container->query(\OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository::class),
-            $container->query(\OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository::class)
+            $container->query(\OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository::class),
+            $container->query(\OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock::class)
         );
         
         $commandId = 'test-command-' . \OCA\PettyCash\Domain\Shared\Uuid::random();
@@ -491,7 +497,8 @@ $revision = TransactionRevision::draft(
             $container->query(\OCA\PettyCash\Domain\Configuration\Repository\CostCenterRepository::class),
             $spy,
             $container->query(\OCA\PettyCash\Domain\Configuration\Repository\RoleAssignmentRepository::class),
-            $container->query(\OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository::class)
+            $container->query(\OCA\PettyCash\Domain\Configuration\Repository\ExpenseTypeRepository::class),
+            $container->query(\OCA\PettyCash\Application\ResetSeed\SharedAdvisoryLock::class)
         );
 
         $commandId = 'test-command-' . \OCA\PettyCash\Domain\Shared\Uuid::random();

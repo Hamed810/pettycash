@@ -127,4 +127,15 @@ final class InMemoryEvidenceRepository implements \OCA\PettyCash\Domain\Evidence
             unset($this->evidence[$evidence->dbId]);
         }
     }
+
+    /** @return list<Evidence> */
+    public function findAll(): array
+    {
+        return array_values($this->evidence);
+    }
+
+    public function countAll(): int
+    {
+        return count($this->evidence);
+    }
 }

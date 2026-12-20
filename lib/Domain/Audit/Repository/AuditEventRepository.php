@@ -89,5 +89,35 @@ interface AuditEventRepository
      */
     public function findChargeEntityIdsForActor(string $actorUid, array $aggregateMovementIds): array;
 
+    /**
+     * The transaction IDs from the given set that have at least one event of the given type.
+     *
+     * Used to establish authoritative classification: a transaction is corrected/resubmitted
+     * iff it has a `CORRECTED` audit event, written only by `ResubmitCorrection::execute()` on
+     * successful resubmission. Revision number and supersedes references are insufficient —
+     * legacy draft edits created numbered revisions (and supersedes links) without any genuine
+     * correction cycle.
+     *
+     * @param list<int> $transactionIds transaction surrogate IDs
+     * @return list<int> the subset of `$transactionIds` that have an event of type `$eventType`
+     */
+    public function findTransactionIdsWithEventType(string $eventType, array $transactionIds): array;
+
+    /**
+     * The revision IDs, among the given transactions, that have at least one event of the given type.
+     *
+     * This is the revision-specific form of `findTransactionIdsWithEventType()`: it associates
+     * each CORRECTED event with both the transaction identity and the relevant official revision
+     * identity (`revision_id`), so a transaction's `isCorrectedAndResubmitted` is true only when
+     * its current active revision carries a CORRECTED event. A legacy revision that was never
+     * resubmitted carries no such event, even if an earlier revision of the same transaction was
+     * corrected.
+     *
+     * @param list<int> $transactionIds transaction surrogate IDs
+     * @return list<int> revision IDs (surrogate keys) that have an event of type `$eventType`,
+     *         scoped to the given transactions
+     */
+    public function findRevisionIdsWithEventType(string $eventType, array $transactionIds): array;
+
     public function save(AuditEvent $event): void;
 }

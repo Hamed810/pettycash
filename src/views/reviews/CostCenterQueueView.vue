@@ -33,9 +33,9 @@
 			</div>
 
 			<div v-else-if="error" class="queue-state" data-testid="error">
-				<NcIconSvgWrapper :path="mdiAlertCircle" :size="44" class="queue-state__icon--error" />
-				<p>{{ error }}</p>
-				<NcButton data-testid="retry-btn" @click="refresh">
+			<NcIconSvgWrapper :path="mdiAlertCircle" :size="44" class="queue-state__icon--error" />
+			<p>{{ t('pettycash', error.startsWith('pettycash.') ? error.slice(10) : error) }}</p>
+			<NcButton data-testid="retry-btn" @click="refresh">
 					{{ t('pettycash', 'common.retry') }}
 				</NcButton>
 			</div>
@@ -281,14 +281,16 @@
 					<p>{{ t('pettycash', 'reviews.quickReview.loading') }}</p>
 				</div>
 
-				<!-- One unavailable sheet must not read as an empty one: the failure states stay distinct. -->
-				<div v-else-if="openSheetItem && !sheetReview(openSheetItem)" class="cc-review-state cc-review-state--unavailable" data-testid="sheet-details-modal-unavailable">
-					<NcIconSvgWrapper :path="mdiAlertCircle" :size="28" class="queue-state__icon--warning" />
-					<p>{{ t('pettycash', 'reviews.quickReview.detailsUnavailable') }}</p>
-					<p class="cc-review-note">{{ t('pettycash', 'reviews.quickReview.fallbackNote') }}</p>
-				</div>
+				<!-- When the sheet is open and the detail read has settled: show the panel. The
+				     unavailable-detail warning and the fallback transaction cards are shown together
+				     so a failed detail read never reads as an empty queue (B03). -->
+				<div v-else-if="openSheetItem" class="cc-review-panel">
+					<div v-if="!sheetReview(openSheetItem)" class="cc-review-state cc-review-state--unavailable" data-testid="sheet-details-modal-unavailable">
+						<NcIconSvgWrapper :path="mdiAlertCircle" :size="28" class="queue-state__icon--warning" />
+						<p>{{ t('pettycash', 'reviews.quickReview.detailsUnavailable') }}</p>
+						<p class="cc-review-note">{{ t('pettycash', 'reviews.quickReview.fallbackNote') }}</p>
+					</div>
 
-				<template v-else-if="openSheetItem">
 					<ul class="cc-transactions" data-testid="transaction-review-cards">
 						<li
 							v-for="transaction in filteredPanelTransactions(openSheetItem, activeFilter)"
@@ -310,14 +312,8 @@
 								:stage-decisions="stageDecisionsFor(transaction)"
 								:allowed-actions="transactionDetail(transaction.id)?.allowedActions ?? null"
 								:busy="submittingTransactionId === transaction.id"
-								:show-actions="transaction.managerState === 'AWAITING_MANAGER_DECISION'"
-								expandable
-								:expanded="expandedTransactionId === transaction.id"
-								:detail="expandedDetail"
-								:detail-read-state="expandedReadState"
-								:detail-sheet="expandedSheet"
-								:detail-stage="inlineStage"
-								@toggle-expand="toggleExpansion"
+										:show-actions="transaction.managerState === 'AWAITING_MANAGER_DECISION'"
+										@open-details="(transactionId) => openTransactionDetailModal(transactionId)"
 								@open-preview="(evidenceId) => openPreviewFromCard(transaction, evidenceId)"
 								@decide="(kind) => openConfirm(transaction, kind)"
 							/>
@@ -327,7 +323,7 @@
 					<p v-if="filteredPanelTransactions(openSheetItem, activeFilter).length === 0" class="cc-review-note" data-testid="sheet-details-modal-no-transactions">
 						{{ t('pettycash', 'reviews.quickReview.noTransactions') }}
 					</p>
-				</template>
+				</div>
 			</template>
 
 			<!--
@@ -409,6 +405,11 @@
 				/>
 			</template>
 		</SheetDetailsModal>
+
+		<TransactionDetailsModal
+			v-model:open="modalOpen"
+			:transaction-id="modalTransactionId!"
+			:transparent-scrim="true" />
 	</div>
 </template>
 
@@ -429,11 +430,11 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import DecisionConfirmation from '@/components/review/DecisionConfirmation.vue'
 import TransactionReviewCard, { type TransactionReviewCardStageDecisions } from '@/components/review/TransactionReviewCard.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import SheetApprovalsSummary from '@/components/review/SheetApprovalsSummary.vue'
 import SheetDetailsModal, { type SheetDetailsModalAdapter } from '@/components/review/SheetDetailsModal.vue'
 import CompactIdentifier from '@/components/review/CompactIdentifier.vue'
 import CompactSheetIdentity from '@/components/review/CompactSheetIdentity.vue'
-import type { TransactionInlineDetailStageConfig } from '@/components/review/TransactionInlineDetail.vue'
 import ResponsiveTable from '@/components/shared/ResponsiveTable.vue'
 import StatusBadge from '@/components/shared/StatusBadge.vue'
 import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
@@ -464,7 +465,7 @@ import {
 	type SheetAmountTotal,
 	type SheetQueueItem,
 } from '@/composables/useSheetQueue'
-import type { AllowedActions, Decision, DecisionResult, DecisionValue, Evidence, ManagerSheetReview, ManagerSheetSummary, ManagerTransactionReadState, ManagerTransactionSummary, Money, TransactionDetail, TransactionSummary } from '@/types/api'
+import type { AllowedActions, Decision, DecisionResult, DecisionValue, Evidence, ManagerSheetReview, ManagerSheetSummary, ManagerTransactionState, ManagerTransactionSummary, Money, TransactionDetail, TransactionSummary } from '@/types/api'
 
 type SheetTab = 'all' | 'pending' | 'completed'
 type DetailState = 'pending' | 'loaded' | 'failed'
@@ -1002,9 +1003,9 @@ function sheetReturnedCount(sheet: SheetQueueItem): number {
 		const transactions = panelTransactions(sheet)
 		if (activeFilter === 'all') return transactions
 		if (activeFilter === 'initial') {
-			return transactions.filter((tx) => (tx.activeRevision?.number ?? 1) === 1)
+			return transactions.filter((tx) => tx.isCorrectedAndResubmitted === false)
 		}
-		return transactions.filter((tx) => (tx.activeRevision?.number ?? 1) > 1)
+		return transactions.filter((tx) => tx.isCorrectedAndResubmitted === true)
 	}
 
 function openTransaction(transactionId: string): void {
@@ -1034,8 +1035,10 @@ const activeOverlay = ref<OverlayState>('none')
 const previewTransactionId = ref('')
 const previewIndex = ref(0)
 
-/** The one Inline Expanded Transaction (UXC-V2-09); `null` collapses every card. */
-const expandedTransactionId = ref<string | null>(null)
+/** Zero or one transaction opened in the shared Transaction Details Modal above the sheet. */
+const modalTransactionId = ref<string | null>(null)
+const modalOpen = ref(false)
+const restoreFocusTarget = ref<HTMLElement | null>(null)
 
 const confirmTransaction = ref<ConfirmSnapshot | null>(null)
 const confirmDecision = ref<DecisionValue | null>(null)
@@ -1046,7 +1049,6 @@ const confirmAllowedActions = ref<AllowedActions | undefined>(undefined)
 const submittingTransactionId = ref<string | null>(null)
 
 const managerTransactionDetails = computed(() => reviewsStore.managerTransactionDetails)
-const managerTransactionReads = computed(() => reviewsStore.managerTransactionReads)
 
 function transactionDetail(transactionId: string): TransactionDetail | null {
 	return managerTransactionDetails.value[transactionId] ?? null
@@ -1100,57 +1102,26 @@ function closeOverlay(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Inline Expanded Transaction (UXC-V2-09): the drawer's detail surface now lives
-// inside the card's disclosure. Exactly one transaction is expanded at a time
-// because this view owns the single `expandedTransactionId`; the card only renders
-// what it is told. Escape/focus lifecycle belongs to the shared card.
+// Transaction Details Modal (approved amendment): opens above the Sheet Details Modal,
+// presents one transaction's full detail, and restores focus to the invoking control on close.
 // ---------------------------------------------------------------------------
 
-/** Zero or one expanded transaction; toggling the same card collapses it. */
-function toggleExpansion(transactionId: string): void {
-	const next = expandedTransactionId.value === transactionId ? null : transactionId
-	expandedTransactionId.value = next
-	if (next !== null) void ensureTransactionDetail(next)
+/** Open the transaction-detail modal for one transaction, remembering the focus target to restore. */
+function openTransactionDetailModal(transactionId: string): void {
+	restoreFocusTarget.value = document.activeElement instanceof HTMLElement ? document.activeElement : null
+	modalTransactionId.value = transactionId
+	modalOpen.value = true
 }
 
-const expandedDetail = computed<TransactionDetail | null>(() =>
-	expandedTransactionId.value !== null ? transactionDetail(expandedTransactionId.value) : null)
+/** Close the modal and restore focus to the invoking transaction control. */
+function closeModal(): void {
+	modalOpen.value = false
+	modalTransactionId.value = null
+	void nextTick(() => restoreFocusTarget.value?.focus())
+	restoreFocusTarget.value = null
+}
 
-const expandedReadState = computed<ManagerTransactionReadState>(() =>
-	expandedTransactionId.value !== null
-		? managerTransactionReads.value[expandedTransactionId.value] ?? 'loading'
-		: 'loading')
-
-/** The sheet header facts for the expanded details; the read answers them honestly or not at all. */
-const expandedSheet = computed<ManagerSheetSummary | null>(() => {
-	const sheetId = expandedTransactionId.value !== null
-		? findManagerTransaction(expandedTransactionId.value)?.sheet.sheetId
-		: undefined
-	return sheetId !== undefined && sheetId !== '' ? managerSheetReviews.value[sheetId]?.sheet ?? null : null
-})
-
-/**
- * The current stage's action surface for the expanded proximity row (UXC-6-03): offered while the
- * transaction still awaits this manager's decision; withheld once decided or returned. Which kinds
- * the server actually grants is gated inside the shared decide row from `allowedActions` — this
- * config adds no rule.
- */
-const inlineStage = computed<TransactionInlineDetailStageConfig | null>(() => {
-	if (expandedDetail.value === null) return null
-	const manager = expandedTransactionId.value !== null
-		? findManagerTransaction(expandedTransactionId.value)?.transaction ?? null
-		: null
-	if (manager && manager.managerState !== 'AWAITING_MANAGER_DECISION') {
-		return { actionsVisible: false, actions: [] }
-	}
-	return { actionsVisible: true, actions: ['REJECT', 'RETURN', 'APPROVE'] }
-})
-
-/**
- * Opens the preview from a card tile. The evidence set lives in the per-transaction detail, so a
- * tile on a card whose read failed cannot open an empty overlay: the read runs first and a failure
- * expands the transaction, whose inline region shows the honest read state.
- */
+/** Open the evidence preview for one document of the modal's transaction. */
 async function openPreviewFromCard(transaction: ManagerTransactionSummary, evidenceId: string): Promise<void> {
 	const detail = await ensureTransactionDetail(transaction.id)
 	const index = detail?.evidence.findIndex((item) => item.id === evidenceId) ?? -1
@@ -1160,7 +1131,7 @@ async function openPreviewFromCard(transaction: ManagerTransactionSummary, evide
 		activeOverlay.value = 'preview'
 		return
 	}
-	expandedTransactionId.value = transaction.id
+	openTransactionDetailModal(transaction.id)
 }
 
 function navigatePreview(index: number): void {
@@ -1253,8 +1224,8 @@ function stageDecisionsFor(transaction: ManagerTransactionSummary): TransactionR
 watch(
 	() => openSheetItem.value !== null ? panelTransactions(openSheetItem.value).map((transaction) => transaction.id) : [],
 	(ids) => {
-		if (expandedTransactionId.value !== null && !ids.includes(expandedTransactionId.value)) {
-			expandedTransactionId.value = null
+		if (modalTransactionId.value !== null && !ids.includes(modalTransactionId.value)) {
+			closeModal()
 		}
 	}
 )
@@ -1267,7 +1238,7 @@ watch(
 	([open]) => {
 		if (open) {
 			activeOverlay.value = 'none'
-			expandedTransactionId.value = null
+			closeModal()
 			previewTransactionId.value = ''
 			previewIndex.value = 0
 			submittingTransactionId.value = null
@@ -1289,9 +1260,9 @@ async function openConfirmForTransaction(transactionId: string, kind: DecisionVa
 	const detail = await ensureTransactionDetail(transactionId)
 	if (detail === null) {
 		// Without the detail there is neither a version to be optimistic against nor a capability
-		// grant to honour — the inline expansion says what happened instead of a modal that cannot
+		// grant to honour — the modal says what happened instead of a confirmation that cannot
 		// submit.
-		expandedTransactionId.value = transactionId
+		openTransactionDetailModal(transactionId)
 		return
 	}
 
@@ -1313,11 +1284,11 @@ async function openConfirmForTransaction(transactionId: string, kind: DecisionVa
 }
 
 /**
- * Decision recorded: close the confirmation, collapse the expansion (the deterministic post-decision
- * presentation), refresh the sheet read (progress counts and the
+ * Decision recorded: close the confirmation, close the transaction-detail modal (the
+ * deterministic post-decision presentation), refresh the sheet read (progress counts and the
  * card's decided state come from the server, not from a client-side patch), drop the now-stale per-
- * transaction detail, and re-read it in the background so the card keeps its evidence row and the
- * expansion its history. The toast words come from the approved mockup's completion state.
+ * transaction detail, and re-read it in the background so the card keeps its evidence row. The
+ * toast words come from the approved mockup's completion state.
  */
 async function onDecided(result: DecisionResult): Promise<void> {
 	const transactionId = confirmTransaction.value?.id ?? result.transaction.id
@@ -1325,7 +1296,7 @@ async function onDecided(result: DecisionResult): Promise<void> {
 
 	activeOverlay.value = 'none'
 	submittingTransactionId.value = null
-	expandedTransactionId.value = null
+	closeModal()
 	reviewsStore.clearManagerTransactionDetail(transactionId)
 
 	void (async () => {
@@ -1671,7 +1642,7 @@ function queueCell(item: TransactionSummary, column: QueueColumn): VNode | strin
 .senior-queue-tabs__tab--active {
 	border-color: var(--color-primary);
 	background-color: var(--color-primary-light, var(--color-primary));
-	color: var(--color-primary-text);
+	color: var(--color-text-maxcontrast);
 }
 
 .senior-queue-no-results {
