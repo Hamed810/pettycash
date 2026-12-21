@@ -42,10 +42,10 @@ function mayLeave(): boolean {
 	return true
 }
 
-async function navigate(section: SettingsSection): Promise<void> {
+async function navigate(section: string): Promise<void> {
 	if (section !== activeSection.value) {
 		if (!mayLeave()) return
-		activeSection.value = section
+		activeSection.value = section as SettingsSection
 	}
 	await nextTick()
 	heading.value?.focus({ preventScroll: true })
