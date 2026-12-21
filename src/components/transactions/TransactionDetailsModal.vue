@@ -204,11 +204,11 @@ const historicalRevisionCount = computed<number>(() => {
 			</header>
 
 			<div class="transaction-details-modal__summary" data-test="transaction-details-modal-summary">
-				<div class="transaction-details-modal__summary-item" data-test="summary-transaction-title">
-					<strong>{{ t('pettycash', 'transactions.transactionTitle') }}</strong>
-					<span>{{ sheetTitle ?? t('pettycash', 'common.notProvided') }}</span>
-				</div>
-				<div class="transaction-details-modal__summary-item" data-test="summary-associated-sheet">
+			<div class="transaction-details-modal__summary-item" data-test="summary-transaction-title">
+				<strong>{{ t('pettycash', 'transactions.transactionTitle') }}</strong>
+				<span>{{ sheetTitle ?? t('pettycash', 'common.notProvided') }}</span>
+			</div>
+			<div class="transaction-details-modal__summary-item" data-test="summary-associated-sheet">
 					<strong>{{ t('pettycash', 'transactions.associatedSheet') }}</strong>
 					<span>{{ sheetTitle ?? t('pettycash', 'common.notProvided') }}</span>
 				</div>

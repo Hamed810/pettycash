@@ -15,20 +15,27 @@ import { test, expect, type Page } from '@playwright/test'
 import {
 	assertNoHorizontalScroll,
 	commandId,
-	correctAndResubmit,
 	createSheet,
+	data,
 	decide,
+	referenceData,
 	setDarkTheme,
 	setLanguage,
-	shot,
 	submitSheet,
 	transactionDetail,
+	uploadEvidence,
+	deactivateEvidence,
 	hardNavigate,
 	ocs,
 	restoreEnglish,
 } from './012-helpers'
+import { join } from 'node:path'
 
-const SCREENSHOT_DIR = 'artifacts/visual-review/012-us5/iteration-1'
+const SCREENSHOT_DIR = 'artifacts/visual-review/012-us5/ui-convergence'
+
+async function shot(page: Page, _task: string, name: string): Promise<void> {
+	await page.screenshot({ path: join(SCREENSHOT_DIR, `${name}.png`), fullPage: false })
+}
 
 async function openSharedModal(page: Page): Promise<void> {
 	// Entry points expose a "View details" button that opens the shared modal.
@@ -71,8 +78,8 @@ test.describe('T084 — Shared Transaction Details Modal (US5)', () => {
 		// Open shared modal
 		await openSharedModal(page)
 
-		// Header fields
-		await expect(page.locator('[data-test="summary-transaction-id"]')).toContainText(txId)
+		// Header fields — the identifier appears once, in the shared header.
+		await expect(page.locator('[data-test="transaction-details-modal-id"]')).toContainText(txId)
 		await expect(page.locator('[data-test="summary-current-status"]')).toBeVisible()
 		await expect(page.locator('[data-test="summary-active-revision"]')).toContainText('1')
 
@@ -86,8 +93,10 @@ test.describe('T084 — Shared Transaction Details Modal (US5)', () => {
 		await expect(page.locator('[data-test="tab-field-original-submission-value"]')).toBeVisible()
 		await expect(page.locator('[data-test="tab-field-active-revision-submission-value"]')).toBeVisible()
 
-		// Effective decisions
-		await expect(page.locator('[data-test="tab-information-effective-decision-list"]')).toBeVisible()
+		// Effective decisions: the transaction has no decisions, so the approved design's
+		// empty state must be shown (unavailable vs empty are distinct states).
+		await expect(page.locator('[data-test="tab-information-effective-decisions-empty"]')).toBeVisible()
+		await expect(page.locator('[data-test="tab-information-effective-decision-list"]')).toHaveCount(0)
 
 		// Tab 2: Previous Versions — empty state
 		await page.click('[data-test="tab-previous-versions"]')
@@ -101,39 +110,133 @@ test.describe('T084 — Shared Transaction Details Modal (US5)', () => {
 	// Scenario B — Multiple Correction Cycles
 	test('Scenario B: three correction cycles with field and evidence changes', async ({ page }) => {
 		const sheet = await createSheet(page, 'T084 Scenario B', ['Cycle 1', 'Cycle 2', 'Cycle 3'])
-		await submitSheet(page, sheet.sheetId)
+		const refs = await referenceData(page)
 		const txId = sheet.transactionIds[0]
 
-		// Navigate to transaction detail
-		await hardNavigate(page, `/apps/pettycash/#/transactions/${txId}`)
+		// Original evidence in revision 1: uploaded while the transaction is still a draft,
+		// so the evidence originates from revision 1.
+		const evidence1Id = await uploadEvidence(page, txId, 'receipt-1-original')
 
-		// Correct and resubmit twice (3 correction cycles total)
-		await correctAndResubmit(page, txId)
-		await correctAndResubmit(page, txId)
+		await submitSheet(page, sheet.sheetId)
+
+		// Revision 1 is active and awaiting Cost Center review. Return it so a correction
+		// cycle is allowed.
+		await decide(page, 'cost-center', sheet.sheetId, 'RETURN', 'Returned for correction 1', txId)
+
+		// Correction 1: create the working revision, add additional evidence to it, edit and resubmit.
+		const beforeCorrection1 = await transactionDetail(page, txId)
+		const correction1 = await ocs(page, 'POST', `/transactions/${txId}/correction`, {
+			expectedVersion: beforeCorrection1.version,
+		}, commandId())
+		expect(correction1.status, `correction must succeed: ${JSON.stringify(correction1.json)}`).toBeLessThan(300)
+
+		// Additional evidence in revision 2: uploaded while revision 2 is the working revision.
+		const evidence2Id = await uploadEvidence(page, txId, 'receipt-2-cycle1')
+
+		const draft1 = await transactionDetail(page, txId)
+		const updated1 = await ocs(page, 'PATCH', `/transactions/${txId}`, {
+			expenseDate: draft1.expenseDate ?? '2026-10-02',
+			amountMinor: 75000,
+			description: 'Cycle 1 updated',
+			costCenterId: refs.costCenterId,
+			expenseTypeId: refs.expenseTypeId,
+			expectedVersion: draft1.version,
+		}, commandId())
+		expect(updated1.status, `correction update must succeed: ${JSON.stringify(updated1.json)}`).toBeLessThan(300)
+
+		const persisted1 = await transactionDetail(page, txId)
+		const resubmitted1 = await ocs(page, 'POST', `/transactions/${txId}/resubmit`, {
+			expectedVersion: persisted1.version,
+		}, commandId())
+		expect(resubmitted1.status, `resubmission must succeed: ${JSON.stringify(resubmitted1.json)}`).toBeLessThan(300)
+
+		// Revision 2 is active and awaiting Cost Center review. Return it for the second cycle.
+		await decide(page, 'cost-center', sheet.sheetId, 'RETURN', 'Returned for correction 2', txId)
+
+		// Deactivation of the original evidence before revision 3 is submitted.
+		await deactivateEvidence(page, evidence1Id)
+
+		// Correction 2: create the working revision, add newly added evidence to it, edit and resubmit.
+		const beforeCorrection2 = await transactionDetail(page, txId)
+		const correction2 = await ocs(page, 'POST', `/transactions/${txId}/correction`, {
+			expectedVersion: beforeCorrection2.version,
+		}, commandId())
+		expect(correction2.status, `correction must succeed: ${JSON.stringify(correction2.json)}`).toBeLessThan(300)
+
+		// Newly added evidence in revision 3: uploaded while revision 3 is the working revision.
+		const evidence3Id = await uploadEvidence(page, txId, 'receipt-3-cycle2')
+
+		const draft2 = await transactionDetail(page, txId)
+		const updated2 = await ocs(page, 'PATCH', `/transactions/${txId}`, {
+			expenseDate: draft2.expenseDate ?? '2026-10-03',
+			amountMinor: 90000,
+			description: 'Cycle 2 updated',
+			costCenterId: refs.costCenterId,
+			expenseTypeId: refs.expenseTypeId,
+			expectedVersion: draft2.version,
+		}, commandId())
+		expect(updated2.status, `correction update must succeed: ${JSON.stringify(updated2.json)}`).toBeLessThan(300)
+
+		const persisted2 = await transactionDetail(page, txId)
+		const resubmitted2 = await ocs(page, 'POST', `/transactions/${txId}/resubmit`, {
+			expectedVersion: persisted2.version,
+		}, commandId())
+		expect(resubmitted2.status, `resubmission must succeed: ${JSON.stringify(resubmitted2.json)}`).toBeLessThan(300)
+
+		// Reload so the detail view observes the server-side revision history created by the
+		// correction cycles: corrections mutate through the API, not through this view, so the
+		// store's revision state is stale until the page reloads.
+		await hardNavigate(page, `/apps/pettycash/#/transactions/${txId}`)
+		// DEBUG: dump the revisions response and current evidence membership
+		const revDump = await ocs(page, 'GET', `/transactions/${txId}/revisions`)
+		const detailDump = await transactionDetail(page, txId)
+		// eslint-disable-next-line no-console
+		console.log('DEBUG revisions:', JSON.stringify(revDump.json?.ocs?.data))
+		// eslint-disable-next-line no-console
+		console.log('DEBUG detail evidence:', JSON.stringify(detailDump.evidence))
 
 		// Open shared modal
 		await openSharedModal(page)
 
-		// Tab 2 should show 2 historical revisions
+		// Tab 2 should show 2 historical revisions (rev 3 is the active revision and is excluded).
 		await page.click('[data-test="tab-previous-versions"]')
 		await expect(page.locator('[data-test="tab-previous-versions-count"]')).toContainText('2')
 
-		// Historical revisions ordered newest first: Rev 3, Rev 2
 		const cards = page.locator('[data-test="tab-revision-card"]')
 		await expect(cards).toHaveCount(2)
-		await expect(cards.first().locator('[data-test="tab-revision-number"]')).toContainText('3')
-		await expect(cards.last().locator('[data-test="tab-revision-number"]')).toContainText('2')
+		// Ordered newest first: Rev 2, Rev 1 (Rev 3 is active and excluded from history).
+		await expect(cards.first().locator('[data-test="tab-revision-number"]')).toContainText('2')
+		await expect(cards.last().locator('[data-test="tab-revision-number"]')).toContainText('1')
 
-		// Verify amount change in subsequent changes section
-		const rev3Card = cards.first()
-		await expect(rev3Card.locator('[data-test="tab-change-amount"]')).toBeVisible()
+		// Rev 2 (first historical card): amount changed to 75000, both evidence items, decision recorded.
+		const rev2Card = cards.first()
+		await expect(rev2Card.locator('[data-test="tab-field-amount-value"]')).toContainText('75000')
+		await expect(rev2Card.locator('[data-test="tab-revision-evidence-item"]')).toHaveCount(2)
+		await expect(rev2Card.locator('[data-test="tab-revision-decisions"]')).toBeVisible()
 
-		// Verify evidence changes
-		await expect(rev3Card.locator('[data-test="tab-change-evidence-added"]')).toBeVisible()
-		await expect(rev3Card.locator('[data-test="tab-change-evidence-deactivated"]')).toBeVisible()
+		// Rev 1 (last historical card): amount changed 50000 -> 75000; evidence added in rev 2
+		// shown as a change; the original evidence was carried forward (not deactivated as a
+		// change between rev 1 and rev 2 — its deactivation is recorded server-side below).
+		const rev1Card = cards.last()
+		await expect(rev1Card.locator('[data-test="tab-field-amount-value"]')).toContainText('50000')
+		await expect(rev1Card.locator('[data-test="tab-change-amount"]')).toBeVisible()
+		await expect(rev1Card.locator('[data-test="tab-change-evidence-added"]')).toBeVisible()
+		await expect(rev1Card.locator('[data-test="tab-change-evidence-deactivated"]')).toHaveCount(0)
 
-		// Historical decisions associated with revisionId
-		await expect(rev3Card.locator('[data-test="tab-revision-decisions"]')).toBeVisible()
+		// Deactivation of the original evidence is recorded server-side: carried forward through
+		// revision 2 but excluded from revision 3's membership.
+		const detail = await transactionDetail(page, txId)
+		const original = detail.evidence.find((ev: any) => ev.id === evidence1Id)
+		expect(original, 'original evidence must be recorded').not.toBeUndefined()
+		expect(original!.active).toBe(false, 'original evidence must be recorded as deactivated')
+
+		const revisions = await ocs(page, 'GET', `/transactions/${txId}/revisions`)
+		expect(revisions.status).toBeLessThan(300)
+		const revision3 = (data(revisions) as any[]).find((r: any) => r.number === 3)
+		expect(revision3, 'revision 3 must be recorded').not.toBeUndefined()
+		expect(revision3.evidence.map((ev: any) => ev.id), 'revision 3 must exclude evidence deactivated before its submission')
+			.not.toContain(evidence1Id)
+		expect(revision3.evidence.map((ev: any) => ev.id)).toContain(evidence3Id)
 
 		await shot(page, SCREENSHOT_DIR, 'scenario-b-multiple-correction-cycles')
 		await closeSharedModal(page)
@@ -155,9 +258,9 @@ test.describe('T084 — Shared Transaction Details Modal (US5)', () => {
 		await expect(page.locator('[data-test="tab-transaction-information"]')).toBeVisible()
 		await expect(page.locator('[data-test="tab-previous-versions"]')).toBeVisible()
 
-		// Verify header fields present
+		// Verify header fields present — the identifier appears once, in the shared header.
 		await expect(page.locator('[data-test="summary-transaction-title"]')).toBeVisible()
-		await expect(page.locator('[data-test="summary-transaction-id"]')).toBeVisible()
+		await expect(page.locator('[data-test="transaction-details-modal-id"]')).toBeVisible()
 		await expect(page.locator('[data-test="summary-associated-sheet"]')).toBeVisible()
 		await expect(page.locator('[data-test="summary-current-status"]')).toBeVisible()
 		await expect(page.locator('[data-test="summary-current-amount"]')).toBeVisible()
@@ -176,7 +279,7 @@ test.describe('T084 — Shared Transaction Details Modal (US5)', () => {
 
 		// Add a decision via OCS (approve at Cost Center)
 		const refs = await (await import('./012-helpers')).referenceData(page)
-		await decide(page, txId, 'APPROVE', 'Approved at Cost Center', commandId())
+		await decide(page, 'cost-center', sheet.sheetId, 'APPROVE', 'Approved at Cost Center')
 
 		// Navigate to transaction detail
 		await hardNavigate(page, `/apps/pettycash/#/transactions/${txId}`)

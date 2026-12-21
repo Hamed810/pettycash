@@ -33,6 +33,7 @@ import ResponsiveTable from '@/components/shared/ResponsiveTable.vue'
 import DeleteSheetDialog from '@/components/shared/DeleteSheetDialog.vue'
 import { useSheetHistory } from '@/composables/useSheetHistory'
 import TransactionSurface from '@/components/transactions/TransactionSurface.vue'
+import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import { rememberTab, rememberedTab, WORKSPACE_TABS, type WorkspaceTab } from '@/views/sheets/workspaceTabs'
 import { formatSheetDate as formatDate, formatSheetDateRange as formatDateRange } from '@/utils/date'
 
@@ -1130,14 +1131,19 @@ function decisionFrom(event: AuditEvent): string | null {
 		</section>
 
 		<!--
-			T066: a direct `GET /transactions/{id}` surface. It is a **sibling** of the workspace
-			dialog, not a child: while it is open the workspace section is inert, and an inert ancestor
-			would make the surface inert too. That was the first implementation; this browser evidence
-			found every control on the surface unclickable because the surface sat inside the inert
-			section. The page still exposes exactly one dialog.
+			T066 / Correction A (US5): a submitted transaction opened from the sheet workspace
+			(`?transaction=`) opens the shared read-only two-tab modal directly — no intermediate
+			legacy read-only surface and no additional "View details" click. The workspace stays
+			mounted underneath (inert) and returns to the same tab, scroll position and row when
+			the modal closes.
+
+			The legacy `TransactionSurface` is kept for operations it owns: creating a new
+			transaction (`createMode`) and entering the edit form for an OPEN sheet's draft
+			(`surfaceEdit`, requested via `?edit=1`). Those are workflows, not read-only
+			inspection, so they are not routed through the shared read-only modal.
 		-->
 		<TransactionSurface
-			v-if="surfaceOpen || createMode"
+			v-if="createMode || surfaceEdit"
 			:transaction-id="surfaceTransactionId ?? ''"
 			:sheet-id="sheetId"
 			:sheet-status="sheet?.status ?? null"
@@ -1145,6 +1151,12 @@ function decisionFrom(event: AuditEvent): string | null {
 			:create-mode="createMode"
 			@close="closeTransaction"
 			@refresh="handleSurfaceRefresh"
+		/>
+		<TransactionDetailsModal
+			v-else-if="surfaceOpen"
+			:transaction-id="surfaceTransactionId"
+			:sheet-title="sheet?.title ?? null"
+			@close="closeTransaction"
 		/>
 	</div>
 </template>

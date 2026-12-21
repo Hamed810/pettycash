@@ -252,6 +252,45 @@ export async function correctAndResubmit(
 	expect(resubmitted.status, `resubmission must succeed: ${JSON.stringify(resubmitted.json)}`).toBeLessThan(300)
 }
 
+/** Upload an evidence file against a transaction from the signed-in browser session. */
+export async function uploadEvidence(page: Page, transactionId: string, name: string): Promise<string> {
+	const id = commandId()
+	const response = await page.request.fetch(`/ocs/v2.php/apps/pettycash/api/v1/transactions/${transactionId}/evidence`, {
+		method: 'POST',
+		headers: {
+			'OCS-APIRequest': 'true',
+			'Accept': 'application/json',
+			'X-PettyCash-Command-ID': id
+		},
+		multipart: {
+			file: { name: `${name}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(`evidence content for ${name}`) }
+		}
+	})
+	if (!response.ok()) {
+		const text = await response.text().catch(() => null)
+		throw new Error(`evidence upload (${name}) failed: ${response.status()} ${text ?? ''}`)
+	}
+	const json = await response.json().catch(() => null)
+	return json?.ocs?.data?.id
+}
+
+/** Deactivate submitted evidence (sheet no longer open) from the signed-in browser session. */
+export async function deactivateEvidence(page: Page, evidenceId: string): Promise<void> {
+	const id = commandId()
+	const response = await page.request.fetch(`/ocs/v2.php/apps/pettycash/api/v1/evidence/${evidenceId}`, {
+		method: 'DELETE',
+		headers: {
+			'OCS-APIRequest': 'true',
+			'Accept': 'application/json',
+			'X-PettyCash-Command-ID': id
+		}
+	})
+	if (!response.ok()) {
+		const text = await response.text().catch(() => null)
+		throw new Error(`evidence deactivation (${evidenceId}) failed: ${response.status()} ${text ?? ''}`)
+	}
+}
+
 /** Open the sheet's review modal from the current stage queue. */
 export async function openSheetInQueue(page: Page, stage: string, sheetId: string): Promise<void> {
 	await hardNavigate(page, `/apps/pettycash/#/reviews/${stage}`)
