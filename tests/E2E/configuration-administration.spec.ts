@@ -43,7 +43,7 @@ test.describe('configuration administration journeys', () => {
 		const admin = await adminCtx.newPage()
 		recordResponses(admin)
 		try {
-			await admin.goto('/apps/pettycash/#/admin/configuration')
+			await admin.goto('/apps/pettycash/#/admin/configuration?legacy=1')
 			await admin.waitForSelector('[data-test="configuration-view"]')
 			await expect(admin.locator('[data-test="admin-currencies"]')).toBeVisible()
 			expect(await admin.locator('[data-test="currency-row"]').count()).toBeGreaterThan(0)

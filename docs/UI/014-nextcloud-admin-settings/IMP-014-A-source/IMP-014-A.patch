@@ -1,0 +1,1370 @@
+diff --git a/appinfo/info.xml b/appinfo/info.xml
+--- a/appinfo/info.xml
++++ b/appinfo/info.xml
+@@ -20,7 +20,7 @@
+       Must stay at or above the highest lib/Migration/VersionNNNNNN prefix (010300 -> 1.3.0),
+       because Nextcloud only applies migrations whose version is <= the app version.
+     -->
+-    <version>1.3.1</version>
++    <version>1.3.2</version>
+ 
+     <licence>agpl</licence>
+ 
+@@ -67,6 +67,12 @@
+         <command>OCA\PettyCash\Command\ResetSeedCommand</command>
+     </commands>
+ 
++    <!-- Feature 014: one non-delegated native administration section. -->
++    <settings>
++        <admin>OCA\PettyCash\Controller\Settings\PettyCashSettingsController</admin>
++        <admin-section>OCA\PettyCash\Controller\Settings\PettyCashSettingsSection</admin-section>
++    </settings>
++
+     <!--
+       App-menu entry. Without a <navigations> block Nextcloud never lists the
+       app in the menu, even though page#index answers /apps/pettycash/ fine.
+diff --git a/img/settings.svg b/img/settings.svg
+new file mode 100644
+--- /dev/null
++++ b/img/settings.svg
+@@ -0,0 +1,3 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
++  <path fill="#000" d="M2 3h10a2 2 0 0 1 2 2v1h1a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 2v8h10V5H2Zm12 3h-2v3h2V8Zm-3.5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/>
++</svg>
+diff --git a/l10n/en.js b/l10n/en.js
+--- a/l10n/en.js
++++ b/l10n/en.js
+@@ -970,7 +970,31 @@
+ 		"accounts.sheetUnavailable": "Sheet unavailable",
+ 		"accounts.sheetLink": "Sheet: {title}",
+ 		"accounts.balanceColumn": "Balance after",
+-		"financeHolders.holdersLabel": "holders"
++		"financeHolders.holdersLabel": "holders",
++		"settingsAdmin.title": "Petty Cash",
++		"settingsAdmin.breadcrumb": "Administration / Petty Cash",
++		"settingsAdmin.subtitle": "Manage the application's configuration and organizational settings.",
++		"settingsAdmin.sections": "Petty Cash administration sections",
++		"settingsAdmin.overview": "Overview",
++		"settingsAdmin.costCenters": "Cost Centers",
++		"settingsAdmin.financeManagers": "Finance Managers",
++		"settingsAdmin.expenseTypes": "Expense Types",
++		"settingsAdmin.currencies": "Currencies",
++		"settingsAdmin.accounts": "Petty Cash Accounts",
++		"settingsAdmin.audit": "Configuration Audit",
++		"settingsAdmin.initializing": "Loading the administration workspace…",
++		"settingsAdmin.loading": "Loading…",
++		"settingsAdmin.empty": "No records found.",
++		"settingsAdmin.error": "Unable to load this section.",
++		"settingsAdmin.forbidden": "You do not have permission to access this administration workspace.",
++		"settingsAdmin.pending": "Section not available yet",
++		"settingsAdmin.pendingDescription": "The native workspace is being implemented in stages. No records or actions are available in this section yet.",
++		"settingsAdmin.transitionTitle": "Existing operations during the transition",
++		"settingsAdmin.transitionDescription": "Until the new configuration sections are ready, existing operations remain available in the main Petty Cash application.",
++		"settingsAdmin.legacyLink": "Open existing configuration",
++		"settingsAdmin.fundingLink": "Open account funding",
++		"settingsAdmin.applicationLink": "Return to Petty Cash",
++		"settingsAdmin.discardChanges": "Discard unsaved changes and leave this section?"
+ 	},
+ 	"nplurals=2; plural=(n != 1);"
+ );
+diff --git a/l10n/en.json b/l10n/en.json
+--- a/l10n/en.json
++++ b/l10n/en.json
+@@ -962,7 +962,31 @@
+     "financeAccounts.status.mixed": "Mixed",
+     "financeLedger.caption.account": "Account {currency}",
+     "financeLedger.caption.irrAccount": "IRR account",
+-    "financeLedger.movementCount": "{count} movements"
++    "financeLedger.movementCount": "{count} movements",
++    "settingsAdmin.title": "Petty Cash",
++    "settingsAdmin.breadcrumb": "Administration / Petty Cash",
++    "settingsAdmin.subtitle": "Manage the application's configuration and organizational settings.",
++    "settingsAdmin.sections": "Petty Cash administration sections",
++    "settingsAdmin.overview": "Overview",
++    "settingsAdmin.costCenters": "Cost Centers",
++    "settingsAdmin.financeManagers": "Finance Managers",
++    "settingsAdmin.expenseTypes": "Expense Types",
++    "settingsAdmin.currencies": "Currencies",
++    "settingsAdmin.accounts": "Petty Cash Accounts",
++    "settingsAdmin.audit": "Configuration Audit",
++    "settingsAdmin.initializing": "Loading the administration workspace…",
++    "settingsAdmin.loading": "Loading…",
++    "settingsAdmin.empty": "No records found.",
++    "settingsAdmin.error": "Unable to load this section.",
++    "settingsAdmin.forbidden": "You do not have permission to access this administration workspace.",
++    "settingsAdmin.pending": "Section not available yet",
++    "settingsAdmin.pendingDescription": "The native workspace is being implemented in stages. No records or actions are available in this section yet.",
++    "settingsAdmin.transitionTitle": "Existing operations during the transition",
++    "settingsAdmin.transitionDescription": "Until the new configuration sections are ready, existing operations remain available in the main Petty Cash application.",
++    "settingsAdmin.legacyLink": "Open existing configuration",
++    "settingsAdmin.fundingLink": "Open account funding",
++    "settingsAdmin.applicationLink": "Return to Petty Cash",
++    "settingsAdmin.discardChanges": "Discard unsaved changes and leave this section?"
+   },
+   "pluralForm": "nplurals=2; plural=(n != 1);"
+ }
+\ No newline at end of file
+diff --git a/l10n/fa.js b/l10n/fa.js
+--- a/l10n/fa.js
++++ b/l10n/fa.js
+@@ -970,7 +970,31 @@
+ 		"accounts.sheetUnavailable": "برگه در دسترس نیست",
+ 		"accounts.sheetLink": "برگه: {title}",
+ 		"accounts.balanceColumn": "موجودی بعد",
+-		"financeHolders.holdersLabel": "تنخواه‌داران"
++		"financeHolders.holdersLabel": "تنخواه‌داران",
++		"settingsAdmin.title": "تنخواه",
++		"settingsAdmin.breadcrumb": "مدیریت / تنخواه",
++		"settingsAdmin.subtitle": "پیکربندی برنامه و تنظیمات سازمانی را مدیریت کنید.",
++		"settingsAdmin.sections": "بخش‌های مدیریت تنخواه",
++		"settingsAdmin.overview": "نمای کلی",
++		"settingsAdmin.costCenters": "مراکز هزینه",
++		"settingsAdmin.financeManagers": "مدیران مالی",
++		"settingsAdmin.expenseTypes": "انواع هزینه",
++		"settingsAdmin.currencies": "ارزها",
++		"settingsAdmin.accounts": "حساب‌های تنخواه",
++		"settingsAdmin.audit": "سوابق تغییرات پیکربندی",
++		"settingsAdmin.initializing": "در حال بارگذاری محیط مدیریت…",
++		"settingsAdmin.loading": "در حال بارگذاری…",
++		"settingsAdmin.empty": "رکوردی یافت نشد.",
++		"settingsAdmin.error": "بارگذاری این بخش ممکن نشد.",
++		"settingsAdmin.forbidden": "شما مجوز دسترسی به این محیط مدیریت را ندارید.",
++		"settingsAdmin.pending": "این بخش هنوز آماده نیست",
++		"settingsAdmin.pendingDescription": "محیط مدیریت بومی به‌صورت مرحله‌ای پیاده‌سازی می‌شود. در حال حاضر هیچ رکورد یا عملیاتی در این بخش در دسترس نیست.",
++		"settingsAdmin.transitionTitle": "عملیات موجود در دوره انتقال",
++		"settingsAdmin.transitionDescription": "تا آماده‌شدن بخش‌های جدید پیکربندی، عملیات موجود در برنامه اصلی تنخواه در دسترس است.",
++		"settingsAdmin.legacyLink": "باز کردن پیکربندی موجود",
++		"settingsAdmin.fundingLink": "باز کردن شارژ حساب",
++		"settingsAdmin.applicationLink": "بازگشت به برنامه تنخواه",
++		"settingsAdmin.discardChanges": "تغییرات ذخیره‌نشده کنار گذاشته شوند و از این بخش خارج شوید؟"
+ 	},
+ 	"nplurals=2; plural=(n > 1);"
+ );
+diff --git a/l10n/fa.json b/l10n/fa.json
+--- a/l10n/fa.json
++++ b/l10n/fa.json
+@@ -962,7 +962,31 @@
+     "financeAccounts.status.mixed": "مخلوط",
+     "financeLedger.caption.account": "حساب {currency}",
+     "financeLedger.caption.irrAccount": "حساب ریالی",
+-    "financeLedger.movementCount": "{count} حرکت"
++    "financeLedger.movementCount": "{count} حرکت",
++    "settingsAdmin.title": "تنخواه",
++    "settingsAdmin.breadcrumb": "مدیریت / تنخواه",
++    "settingsAdmin.subtitle": "پیکربندی برنامه و تنظیمات سازمانی را مدیریت کنید.",
++    "settingsAdmin.sections": "بخش‌های مدیریت تنخواه",
++    "settingsAdmin.overview": "نمای کلی",
++    "settingsAdmin.costCenters": "مراکز هزینه",
++    "settingsAdmin.financeManagers": "مدیران مالی",
++    "settingsAdmin.expenseTypes": "انواع هزینه",
++    "settingsAdmin.currencies": "ارزها",
++    "settingsAdmin.accounts": "حساب‌های تنخواه",
++    "settingsAdmin.audit": "سوابق تغییرات پیکربندی",
++    "settingsAdmin.initializing": "در حال بارگذاری محیط مدیریت…",
++    "settingsAdmin.loading": "در حال بارگذاری…",
++    "settingsAdmin.empty": "رکوردی یافت نشد.",
++    "settingsAdmin.error": "بارگذاری این بخش ممکن نشد.",
++    "settingsAdmin.forbidden": "شما مجوز دسترسی به این محیط مدیریت را ندارید.",
++    "settingsAdmin.pending": "این بخش هنوز آماده نیست",
++    "settingsAdmin.pendingDescription": "محیط مدیریت بومی به‌صورت مرحله‌ای پیاده‌سازی می‌شود. در حال حاضر هیچ رکورد یا عملیاتی در این بخش در دسترس نیست.",
++    "settingsAdmin.transitionTitle": "عملیات موجود در دوره انتقال",
++    "settingsAdmin.transitionDescription": "تا آماده‌شدن بخش‌های جدید پیکربندی، عملیات موجود در برنامه اصلی تنخواه در دسترس است.",
++    "settingsAdmin.legacyLink": "باز کردن پیکربندی موجود",
++    "settingsAdmin.fundingLink": "باز کردن شارژ حساب",
++    "settingsAdmin.applicationLink": "بازگشت به برنامه تنخواه",
++    "settingsAdmin.discardChanges": "تغییرات ذخیره‌نشده کنار گذاشته شوند و از این بخش خارج شوید؟"
+   },
+   "pluralForm": "nplurals=2; plural=(n > 1);"
+ }
+\ No newline at end of file
+diff --git a/lib/Controller/PageController.php b/lib/Controller/PageController.php
+--- a/lib/Controller/PageController.php
++++ b/lib/Controller/PageController.php
+@@ -5,16 +5,22 @@
+ namespace OCA\PettyCash\Controller;
+ 
+ use OCA\PettyCash\AppInfo\Application;
++use OCA\PettyCash\Controller\Settings\PettyCashSettingsSection;
++use OCA\PettyCash\Infrastructure\Nextcloud\NativeSettingsAccess;
+ use OCP\AppFramework\Controller;
+ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+ use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+ use OCP\AppFramework\Http\TemplateResponse;
+ use OCP\IRequest;
++use OCP\IURLGenerator;
+ 
+ final class PageController extends Controller
+ {
+-    public function __construct(IRequest $request)
+-    {
++    public function __construct(
++        IRequest $request,
++        private NativeSettingsAccess $nativeSettingsAccess,
++        private IURLGenerator $urls,
++    ) {
+         parent::__construct(Application::APP_ID, $request);
+     }
+ 
+@@ -55,6 +61,11 @@
+     #[NoCSRFRequired]
+     public function index(): TemplateResponse
+     {
+-        return new TemplateResponse(Application::APP_ID, 'main');
++        // A server-derived navigation hint only. Native settings still re-checks platform status.
++        return new TemplateResponse(Application::APP_ID, 'main', [
++            'nativeSettingsUrl' => $this->nativeSettingsAccess->isAllowed()
++                ? $this->urls->linkToRoute('settings.AdminSettings.index', ['section' => PettyCashSettingsSection::ID])
++                : '',
++        ]);
+     }
+ }
+diff --git a/lib/Controller/Settings/PettyCashSettingsController.php b/lib/Controller/Settings/PettyCashSettingsController.php
+new file mode 100644
+--- /dev/null
++++ b/lib/Controller/Settings/PettyCashSettingsController.php
+@@ -0,0 +1,43 @@
++<?php
++
++declare(strict_types=1);
++
++namespace OCA\PettyCash\Controller\Settings;
++
++use OCA\PettyCash\Infrastructure\Nextcloud\NativeSettingsAccess;
++use OCP\AppFramework\Http;
++use OCP\AppFramework\Http\TemplateResponse;
++use OCP\IURLGenerator;
++use OCP\Settings\ISettings;
++
++/** Native settings form, not a routable controller and not delegated settings. */
++final readonly class PettyCashSettingsController implements ISettings
++{
++    public function __construct(private NativeSettingsAccess $access, private IURLGenerator $urls)
++    {
++    }
++
++    public function getForm(): TemplateResponse
++    {
++        // Nextcloud's settings host enforces platform administration. This additional check
++        // fails closed even when this form is invoked independently of the host.
++        if (!$this->access->isAllowed()) {
++            return new TemplateResponse('pettycash', 'admin-settings', ['authorized' => false], '', Http::STATUS_FORBIDDEN);
++        }
++
++        return new TemplateResponse('pettycash', 'admin-settings', [
++            'authorized' => true,
++            'applicationUrl' => $this->urls->linkToRoute('pettycash.page.index'),
++        ], '');
++    }
++
++    public function getSection(): string
++    {
++        return PettyCashSettingsSection::ID;
++    }
++
++    public function getPriority(): int
++    {
++        return 0;
++    }
++}
+diff --git a/lib/Controller/Settings/PettyCashSettingsSection.php b/lib/Controller/Settings/PettyCashSettingsSection.php
+new file mode 100644
+--- /dev/null
++++ b/lib/Controller/Settings/PettyCashSettingsSection.php
+@@ -0,0 +1,39 @@
++<?php
++
++declare(strict_types=1);
++
++namespace OCA\PettyCash\Controller\Settings;
++
++use OCP\IL10N;
++use OCP\IURLGenerator;
++use OCP\Settings\IIconSection;
++
++/** A single entry in Nextcloud's native administration navigation. */
++final readonly class PettyCashSettingsSection implements IIconSection
++{
++    public const ID = 'pettycash';
++
++    public function __construct(private IL10N $l10n, private IURLGenerator $urls)
++    {
++    }
++
++    public function getID(): string
++    {
++        return self::ID;
++    }
++
++    public function getName(): string
++    {
++        return $this->l10n->t('settingsAdmin.title');
++    }
++
++    public function getPriority(): int
++    {
++        return 80;
++    }
++
++    public function getIcon(): string
++    {
++        return $this->urls->imagePath('pettycash', 'settings.svg');
++    }
++}
+diff --git a/lib/Infrastructure/Nextcloud/NativeSettingsAccess.php b/lib/Infrastructure/Nextcloud/NativeSettingsAccess.php
+new file mode 100644
+--- /dev/null
++++ b/lib/Infrastructure/Nextcloud/NativeSettingsAccess.php
+@@ -0,0 +1,25 @@
++<?php
++
++declare(strict_types=1);
++
++namespace OCA\PettyCash\Infrastructure\Nextcloud;
++
++use OCA\PettyCash\Application\Port\AdministratorCheck;
++use OCP\IUserSession;
++
++/** Platform-only access. Application role assignments are deliberately not consulted. */
++final readonly class NativeSettingsAccess
++{
++    public function __construct(
++        private IUserSession $session,
++        private AdministratorCheck $administrators,
++    ) {
++    }
++
++    public function isAllowed(): bool
++    {
++        $uid = $this->session->getUser()?->getUID();
++
++        return $uid !== null && $uid !== '' && $this->administrators->isAdministrator($uid);
++    }
++}
+diff --git a/src/admin-main.ts b/src/admin-main.ts
+new file mode 100644
+--- /dev/null
++++ b/src/admin-main.ts
+@@ -0,0 +1,12 @@
++import { createPinia } from 'pinia'
++import { createApp } from 'vue'
++import SettingsWorkspaceView from './views/settings/SettingsWorkspaceView.vue'
++
++// Only the non-delegated, server-authorized settings template provides this mount.
++// Do not mount the main application or use its hash router inside the Nextcloud host.
++const mount = document.getElementById('pettycash-admin-settings')
++if (mount?.dataset.applicationUrl) {
++	createApp(SettingsWorkspaceView, { applicationUrl: mount.dataset.applicationUrl })
++		.use(createPinia())
++		.mount(mount)
++}
+diff --git a/src/components/navigation/AppNavigation.vue b/src/components/navigation/AppNavigation.vue
+--- a/src/components/navigation/AppNavigation.vue
++++ b/src/components/navigation/AppNavigation.vue
+@@ -15,6 +15,7 @@
+ import { t } from '@nextcloud/l10n'
+ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+ import { useAuthStore } from '@/stores/auth'
++import { nativeSettingsUrl } from '@/utils/nativeSettingsNavigation'
+ import { visibleEntries, type NavigationSession } from '@/types/navigation'
+ 
+ /**
+@@ -70,6 +71,7 @@
+ const session = computed<NavigationSession>(() => ({
+ 	roles: auth.roles,
+ 	canAdminister: auth.capabilities.canAdminister === true,
++	canOpenNativeSettings: nativeSettingsUrl() !== null,
+ 	isAuthenticated: auth.isAuthenticated,
+ 	sessionFailed: auth.error !== null && !auth.isAuthenticated,
+ }))
+diff --git a/src/router/index.ts b/src/router/index.ts
+--- a/src/router/index.ts
++++ b/src/router/index.ts
+@@ -21,7 +21,7 @@
+ // expense types, finance assignments) and funding (open, charge, retire/restore) are different
+ // journeys with different server surfaces, and one combined form would be a page that does everything
+ // badly. Reachable by URL; there is no navigation shell in this app to extend.
+-const ConfigurationView = () => import('../views/admin/ConfigurationView.vue')
++const ConfigurationView = () => import('../views/admin/LegacyConfigurationEntry.vue')
+ const FundingView = () => import('../views/admin/FundingView.vue')
+ // US6 history (T098). The formal per-transaction audit timeline plus revisions
+ // and evidence state. Reachable by URL and linked from the transaction detail;
+diff --git a/src/types/navigation.ts b/src/types/navigation.ts
+--- a/src/types/navigation.ts
++++ b/src/types/navigation.ts
+@@ -16,6 +16,8 @@
+ export interface NavigationSession {
+ 	roles: Role[]
+ 	canAdminister: boolean
++	/** Server-rendered platform administrator hint; not equivalent to an application role. */
++	canOpenNativeSettings: boolean
+ 	isAuthenticated: boolean
+ 	/**
+ 	 * T022: the session load failed while the caller is unauthenticated
+@@ -66,7 +68,7 @@
+  * - The three decision queues: owning role only. Finance deliberately requires
+  *   `FINANCE`, never administrator-alone (001/FR-007: administrator status must
+  *   never confer decision authority).
+- * - `admin-configuration`, `admin-funding`: `canAdminister` only (FR-010/12/13).
++ * - `admin-configuration`: platform settings hint and `canAdminister`; funding retains `canAdminister` (Feature 014).
+  */
+ export const NAVIGATION_ENTRIES: NavigationEntry[] = [
+ 	{ name: 'dashboard', labelKey: 'navigation.dashboard', testId: 'nav-dashboard', visibleFor: dashboardOrSheets },
+@@ -76,7 +78,7 @@
+ 	{ name: 'review-queue-finance', labelKey: 'navigation.reviewFinance', testId: 'nav-review-finance', visibleFor: (s) => hasRole(s, 'FINANCE') },
+ 	{ name: 'accounts', labelKey: 'navigation.accounts', testId: 'nav-accounts', visibleFor: authenticated },
+ 	{ name: 'reports', labelKey: 'navigation.reports', testId: 'nav-reports', visibleFor: authenticated },
+-	{ name: 'admin-configuration', labelKey: 'navigation.administration', testId: 'nav-admin-configuration', visibleFor: adminOnly },
++	{ name: 'admin-configuration', labelKey: 'navigation.administration', testId: 'nav-admin-configuration', visibleFor: (s) => adminOnly(s) && s.canOpenNativeSettings },
+ 	{ name: 'admin-funding', labelKey: 'navigation.funding', testId: 'nav-admin-funding', visibleFor: adminOnly },
+ 	{ name: 'finance-holders', labelKey: 'navigation.financeHolders', testId: 'nav-finance-holders', visibleFor: (s) => hasRole(s, 'FINANCE') },
+ 	{ name: 'personal-settings', labelKey: 'navigation.settings', testId: 'nav-settings', visibleFor: authenticated },
+diff --git a/src/utils/nativeSettingsNavigation.ts b/src/utils/nativeSettingsNavigation.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/nativeSettingsNavigation.ts
+@@ -0,0 +1,29 @@
++/** Read a server-rendered, same-origin navigation hint; never infer platform status from app roles. */
++export function nativeSettingsUrl(): string | null {
++	const value = document.getElementById('pettycash-app')?.dataset.nativeSettingsUrl
++	if (!value) return null
++	try {
++		const url = new URL(value, window.location.href)
++		return url.origin === window.location.origin && /^https?:$/.test(url.protocol) ? value : null
++	} catch {
++		return null
++	}
++}
++
++export type LegacyAdminDestination = 'native' | 'legacy' | 'funding' | 'forbidden'
++
++/** A presentation decision, never an authorization grant. OCS operations retain server checks. */
++export function resolveLegacyAdminDestination(
++	canAdminister: boolean,
++	platformSettingsUrl: string | null,
++	legacyRequested: boolean,
++): LegacyAdminDestination {
++	if (!canAdminister) return 'forbidden'
++	if (!platformSettingsUrl) return 'funding'
++	return legacyRequested ? 'legacy' : 'native'
++}
++
++export function openNativeSettings(url: string): void {
++	// Replace the hash-route entry so Back does not immediately redirect again.
++	window.location.replace(url)
++}
+diff --git a/src/views/DashboardView.vue b/src/views/DashboardView.vue
+--- a/src/views/DashboardView.vue
++++ b/src/views/DashboardView.vue
+@@ -7,6 +7,7 @@
+ import DashboardCard from '@/components/dashboard/DashboardCard.vue'
+ import { useDashboardStore } from '@/stores/dashboard'
+ import { useAuthStore } from '@/stores/auth'
++import { nativeSettingsUrl } from '@/utils/nativeSettingsNavigation'
+ import { visibleEntries } from '@/types/navigation'
+ 
+ const dashboard = useDashboardStore()
+@@ -22,6 +23,7 @@
+ 	visibleEntries({
+ 		roles: auth.roles,
+ 		canAdminister: auth.capabilities.canAdminister === true,
++		canOpenNativeSettings: nativeSettingsUrl() !== null,
+ 		isAuthenticated: auth.isAuthenticated,
+ 		sessionFailed: auth.error !== null && !auth.isAuthenticated,
+ 	}).filter((entry) => entry.name !== 'dashboard')
+diff --git a/src/views/admin/LegacyConfigurationEntry.vue b/src/views/admin/LegacyConfigurationEntry.vue
+new file mode 100644
+--- /dev/null
++++ b/src/views/admin/LegacyConfigurationEntry.vue
+@@ -0,0 +1,58 @@
++<script setup lang="ts">
++import { computed, onBeforeUnmount, ref, watch } from 'vue'
++import { RouterLink, useRoute, useRouter } from 'vue-router'
++import { t } from '@nextcloud/l10n'
++import { fetchSessionContext } from '@/services/sessionApi'
++import { ApiError } from '@/types/api'
++import { direction } from '@/utils/direction'
++import { nativeSettingsUrl, openNativeSettings, resolveLegacyAdminDestination } from '@/utils/nativeSettingsNavigation'
++import ConfigurationView from './ConfigurationView.vue'
++import SettingsSectionState from '@/views/settings/SettingsSectionState.vue'
++
++const route = useRoute()
++const router = useRouter()
++const state = ref<'loading' | 'forbidden' | 'error' | 'legacy'>('loading')
++const displayState = computed(() => state.value === 'legacy' ? 'loading' : state.value)
++let generation = 0
++
++async function resolveDestination(): Promise<void> {
++	const current = ++generation
++	state.value = 'loading'
++	try {
++		const session = await fetchSessionContext()
++		if (current !== generation) return
++		const url = nativeSettingsUrl()
++		const destination = resolveLegacyAdminDestination(session.capabilities?.canAdminister === true, url, route.query.legacy === '1')
++		switch (destination) {
++		case 'native':
++			if (url) openNativeSettings(url)
++			break
++		case 'funding':
++			await router.replace({ name: 'admin-funding' })
++			break
++		case 'legacy':
++			state.value = 'legacy'
++			break
++		case 'forbidden':
++			state.value = 'forbidden'
++			break
++		}
++	} catch (error) {
++		if (current !== generation) return
++		state.value = error instanceof ApiError && (error.status === 401 || error.status === 403) ? 'forbidden' : 'error'
++	}
++}
++
++// The same route component can be reused when the explicit transition fallback query changes.
++watch(() => route.query.legacy, resolveDestination, { immediate: true })
++onBeforeUnmount(() => { generation++ })
++</script>
++
++<template>
++	<ConfigurationView v-if="state === 'legacy'" />
++	<section v-else :dir="direction" data-test="legacy-configuration-entry" aria-labelledby="legacy-configuration-title">
++		<h2 id="legacy-configuration-title">{{ t('pettycash', 'settingsAdmin.title') }}</h2>
++		<SettingsSectionState :state="displayState" @retry="resolveDestination" />
++		<RouterLink :to="{ name: 'dashboard' }">{{ t('pettycash', 'navigation.dashboard') }}</RouterLink>
++	</section>
++</template>
+diff --git a/src/views/settings/SettingsSectionState.vue b/src/views/settings/SettingsSectionState.vue
+new file mode 100644
+--- /dev/null
++++ b/src/views/settings/SettingsSectionState.vue
+@@ -0,0 +1,60 @@
++<script setup lang="ts">
++import { computed } from 'vue'
++import { t } from '@nextcloud/l10n'
++import type { SettingsSectionState } from './settingsSections'
++
++const props = defineProps<{ state: SettingsSectionState }>()
++const emit = defineEmits<{ retry: [] }>()
++
++const title = computed(() => {
++	switch (props.state) {
++	case 'loading': return t('pettycash', 'settingsAdmin.loading')
++	case 'empty': return t('pettycash', 'settingsAdmin.empty')
++	case 'error': return t('pettycash', 'settingsAdmin.error')
++	case 'forbidden': return t('pettycash', 'settingsAdmin.forbidden')
++	case 'pending': return t('pettycash', 'settingsAdmin.pending')
++	}
++})
++</script>
++
++<template>
++	<div
++		class="pc-settings-state"
++		:data-settings-state="state"
++		:role="state === 'error' || state === 'forbidden' ? 'alert' : 'status'"
++		:aria-busy="state === 'loading'"
++	>
++		<h3>{{ title }}</h3>
++		<p v-if="state === 'pending'">{{ t('pettycash', 'settingsAdmin.pendingDescription') }}</p>
++		<button v-if="state === 'error'" type="button" data-test="settings-retry" @click="emit('retry')">
++			{{ t('pettycash', 'common.retry') }}
++		</button>
++	</div>
++</template>
++
++<style scoped>
++.pc-settings-state {
++	border: 1px solid var(--color-border);
++	border-radius: var(--border-radius-large, 8px);
++	padding: 2rem 1rem;
++	text-align: center;
++	overflow-wrap: anywhere;
++}
++
++.pc-settings-state h3 {
++	margin: 0 0 0.5rem;
++	font-size: 20px;
++	font-weight: 650;
++}
++
++.pc-settings-state p {
++	margin: 0;
++	color: var(--color-text-maxcontrast);
++}
++
++.pc-settings-state button {
++	min-block-size: 44px;
++	margin-block-start: 0.75rem;
++	font-size: 16px;
++}
++</style>
+diff --git a/src/views/settings/SettingsWorkspaceView.vue b/src/views/settings/SettingsWorkspaceView.vue
+new file mode 100644
+--- /dev/null
++++ b/src/views/settings/SettingsWorkspaceView.vue
+@@ -0,0 +1,224 @@
++<script setup lang="ts">
++import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
++import { t } from '@nextcloud/l10n'
++import { direction } from '@/utils/direction'
++import SettingsSectionState from './SettingsSectionState.vue'
++import { SETTINGS_SECTIONS, type SettingsSection } from './settingsSections'
++
++const props = defineProps<{ applicationUrl: string }>()
++const activeSection = ref<SettingsSection>('overview')
++const heading = ref<HTMLElement | null>(null)
++const dirty = ref(false)
++
++const labels = computed<Record<SettingsSection, string>>(() => ({
++	overview: t('pettycash', 'settingsAdmin.overview'),
++	'cost-centers': t('pettycash', 'settingsAdmin.costCenters'),
++	'finance-managers': t('pettycash', 'settingsAdmin.financeManagers'),
++	'expense-types': t('pettycash', 'settingsAdmin.expenseTypes'),
++	currencies: t('pettycash', 'settingsAdmin.currencies'),
++	accounts: t('pettycash', 'settingsAdmin.accounts'),
++	audit: t('pettycash', 'settingsAdmin.audit'),
++}))
++
++const legacyUrl = computed(() => `${props.applicationUrl}#/admin/configuration?legacy=1`)
++const fundingUrl = computed(() => `${props.applicationUrl}#/admin/funding`)
++
++/** Form-owning sections set true only after actual edits; save/reset clears it. */
++function setDirty(value: boolean): void {
++	dirty.value = value
++}
++
++function mayLeave(): boolean {
++	if (!dirty.value) return true
++	if (!window.confirm(t('pettycash', 'settingsAdmin.discardChanges'))) return false
++	setDirty(false)
++	return true
++}
++
++async function navigate(section: SettingsSection): Promise<void> {
++	if (section !== activeSection.value) {
++		if (!mayLeave()) return
++		activeSection.value = section
++	}
++	await nextTick()
++	heading.value?.focus({ preventScroll: true })
++}
++
++function onLink(event: MouseEvent): void {
++	// A separate tab does not abandon the current form.
++	if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return
++	if (!mayLeave()) event.preventDefault()
++}
++
++function onBeforeUnload(event: BeforeUnloadEvent): void {
++	if (!dirty.value) return
++	event.preventDefault()
++	event.returnValue = ''
++}
++
++onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
++onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
++
++defineExpose({ setDirty })
++</script>
++
++<template>
++	<div class="pc-settings-workspace" :dir="direction" aria-labelledby="pettycash-admin-heading" data-test="settings-workspace">
++		<header class="pc-settings-heading">
++			<p class="pc-settings-breadcrumb">{{ t('pettycash', 'settingsAdmin.breadcrumb') }}</p>
++			<h2 id="pettycash-admin-heading">{{ t('pettycash', 'settingsAdmin.title') }}</h2>
++			<p class="pc-settings-muted">{{ t('pettycash', 'settingsAdmin.subtitle') }}</p>
++		</header>
++
++		<nav class="pc-settings-navigation" :aria-label="t('pettycash', 'settingsAdmin.sections')">
++			<button
++				v-for="section in SETTINGS_SECTIONS"
++				:key="section"
++				type="button"
++				:data-settings-section="section"
++				:aria-current="section === activeSection ? 'page' : undefined"
++				@click="navigate(section)"
++			>
++				{{ labels[section] }}
++			</button>
++		</nav>
++
++		<section class="pc-settings-content" aria-labelledby="pettycash-admin-section-heading">
++			<h2 id="pettycash-admin-section-heading" ref="heading" tabindex="-1">{{ labels[activeSection] }}</h2>
++			<!-- Later delivery batches replace this slot's pending state with authorized section views. -->
++			<slot :section="activeSection" :set-dirty="setDirty" :navigate="navigate">
++				<SettingsSectionState state="pending" />
++			</slot>
++		</section>
++
++		<aside class="pc-settings-transition" :aria-label="t('pettycash', 'settingsAdmin.transitionTitle')">
++			<p>{{ t('pettycash', 'settingsAdmin.transitionDescription') }}</p>
++			<div class="pc-settings-links">
++				<a :href="legacyUrl" data-test="settings-legacy-link" @click="onLink">{{ t('pettycash', 'settingsAdmin.legacyLink') }}</a>
++				<a :href="fundingUrl" data-test="settings-funding-link" @click="onLink">{{ t('pettycash', 'settingsAdmin.fundingLink') }}</a>
++				<a :href="applicationUrl" @click="onLink">{{ t('pettycash', 'settingsAdmin.applicationLink') }}</a>
++			</div>
++		</aside>
++	</div>
++</template>
++
++<style scoped>
++.pc-settings-workspace {
++	box-sizing: border-box;
++	inline-size: 100%;
++	max-inline-size: 1600px;
++	min-inline-size: 0;
++	color: var(--color-main-text);
++	font-size: 16px;
++	line-height: 1.5;
++}
++
++.pc-settings-heading h2,
++.pc-settings-content h2 {
++	margin: 0;
++	font-size: 24px;
++	font-weight: 700;
++	line-height: 1.35;
++}
++
++.pc-settings-heading p {
++	margin: 0 0 0.5rem;
++}
++
++.pc-settings-heading .pc-settings-muted {
++	margin-block-start: 0.25rem;
++}
++
++.pc-settings-breadcrumb,
++.pc-settings-muted {
++	color: var(--color-text-maxcontrast);
++}
++
++.pc-settings-navigation {
++	display: flex;
++	flex-wrap: wrap;
++	gap: 4px;
++	margin-block: 24px 26px;
++	border-block-end: 1px solid var(--color-border);
++}
++
++.pc-settings-navigation button {
++	min-block-size: 44px;
++	min-inline-size: 0;
++	max-inline-size: 100%;
++	margin: 0;
++	padding: 10px 12px;
++	border: 0;
++	border-block-end: 3px solid transparent;
++	border-radius: 6px 6px 0 0;
++	background: transparent;
++	color: var(--color-main-text);
++	font-size: 16px;
++	font-weight: 550;
++	white-space: normal;
++	overflow-wrap: anywhere;
++}
++
++.pc-settings-navigation button:hover {
++	background: var(--color-background-hover);
++}
++
++.pc-settings-navigation button[aria-current='page'] {
++	border-block-end-color: var(--color-primary-element);
++	background: var(--color-primary-element-light);
++	font-weight: 700;
++}
++
++.pc-settings-navigation button:focus-visible,
++.pc-settings-workspace a:focus-visible,
++.pc-settings-content h2:focus-visible {
++	outline: 2px solid var(--color-primary-element);
++	outline-offset: 3px;
++}
++
++.pc-settings-content {
++	min-inline-size: 0;
++}
++
++.pc-settings-content h2 {
++	margin-block-end: 20px;
++}
++
++.pc-settings-transition {
++	margin-block-start: 28px;
++	padding-block-start: 16px;
++	border-block-start: 1px solid var(--color-border);
++	color: var(--color-text-maxcontrast);
++}
++
++.pc-settings-links {
++	display: flex;
++	flex-wrap: wrap;
++	gap: 8px 20px;
++}
++
++.pc-settings-links a {
++	display: inline-flex;
++	align-items: center;
++	min-block-size: 44px;
++	color: var(--color-main-text);
++	text-decoration: underline;
++	overflow-wrap: anywhere;
++}
++
++@media (width <= 600px) {
++	.pc-settings-navigation button {
++		flex: 1 1 9rem;
++		text-align: start;
++	}
++
++	.pc-settings-navigation {
++		margin-block: 16px 20px;
++	}
++
++	.pc-settings-links {
++		flex-direction: column;
++		align-items: start;
++	}
++}
++</style>
+diff --git a/src/views/settings/settingsSections.ts b/src/views/settings/settingsSections.ts
+new file mode 100644
+--- /dev/null
++++ b/src/views/settings/settingsSections.ts
+@@ -0,0 +1,13 @@
++/** Canonical order from the approved Revision 5 workspace. */
++export const SETTINGS_SECTIONS = [
++	'overview',
++	'cost-centers',
++	'finance-managers',
++	'expense-types',
++	'currencies',
++	'accounts',
++	'audit',
++] as const
++
++export type SettingsSection = typeof SETTINGS_SECTIONS[number]
++export type SettingsSectionState = 'pending' | 'loading' | 'empty' | 'error' | 'forbidden'
+diff --git a/templates/admin-settings.php b/templates/admin-settings.php
+new file mode 100644
+--- /dev/null
++++ b/templates/admin-settings.php
+@@ -0,0 +1,26 @@
++<?php
++
++declare(strict_types=1);
++
++use OCP\Util;
++
++/** @var array $_ */
++/** @var \OCP\IL10N $l */
++if (($_['authorized'] ?? false) !== true) {
++    ?>
++    <div class="section" role="alert" data-test="pettycash-native-forbidden">
++        <p><?php p($l->t('settingsAdmin.forbidden')); ?></p>
++    </div>
++    <?php
++    return;
++}
++
++// Same asset convention as templates/main.php. Util loads the app locale before the script.
++Util::addScript('pettycash', 'pettycash-admin');
++Util::addStyle('pettycash', 'pettycash-admin');
++?>
++<div id="pettycash-admin-settings" class="section" data-application-url="<?php p($_['applicationUrl']); ?>">
++    <h2><?php p($l->t('settingsAdmin.title')); ?></h2>
++    <p role="status"><?php p($l->t('settingsAdmin.initializing')); ?></p>
++    <p><a href="<?php p($_['applicationUrl']); ?>#/admin/configuration?legacy=1"><?php p($l->t('settingsAdmin.legacyLink')); ?></a></p>
++</div>
+diff --git a/templates/main.php b/templates/main.php
+--- a/templates/main.php
++++ b/templates/main.php
+@@ -7,4 +7,4 @@
+ Util::addScript('pettycash', 'pettycash-main');
+ Util::addStyle('pettycash', 'pettycash-main');
+ ?>
+-<div id="pettycash-app" dir="rtl"></div>
++<div id="pettycash-app" dir="rtl" data-native-settings-url="<?php p($_['nativeSettingsUrl'] ?? ''); ?>"></div>
+diff --git a/tests/Contract/Controller/PettyCashSettingsControllerTest.php b/tests/Contract/Controller/PettyCashSettingsControllerTest.php
+new file mode 100644
+--- /dev/null
++++ b/tests/Contract/Controller/PettyCashSettingsControllerTest.php
+@@ -0,0 +1,63 @@
++<?php
++
++declare(strict_types=1);
++
++namespace OCA\PettyCash\Tests\Contract\Controller;
++
++use OCA\PettyCash\Application\Port\AdministratorCheck;
++use OCA\PettyCash\Controller\Settings\PettyCashSettingsController;
++use OCA\PettyCash\Controller\Settings\PettyCashSettingsSection;
++use OCA\PettyCash\Infrastructure\Nextcloud\NativeSettingsAccess;
++use OCP\IL10N;
++use OCP\IURLGenerator;
++use OCP\IUser;
++use OCP\IUserSession;
++use OCP\Settings\IIconSection;
++use OCP\Settings\ISettings;
++use PHPUnit\Framework\TestCase;
++
++/** Registration and form-response contract. Actual Nextcloud rendering is covered in E2E. */
++final class PettyCashSettingsControllerTest extends TestCase
++{
++    public function testOneNonDelegatedAdminSectionAndFormAreRegistered(): void
++    {
++        $root = dirname(__DIR__, 3);
++        $xml = simplexml_load_file($root . '/appinfo/info.xml');
++        self::assertNotFalse($xml);
++        self::assertCount(1, $xml->settings->admin);
++        self::assertCount(1, $xml->settings->{'admin-section'});
++        self::assertSame(PettyCashSettingsController::class, (string) $xml->settings->admin);
++        self::assertSame(PettyCashSettingsSection::class, (string) $xml->settings->{'admin-section'});
++        self::assertCount(0, $xml->settings->{'admin-delegation'});
++        self::assertCount(0, $xml->settings->{'admin-delegation-section'});
++        self::assertFileExists($root . '/templates/admin-settings.php');
++        self::assertTrue(is_subclass_of(PettyCashSettingsController::class, ISettings::class));
++        self::assertTrue(is_subclass_of(PettyCashSettingsSection::class, IIconSection::class));
++    }
++
++    public function testAuthorizedFormUsesTheNativeHostAndMainAppLinks(): void
++    {
++        $user = $this->createMock(IUser::class);
++        $user->method('getUID')->willReturn('platform-admin');
++        $session = $this->createMock(IUserSession::class);
++        $session->method('getUser')->willReturn($user);
++        $administrators = $this->createMock(AdministratorCheck::class);
++        $administrators->expects(self::once())->method('isAdministrator')->with('platform-admin')->willReturn(true);
++        $urls = $this->createMock(IURLGenerator::class);
++        $urls->expects(self::once())->method('linkToRoute')->with('pettycash.page.index')->willReturn('/cloud/index.php/apps/pettycash/');
++        $form = new PettyCashSettingsController(new NativeSettingsAccess($session, $administrators), $urls);
++        $l10n = $this->createMock(IL10N::class);
++        $l10n->method('t')->with('settingsAdmin.title')->willReturn('Petty Cash');
++        $section = new PettyCashSettingsSection($l10n, $urls);
++        self::assertSame($section->getID(), $form->getSection());
++        self::assertSame('pettycash', $form->getSection());
++        $response = $form->getForm();
++        self::assertSame(200, $response->getStatus());
++        self::assertSame('admin-settings', $response->getTemplateName());
++        self::assertSame('', $response->getRenderAs());
++        self::assertSame([
++            'authorized' => true,
++            'applicationUrl' => '/cloud/index.php/apps/pettycash/',
++        ], $response->getParams());
++    }
++}
+diff --git a/tests/E2E/configuration-administration.spec.ts b/tests/E2E/configuration-administration.spec.ts
+--- a/tests/E2E/configuration-administration.spec.ts
++++ b/tests/E2E/configuration-administration.spec.ts
+@@ -43,7 +43,7 @@
+ 		const admin = await adminCtx.newPage()
+ 		recordResponses(admin)
+ 		try {
+-			await admin.goto('/apps/pettycash/#/admin/configuration')
++			await admin.goto('/apps/pettycash/#/admin/configuration?legacy=1')
+ 			await admin.waitForSelector('[data-test="configuration-view"]')
+ 			await expect(admin.locator('[data-test="admin-currencies"]')).toBeVisible()
+ 			expect(await admin.locator('[data-test="currency-row"]').count()).toBeGreaterThan(0)
+diff --git a/tests/E2E/native-administration-settings.spec.ts b/tests/E2E/native-administration-settings.spec.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/E2E/native-administration-settings.spec.ts
+@@ -0,0 +1,50 @@
++import { test, expect } from '@playwright/test'
++import { recordResponses } from './record-responses'
++
++/** Feature 014 A: existing dedicated platform administrator and purchaser; no mutation or fixture reset. */
++test('native entry opens all seven sections and preserves the existing configuration and funding links', async ({ browser }, testInfo) => {
++	const context = await browser.newContext({
++		storageState: 'test-results/.auth/e2e-admin-storage-state.json',
++		baseURL: testInfo.project.use.baseURL,
++		viewport: { width: 390, height: 844 },
++	})
++	try {
++		const page = await context.newPage()
++		recordResponses(page)
++		await page.goto('/apps/pettycash/#/admin/configuration')
++		await expect(page).toHaveURL(/\/settings\/admin\/pettycash(?:[?#].*)?$/)
++		const workspace = page.locator('[data-test="settings-workspace"]')
++		await expect(workspace).toBeVisible()
++		// The native entry must be reachable through the registered host navigation, not just its URL.
++		await expect(page.locator('a[href$="/settings/admin/pettycash"]').first()).toBeAttached()
++		const sections = workspace.locator('[data-settings-section]')
++		await expect(sections).toHaveCount(7)
++		await expect(workspace.locator('[aria-current="page"]')).toHaveAttribute('data-settings-section', 'overview')
++		for (const name of ['cost-centers', 'finance-managers', 'expense-types', 'currencies', 'accounts', 'audit', 'overview']) {
++			const button = workspace.locator(`[data-settings-section="${name}"]`)
++			await button.press('Enter')
++			await expect(button).toHaveAttribute('aria-current', 'page')
++			await expect(workspace.locator('#pettycash-admin-section-heading')).toBeFocused()
++			await expect(workspace.locator('[data-settings-state="pending"]')).toBeVisible()
++		}
++		const overflow = await workspace.evaluate(el => el.scrollWidth - el.clientWidth)
++		expect(overflow).toBeLessThanOrEqual(1)
++		await page.screenshot({ path: testInfo.outputPath('native-settings-390.png'), fullPage: true })
++		await page.setViewportSize({ width: 1440, height: 900 })
++		await page.screenshot({ path: testInfo.outputPath('native-settings-desktop.png'), fullPage: true })
++		await expect(workspace.locator('[data-test="settings-legacy-link"]')).toHaveAttribute('href', /#\/admin\/configuration\?legacy=1$/)
++		await workspace.locator('[data-test="settings-funding-link"]').click()
++		await expect(page).toHaveURL(/#\/admin\/funding$/)
++	} finally { await context.close() }
++})
++
++test('purchaser cannot mount the native workspace or the legacy configuration view', async ({ page }) => {
++	recordResponses(page)
++	await page.goto('/apps/pettycash/#/admin/configuration?legacy=1')
++	await expect(page.locator('[data-settings-state="forbidden"]')).toBeVisible()
++	await expect(page.locator('[data-test="configuration-view"]')).toHaveCount(0)
++	const response = await page.goto('/settings/admin/pettycash')
++	expect(response?.status()).toBe(403)
++	await expect(page.locator('[data-test="settings-workspace"]')).toHaveCount(0)
++	await expect(page.locator('#pettycash-admin-settings')).toHaveCount(0)
++})
+diff --git a/tests/Frontend/Component/Dashboard.spec.ts b/tests/Frontend/Component/Dashboard.spec.ts
+--- a/tests/Frontend/Component/Dashboard.spec.ts
++++ b/tests/Frontend/Component/Dashboard.spec.ts
+@@ -1,4 +1,4 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { mount } from '@vue/test-utils'
+ import { createPinia, setActivePinia } from 'pinia'
+ import { createRouter, createWebHashHistory } from 'vue-router'
+@@ -595,7 +595,14 @@
+ 		 * `RouterLink` machinery to prove each role gets the entries the table promises. The route
+ 		 * components are inert because the view is mounted directly; only the names and hrefs matter.
+ 		 */
+-		async function mountWithSession(roles: Role[], canAdminister: boolean) {
++		afterEach(() => document.getElementById('pettycash-app')?.remove())
++
++		async function mountWithSession(roles: Role[], canAdminister: boolean, platformAdmin = canAdminister) {
++			document.getElementById('pettycash-app')?.remove()
++			const hostMount = document.createElement('div')
++			hostMount.id = 'pettycash-app'
++			hostMount.dataset.nativeSettingsUrl = platformAdmin ? '/settings/admin/pettycash' : ''
++			document.body.append(hostMount)
+ 			const pinia = createPinia()
+ 			setActivePinia(pinia)
+ 			useAuthStore().setUser({ userId: 'u-1', displayName: 'کاربر آزمایشی', roles })
+@@ -642,6 +649,10 @@
+ 			expect(administrator.find('[data-testid="dashboard-link-admin-configuration"]').exists()).toBe(true)
+ 			expect(administrator.find('[data-testid="dashboard-link-admin-funding"]').exists()).toBe(true)
+ 			expect(administrator.find('[data-testid="dashboard-link-review-queue-finance"]').exists()).toBe(false)
++
++			const internalAdministrator = await mountWithSession(['PURCHASER', 'ADMINISTRATOR'], true, false)
++			expect(internalAdministrator.find('[data-testid="dashboard-link-admin-configuration"]').exists()).toBe(false)
++			expect(internalAdministrator.find('[data-testid="dashboard-link-admin-funding"]').exists()).toBe(true)
+ 
+ 			const nonAdministrator = await mountWithSession(['PURCHASER', 'ADMINISTRATOR'], false)
+ 			expect(nonAdministrator.find('[data-testid="dashboard-link-admin-configuration"]').exists()).toBe(false)
+diff --git a/tests/Frontend/Component/LegacyConfigurationEntry.spec.ts b/tests/Frontend/Component/LegacyConfigurationEntry.spec.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/Frontend/Component/LegacyConfigurationEntry.spec.ts
+@@ -0,0 +1,85 @@
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { flushPromises, mount } from '@vue/test-utils'
++import { createMemoryHistory, createRouter } from 'vue-router'
++import LegacyConfigurationEntry from '@/views/admin/LegacyConfigurationEntry.vue'
++import { nativeSettingsUrl, resolveLegacyAdminDestination } from '@/utils/nativeSettingsNavigation'
++
++const fetchContext = vi.hoisted(() => vi.fn())
++const openNative = vi.hoisted(() => vi.fn())
++vi.mock('@/services/sessionApi', () => ({ fetchSessionContext: fetchContext }))
++vi.mock('@/utils/nativeSettingsNavigation', async (importOriginal) => ({
++	...await importOriginal<typeof import('@/utils/nativeSettingsNavigation')>(),
++	openNativeSettings: openNative,
++}))
++vi.mock('@/views/admin/ConfigurationView.vue', () => ({ default: { template: '<div data-test="old-configuration" />' } }))
++vi.mock('@nextcloud/l10n', () => ({ t: (_app: string, key: string) => key, getLanguage: () => 'en', isRTL: () => false }))
++
++function setPlatformUrl(value: string) {
++	document.getElementById('pettycash-app')?.remove()
++	const el = document.createElement('div')
++	el.id = 'pettycash-app'
++	el.dataset.nativeSettingsUrl = value
++	document.body.append(el)
++}
++
++async function enter(canAdminister: boolean, url: string, legacy = false) {
++	setPlatformUrl(url)
++	fetchContext.mockResolvedValue({ capabilities: { canAdminister } })
++	const router = createRouter({ history: createMemoryHistory(), routes: [
++		{ path: '/', name: 'dashboard', component: { template: '<div />' } },
++		{ path: '/admin/configuration', name: 'admin-configuration', component: LegacyConfigurationEntry },
++		{ path: '/admin/funding', name: 'admin-funding', component: { template: '<div />' } },
++	] })
++	await router.push(legacy ? '/admin/configuration?legacy=1' : '/admin/configuration')
++	await router.isReady()
++	const wrapper = mount(LegacyConfigurationEntry, { global: { plugins: [router] } })
++	await flushPromises()
++	return { wrapper, router }
++}
++
++afterEach(() => {
++	document.getElementById('pettycash-app')?.remove()
++	vi.clearAllMocks()
++})
++
++describe('authorization-aware legacy administration entry', () => {
++	it('sends a platform administrator to native settings', async () => {
++		const { wrapper } = await enter(true, '/cloud/index.php/settings/admin/pettycash')
++		try {
++			expect(openNative).toHaveBeenCalledWith('/cloud/index.php/settings/admin/pettycash')
++			expect(wrapper.find('[data-test="old-configuration"]').exists()).toBe(false)
++		} finally { wrapper.unmount() }
++	})
++
++	it('retains the existing configuration only through the explicit platform-admin transition fallback', async () => {
++		const { wrapper } = await enter(true, '/settings/admin/pettycash', true)
++		try {
++			expect(openNative).not.toHaveBeenCalled()
++			expect(wrapper.find('[data-test="old-configuration"]').exists()).toBe(true)
++		} finally { wrapper.unmount() }
++	})
++
++	it.each([false, true])('preserves internal administrator account operations without native access (fallback=%s)', async (legacy) => {
++		const { wrapper, router } = await enter(true, '', legacy)
++		try {
++			expect(router.currentRoute.value.name).toBe('admin-funding')
++			expect(openNative).not.toHaveBeenCalled()
++			expect(wrapper.find('[data-test="old-configuration"]').exists()).toBe(false)
++		} finally { wrapper.unmount() }
++	})
++
++	it('does not open either administrative surface without entitlement, even with a hint', async () => {
++		const { wrapper } = await enter(false, '/settings/admin/pettycash', true)
++		try {
++			expect(wrapper.get('[data-settings-state]').attributes('data-settings-state')).toBe('forbidden')
++			expect(wrapper.find('[data-test="old-configuration"]').exists()).toBe(false)
++			expect(openNative).not.toHaveBeenCalled()
++		} finally { wrapper.unmount() }
++	})
++
++	it('ignores a non-local navigation hint and never interprets it as an authorization grant', () => {
++		setPlatformUrl('https://unrelated.example/settings/admin/pettycash')
++		expect(nativeSettingsUrl()).toBeNull()
++		expect(resolveLegacyAdminDestination(false, '/settings/admin/pettycash', false)).toBe('forbidden')
++	})
++})
+diff --git a/tests/Frontend/Component/LoadingErrorForbiddenStates.spec.ts b/tests/Frontend/Component/LoadingErrorForbiddenStates.spec.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/Frontend/Component/LoadingErrorForbiddenStates.spec.ts
+@@ -0,0 +1,21 @@
++import { describe, expect, it, vi } from 'vitest'
++import { mount } from '@vue/test-utils'
++import SettingsSectionState from '@/views/settings/SettingsSectionState.vue'
++
++vi.mock('@nextcloud/l10n', () => ({ t: (_app: string, key: string) => key }))
++
++describe('Feature 014 section states', () => {
++	it.each(['loading', 'empty', 'error', 'forbidden', 'pending'] as const)('presents %s honestly', async (state) => {
++		const wrapper = mount(SettingsSectionState, { props: { state } })
++		try {
++			expect(wrapper.get('[data-settings-state]').attributes('data-settings-state')).toBe(state)
++			expect(wrapper.text()).toContain(`settingsAdmin.${state}`)
++			const retry = wrapper.find('[data-test="settings-retry"]')
++			expect(retry.exists()).toBe(state === 'error')
++			if (retry.exists()) {
++				await retry.trigger('click')
++				expect(wrapper.emitted('retry')).toHaveLength(1)
++			}
++		} finally { wrapper.unmount() }
++	})
++})
+diff --git a/tests/Frontend/Component/Navigation.spec.ts b/tests/Frontend/Component/Navigation.spec.ts
+--- a/tests/Frontend/Component/Navigation.spec.ts
++++ b/tests/Frontend/Component/Navigation.spec.ts
+@@ -13,7 +13,7 @@
+ // which pulls `.css` Node cannot transform). The navigation itself uses plain
+ // `<nav><ul><RouterLink>`, so no library seam is under test here.
+ 
+-import { describe, it, expect, vi, beforeEach } from 'vitest'
++import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+ import { mount, flushPromises } from '@vue/test-utils'
+ import { createPinia, setActivePinia } from 'pinia'
+ import { createRouter, createWebHashHistory } from 'vue-router'
+@@ -58,7 +58,9 @@
+ 	return wrapper
+ }
+ 
+-function signInAs(roles: Role[], canAdminister: boolean) {
++function signInAs(roles: Role[], canAdminister: boolean, platformAdmin = canAdminister) {
++	const mount = document.getElementById('pettycash-app')
++	if (mount) mount.dataset.nativeSettingsUrl = platformAdmin ? '/settings/admin/pettycash' : ''
+ 	const auth = useAuthStore()
+ 	auth.setUser({ userId: 'test-user', displayName: 'Test User', roles })
+ 	auth.setCapabilities({ canAdminister })
+@@ -70,6 +72,18 @@
+ describe('AppNavigation', () => {
+ 	beforeEach(() => {
+ 		setActivePinia(createPinia())
++		const mount = document.createElement('div')
++		mount.id = 'pettycash-app'
++		document.body.append(mount)
++	})
++
++	afterEach(() => document.getElementById('pettycash-app')?.remove())
++
++	it('preserves funding but hides native administration for an internal administrator', async () => {
++		signInAs(['PURCHASER', 'ADMINISTRATOR'], true, false)
++		const wrapper = await mountNav()
++		expect(wrapper.find('[data-test="nav-admin-configuration"]').exists()).toBe(false)
++		expect(wrapper.find('[data-test="nav-admin-funding"]').exists()).toBe(true)
+ 	})
+ 
+ 	it('shows administration entries to an administrator', async () => {
+diff --git a/tests/Frontend/Component/SettingsWorkspaceView.spec.ts b/tests/Frontend/Component/SettingsWorkspaceView.spec.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/Frontend/Component/SettingsWorkspaceView.spec.ts
+@@ -0,0 +1,59 @@
++import { describe, expect, it, vi } from 'vitest'
++import { mount } from '@vue/test-utils'
++import SettingsWorkspaceView from '@/views/settings/SettingsWorkspaceView.vue'
++import { SETTINGS_SECTIONS } from '@/views/settings/settingsSections'
++
++vi.mock('@nextcloud/l10n', () => ({
++	t: (_app: string, key: string) => key,
++	getLanguage: () => 'en',
++	isRTL: () => false,
++}))
++
++const applicationUrl = '/cloud/index.php/apps/pettycash/'
++
++function mountWorkspace() {
++	return mount(SettingsWorkspaceView, { props: { applicationUrl }, attachTo: document.body })
++}
++
++describe('Feature 014 native workspace foundation', () => {
++	it('has exactly seven destinations, defaults to Overview and never fabricates data', async () => {
++		const wrapper = mountWorkspace()
++		try {
++			expect(wrapper.findAll('[data-settings-section]')).toHaveLength(7)
++			expect(wrapper.get('[aria-current="page"]').attributes('data-settings-section')).toBe('overview')
++			for (const section of SETTINGS_SECTIONS) {
++				await wrapper.get(`[data-settings-section="${section}"]`).trigger('click')
++				expect(wrapper.get('[aria-current="page"]').attributes('data-settings-section')).toBe(section)
++				expect(wrapper.get('[data-settings-state]').attributes('data-settings-state')).toBe('pending')
++				expect(wrapper.get('#pettycash-admin-section-heading').element).toBe(document.activeElement)
++			}
++			expect(wrapper.get('[data-test="settings-legacy-link"]').attributes('href')).toBe(`${applicationUrl}#/admin/configuration?legacy=1`)
++			expect(wrapper.get('[data-test="settings-funding-link"]').attributes('href')).toBe(`${applicationUrl}#/admin/funding`)
++		} finally { wrapper.unmount() }
++	})
++
++	it('guards dirty forms before section switches and page unload, not pristine forms', async () => {
++		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
++		const wrapper = mountWorkspace()
++		try {
++			await wrapper.get('[data-settings-section="cost-centers"]').trigger('click')
++			expect(confirm).not.toHaveBeenCalled()
++			wrapper.vm.setDirty(true)
++			const leave = new Event('beforeunload', { cancelable: true })
++			window.dispatchEvent(leave)
++			expect(leave.defaultPrevented).toBe(true)
++			await wrapper.get('[data-settings-section="currencies"]').trigger('click')
++			expect(confirm).toHaveBeenCalledTimes(1)
++			expect(wrapper.get('[aria-current="page"]').attributes('data-settings-section')).toBe('cost-centers')
++			confirm.mockReturnValue(true)
++			await wrapper.get('[data-settings-section="currencies"]').trigger('click')
++			expect(wrapper.get('[aria-current="page"]').attributes('data-settings-section')).toBe('currencies')
++			const pristine = new Event('beforeunload', { cancelable: true })
++			window.dispatchEvent(pristine)
++			expect(pristine.defaultPrevented).toBe(false)
++		} finally {
++			wrapper.unmount()
++			confirm.mockRestore()
++		}
++	})
++})
+diff --git a/tests/Unit/Application/Configuration/NativeSettingsAuthorizationTest.php b/tests/Unit/Application/Configuration/NativeSettingsAuthorizationTest.php
+new file mode 100644
+--- /dev/null
++++ b/tests/Unit/Application/Configuration/NativeSettingsAuthorizationTest.php
+@@ -0,0 +1,72 @@
++<?php
++
++declare(strict_types=1);
++
++namespace OCA\PettyCash\Tests\Unit\Application\Configuration;
++
++use OCA\PettyCash\Controller\PageController;
++use OCA\PettyCash\Controller\Settings\PettyCashSettingsController;
++use OCA\PettyCash\Infrastructure\Nextcloud\NativeSettingsAccess;
++use OCA\PettyCash\Infrastructure\Nextcloud\NextcloudAdministratorCheck;
++use OCP\IGroupManager;
++use OCP\IRequest;
++use OCP\IURLGenerator;
++use OCP\IUser;
++use OCP\IUserSession;
++use PHPUnit\Framework\Attributes\DataProvider;
++use PHPUnit\Framework\TestCase;
++
++final class NativeSettingsAuthorizationTest extends TestCase
++{
++    public static function deniedUsers(): array
++    {
++        return [
++            'internal administrator without platform administrator status' => ['internal-admin'],
++            'finance manager' => ['finance-only'],
++            'purchaser' => ['purchaser'],
++            'no session' => [null],
++        ];
++    }
++
++    #[DataProvider('deniedUsers')]
++    public function testNativeFormDeniesNonPlatformAdministratorsWithoutData(?string $uid): void
++    {
++        $user = $uid === null ? null : $this->createMock(IUser::class);
++        if ($user !== null) {
++            $user->method('getUID')->willReturn($uid);
++        }
++        $session = $this->createMock(IUserSession::class);
++        $session->method('getUser')->willReturn($user);
++        $groups = $this->createMock(IGroupManager::class);
++        if ($uid === null) {
++            $groups->expects(self::never())->method('isAdmin');
++        } else {
++            $groups->expects(self::once())->method('isAdmin')->with($uid)->willReturn(false);
++        }
++        $urls = $this->createMock(IURLGenerator::class);
++        $urls->expects(self::never())->method('linkToRoute');
++        $access = new NativeSettingsAccess($session, new NextcloudAdministratorCheck($groups));
++        $response = (new PettyCashSettingsController($access, $urls))->getForm();
++        self::assertSame(403, $response->getStatus());
++        self::assertSame(['authorized' => false], $response->getParams());
++    }
++
++    public function testMainPageOnlyAdvertisesNativeSettingsForPlatformAdministrators(): void
++    {
++        $user = $this->createMock(IUser::class);
++        $user->method('getUID')->willReturn('actor');
++        $session = $this->createMock(IUserSession::class);
++        $session->method('getUser')->willReturn($user);
++        foreach ([false, true] as $isAdmin) {
++            $groups = $this->createMock(IGroupManager::class);
++            $groups->method('isAdmin')->with('actor')->willReturn($isAdmin);
++            $urls = $this->createMock(IURLGenerator::class);
++            $url = '/cloud/index.php/settings/admin/pettycash';
++            $urls->expects($isAdmin ? self::once() : self::never())
++                ->method('linkToRoute')->with('settings.AdminSettings.index', ['section' => 'pettycash'])->willReturn($url);
++            $access = new NativeSettingsAccess($session, new NextcloudAdministratorCheck($groups));
++            $page = new PageController($this->createMock(IRequest::class), $access, $urls);
++            self::assertSame(['nativeSettingsUrl' => $isAdmin ? $url : ''], $page->index()->getParams());
++        }
++    }
++}
+diff --git a/vite.config.ts b/vite.config.ts
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -5,7 +5,7 @@
+ const rootDir = path.dirname(fileURLToPath(import.meta.url))
+ 
+ export default createAppConfig(
+-	{ main: 'src/main.ts' },
++	{ main: 'src/main.ts', admin: 'src/admin-main.ts' },
+ 	{
+ 		createEmptyCSSEntryPoints: true,
+ 		emptyOutputDirectory: { additionalDirectories: ['css'] },

@@ -1,0 +1,4 @@
+Holder pagination, search, combined currency/status filter PASS
+Currency card selection, ledger paging/filtering, funding notice, reason validation, lifecycle confirmation, identity and balance retained PASS
+Searchable user picker, dirty protection, zero-balance creation, duplicate prevention PASS
+Loading/empty/error/forbidden, RTL/dark, mobile width and A/B/C navigation; no uncaught page errors PASS

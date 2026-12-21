@@ -20,8 +20,8 @@ An administrator signed in to Nextcloud opens the Petty Cash app and reaches the
 
 **Acceptance Scenarios**:
 
-1. **Given** an administrator on any app view, **When** they use the app navigation, **Then** they see an administration entry (configuration + funding) and reach it in one click.
-2. **Given** a non-administrator on any app view, **When** they use the app navigation, **Then** they do not see the administration entry (server remains the enforcer; the client simply does not advertise it).
+1. **Given** an administrator on any app view, **When** they use the app navigation, **Then** they see an administration entry (configuration + funding) targeting the native Nextcloud Administration Settings workspace and reach it in one click.
+2. **Given** a non-administrator on any app view, **When** they use the app navigation, **Then** they do not see the administration entry (server remains the enforcer; the client simply does not advertise it); an internal Pettycash Administrator without Nextcloud administrator status does not see the administration entry but retains legitimate internal Administrator capabilities in the main application.
 3. **Given** an administrator on the configuration view, **When** they navigate back, **Then** there is a visible path back to the dashboard (no dead end).
 
 ---
@@ -68,13 +68,13 @@ A purchaser reaches sheets, sheet detail/creation, transactions, and their accou
 
 ### Functional Requirements
 
-- **FR-001**: The app MUST provide visible in-app navigation from every primary view to: dashboard, sheets, each applicable review queue, returns, accounts, and (administrators only) administration.
-- **FR-002**: The administration entry MUST be visible only to administrators (role/capability from the existing session context) and MUST cover both configuration and funding sections.
+- **FR-001**: The app MUST provide visible in-app navigation from every primary view to: dashboard, sheets, each applicable review queue, returns, accounts, and (authorized Nextcloud system administrators only) the Petty Cash administration entry in Nextcloud Administration Settings. The administration entry denotes the native Nextcloud Administration Settings workspace; in-app visibility is gated to Nextcloud administrator status, not to an internal Pettycash Administrator assignment alone.
+- **FR-002**: The administration entry MUST be visible only to authorized Nextcloud system administrators (role/capability from the existing session context) and MUST cover both configuration and funding sections reachable through the native Administration Settings workspace; an internal Pettycash Administrator assignment alone does not grant native Administration Settings access, but authorized account operations remain available in the main Pettycash application.
 - **FR-003**: The dashboard MUST offer one-click entry to the purchaser flow (sheets) and to each reviewer queue in the caller's scope; metric cards MUST NOT be dead ends for actionable work.
-- **FR-004**: Every view reachable by navigation MUST offer a visible path back (dashboard and owning section) without using the browser address bar or back button.
-- **FR-005**: All existing routes, route names, and direct-URL behavior MUST be preserved; navigation adds links, it does not move or rename destinations.
-- **FR-006**: Navigation MUST NOT become an authorization mechanism: hidden links MUST NOT grant access, and shown links MUST NOT bypass existing server-side role/scope checks.
-- **FR-007**: Navigation MUST remain usable in Persian RTL on desktop and at 390px mobile width with no horizontal scroll.
+- **FR-004**: Every view reachable by navigation MUST offer a visible path back (dashboard and owning section) without using the browser address bar or back button; existing administration routes and bookmarks remain compatible through authorization-aware destination handling.
+- **FR-005**: All existing routes, route names, and direct-URL behavior MUST be preserved; navigation adds links, it does not move or rename destinations; links and bookmarks remain compatible with existing administration routes, and all requests remain server-authorized.
+- **FR-006**: Navigation MUST NOT become an authorization mechanism: hidden links MUST NOT grant access, shown links MUST NOT bypass existing server-side role/scope checks, navigation does not expand authorization, and no new role or permission subsystem is introduced.
+- **FR-007**: Navigation MUST remain usable in Persian RTL on desktop and at 390px mobile width with no horizontal scroll; Persian RTL and English LTR compatibility are preserved.
 
 ### Key Entities
 
@@ -96,3 +96,7 @@ A purchaser reaches sheets, sheet detail/creation, transactions, and their accou
 - Server-side authorization (`AdministratorCheck`, per-controller role/scope checks) is correct and unchanged; this feature adds discoverability only.
 - No new top-level Nextcloud app-menu entry is needed; this is in-app navigation inside the existing `/apps/pettycash/` page.
 - The approved UI library remains `@nextcloud/vue` 9.x; no new UI framework is introduced for navigation.
+
+## GAP-07 relationship to Feature 014
+
+GAP-07 (Feature 014) documents the cross-feature navigation conflict introduced by moving configuration into Nextcloud Administration Settings. This amendment resolves the documentation conflict: FR-001–FR-007 are amended as above so the administration entry denotes the native Nextcloud Administration Settings workspace reachable by authorized Nextcloud administrators, with existing routes preserved and authorization-aware destination handling. Navigation implementation remains pending; no router source, route registration, or application navigation component is modified by this amendment. The amendment's relationship to Feature 014 is recorded in Feature 014 §7.3.

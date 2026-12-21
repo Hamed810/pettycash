@@ -1,0 +1,241 @@
+# Feature-Local Proposed API Contract: Additive Configuration Mutations
+
+**Feature**: 014-nextcloud-admin-settings
+**File**: `specs/014-nextcloud-admin-settings/contracts/configuration-write.yaml`
+**Status**: Proposed (planning artifact only; additive, no canonical OCS contract change)
+**Date**: 2026-12-17
+
+**Purpose**: Propose additive mutation contracts for cost centers, finance assignments, expense types, and currencies. Additive extensions to existing write surfaces; existing operations reused unchanged where sufficient. No canonical OCS contract changes; no database schema changes.
+
+---
+
+## Operation: Create cost center
+
+| Field | Value |
+|-------|-------|
+| Purpose | Create a cost center with both required managers |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | code, name, description, validFrom, validTo, managerUserId, seniorManagerUserId, changeExplanation |
+| Response structure | Created cost center record (id, code, name, ..., version) |
+| Stable entity identity | costCenterId (server-assigned) |
+| Validation | Both managers required; non-empty changeExplanation; validFrom <= validTo |
+| Error semantics | 403 if unauthorized; 422 on validation failure; 409 on concurrent conflict |
+| Concurrency behavior | Optimistic concurrency via version; atomic with audit record |
+| Backward compatibility | Extends existing `configuration#costCenterCreate`; additive changeExplanation |
+| Audit requirements | Change explanation recorded atomically via `ConfigurationAuditService::record()`; if audit fails, mutation not finalized |
+| Relevant FR IDs | FR-014-023, FR-014-030, D-014-02 |
+
+## Operation: Update cost center
+
+| Field | Value |
+|-------|-------|
+| Purpose | Edit a cost center; all existing values prepopulated; not accidentally cleared |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | costCenterId (stable identity), code, name, description, validFrom, validTo, managerUserId, seniorManagerUserId, expectedVersion, changeExplanation |
+| Response structure | Updated cost center record |
+| Stable entity identity | costCenterId (path parameter; not title-based) |
+| Validation | costCenterId identifies exact record; non-empty changeExplanation; expectedVersion matches |
+| Error semantics | 403 if unauthorized; 404 if not found; 409 on stale version; 422 on validation failure |
+| Concurrency behavior | Optimistic concurrency via expectedVersion; 409 on stale update |
+| Backward compatibility | Extends existing `configuration#costCenterUpdate`; additive stable-ID targeting |
+| Audit requirements | Change explanation recorded atomically; historical assignment/decision attribution preserved |
+| Relevant FR IDs | FR-014-028, FR-014-030, FR-014-033, GAP-02 (bug-assessment dependency) |
+
+## Operation: Create finance assignment
+
+| Field | Value |
+|-------|-------|
+| Purpose | Create a finance manager assignment |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | userId, validFrom, validTo, changeExplanation |
+| Response structure | Created finance assignment record (id, userId, validFrom, validTo, status, version) |
+| Stable entity identity | financeAssignmentId (server-assigned) |
+| Validation | Non-empty changeExplanation; validFrom <= validTo; Nextcloud-valid userId |
+| Error semantics | 403 if unauthorized; 422 on validation failure; 409 on concurrent conflict |
+| Concurrency behavior | Optimistic concurrency; atomic with audit record |
+| Backward compatibility | Extends existing `configuration#financeAssignmentCreate`; additive changeExplanation |
+| Audit requirements | Change explanation recorded atomically; shared Finance review queue preserved |
+| Relevant FR IDs | FR-014-042, FR-014-043, FR-014-046, D-014-09 |
+
+## Operation: Update finance assignment (stable identity, future assignment)
+
+| Field | Value |
+|-------|-------|
+| Purpose | Edit a future finance assignment by stable existing identity; does not affect currently effective assignment |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | financeAssignmentId (stable identity), validFrom, validTo, expectedVersion, changeExplanation |
+| Response structure | Updated finance assignment record |
+| Stable entity identity | financeAssignmentId (path parameter; targets exact record) |
+| Validation | financeAssignmentId identifies exact record; edit does not modify currently effective assignment; no duplicate effective assignment; non-empty changeExplanation |
+| Error semantics | 403 if unauthorized; 404 if not found; 409 on stale version or duplicate effective assignment; 422 on validation failure |
+| Concurrency behavior | Optimistic concurrency via expectedVersion; 409 on stale update |
+| Backward compatibility | Additive extension to existing finance assignment write surface; stable-ID targeting |
+| Audit requirements | Change explanation recorded atomically; historical transaction decisions and actor attribution unchanged |
+| Relevant FR IDs | FR-014-042, FR-014-045, FR-014-073, FR-014-074, FR-014-075, FR-014-076, D-014-09, D-014-10 |
+
+## Operation: Revoke finance assignment
+
+| Field | Value |
+|-------|-------|
+| Purpose | Revoke a finance assignment; historical ended assignment preserved |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | financeAssignmentId (stable identity), expectedVersion, changeExplanation |
+| Response structure | Revoked assignment record (status=ended) |
+| Stable entity identity | financeAssignmentId |
+| Validation | Non-empty changeExplanation; expectedVersion matches |
+| Error semantics | 403 if unauthorized; 404 if not found; 409 on stale version |
+| Concurrency behavior | Optimistic concurrency via expectedVersion |
+| Backward compatibility | Additive to existing finance assignment write surface |
+| Audit requirements | Change explanation recorded atomically; historical assignment not overwritten |
+| Relevant FR IDs | FR-014-042, FR-014-045, D-014-09 |
+
+## Operation: Reappoint finance manager
+
+| Field | Value |
+|-------|-------|
+| Purpose | Reappoint a finance manager; inactive-but-valid reactivates same record; ended creates new assignment |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | userId, validFrom, validTo, changeExplanation |
+| Response structure | Assignment record (reactivated same record OR new assignment) |
+| Stable entity identity | financeAssignmentId (server-assigned for new; existing for reactivation) |
+| Validation | Non-empty changeExplanation; validFrom <= validTo; no unintended duplicate effective assignment |
+| Error semantics | 403 if unauthorized; 409 on duplicate effective assignment; 422 on validation failure |
+| Concurrency behavior | Atomic with audit record |
+| Backward compatibility | Additive to existing finance assignment write surface |
+| Audit requirements | Change explanation recorded atomically; historical ended assignments preserved; attribution unchanged |
+| Relevant FR IDs | FR-014-042, FR-014-045, D-014-09 |
+
+## Operation: Create expense type
+
+| Field | Value |
+|-------|-------|
+| Purpose | Create an expense type |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | title, description, evidenceRequired, changeExplanation |
+| Response structure | Created expense type record (id, title, ..., version) |
+| Stable entity identity | expenseTypeId (server-assigned) |
+| Validation | Non-empty title; non-empty changeExplanation |
+| Error semantics | 403 if unauthorized; 422 on validation failure; 409 on concurrent conflict |
+| Concurrency behavior | Optimistic concurrency; atomic with audit record |
+| Backward compatibility | Extends existing `configuration#expenseTypeCreate`; additive changeExplanation |
+| Audit requirements | Change explanation recorded atomically |
+| Relevant FR IDs | FR-014-053, FR-014-056, D-014-11 |
+
+## Operation: Update expense type (stable identity)
+
+| Field | Value |
+|-------|-------|
+| Purpose | Edit an expense type by stable existing identity; title immutable |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | expenseTypeId (stable identity), description, evidenceRequired, expectedVersion, changeExplanation |
+| Response structure | Updated expense type record |
+| Stable entity identity | expenseTypeId (path parameter; not title-based) |
+| Validation | expenseTypeId identifies exact record; title NOT mutable (refused if supplied different); non-empty changeExplanation |
+| Error semantics | 403 if unauthorized; 404 if not found; 409 on stale version; 422 on validation failure or title change attempt |
+| Concurrency behavior | Optimistic concurrency via expectedVersion |
+| Backward compatibility | Extends existing `configuration#expenseTypeUpdate`; additive stable-ID targeting (D-014-11, GAP-03 documentation-resolved) |
+| Audit requirements | Change explanation recorded atomically; historical transaction associations unchanged |
+| Relevant FR IDs | FR-014-053, FR-014-056, FR-014-057, FR-014-059, D-014-11 |
+
+## Operation: Activate/deactivate expense type
+
+| Field | Value |
+|-------|-------|
+| Purpose | Activate or deactivate an expense type by stable identity |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | expenseTypeId (stable identity), active (boolean), expectedVersion, changeExplanation |
+| Response structure | Updated expense type record (status) |
+| Stable entity identity | expenseTypeId |
+| Validation | expenseTypeId identifies exact record; reactivation refused when another active type holds same title; non-empty changeExplanation |
+| Error semantics | 403 if unauthorized; 404 if not found; 409 on stale version or title collision on reactivation; 422 on validation failure |
+| Concurrency behavior | Optimistic concurrency via expectedVersion |
+| Backward compatibility | Additive to existing expense type write surface |
+| Audit requirements | Change explanation recorded atomically; historical transaction associations unchanged |
+| Relevant FR IDs | FR-014-054, FR-014-057, FR-014-059, FR-014-060, D-014-11 |
+
+## Operation: Create currency
+
+| Field | Value |
+|-------|-------|
+| Purpose | Create a currency |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | code, name, minorUnit, changeExplanation |
+| Response structure | Created currency record |
+| Stable entity identity | currencyCode |
+| Validation | Non-empty code; non-empty name; minorUnit 0–4; non-empty changeExplanation; default IRR code immutable if code == 'IRR' |
+| Error semantics | 403 if unauthorized; 422 on validation failure; 409 on concurrent conflict |
+| Concurrency behavior | Atomic with audit record; if audit fails, mutation not finalized |
+| Backward compatibility | Extends existing `configuration#currencyCreate`; additive changeExplanation |
+| Audit requirements | Change explanation recorded atomically via `ConfigurationAuditService::record()` |
+| Relevant FR IDs | FR-014-063, FR-014-071, D-014-08 |
+
+## Operation: Update currency
+
+| Field | Value |
+|-------|-------|
+| Purpose | Edit supported currency attributes; code immutable; default IRR protections enforced |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | code (stable identity), name, minorUnit, expectedVersion, changeExplanation |
+| Response structure | Updated currency record |
+| Stable entity identity | currencyCode (path parameter) |
+| Validation | code immutable after creation; default IRR code immutable; default IRR minorUnit remains zero; default IRR cannot be deactivated; minorUnit not changeable when amounts exist; non-empty changeExplanation |
+| Error semantics | 403 if unauthorized; 404 if not found; 409 on stale version; 422 on validation failure or default IRR violation |
+| Concurrency behavior | Atomic with audit record; if audit fails, mutation not finalized |
+| Backward compatibility | Extends existing `configuration#currencyUpdate`; additive changeExplanation and default IRR guard |
+| Audit requirements | Change explanation recorded atomically; historical records without explanations unchanged |
+| Relevant FR IDs | FR-014-063, FR-014-067, FR-014-068, FR-014-069, FR-014-071, FR-014-077, FR-014-078, FR-014-079, D-014-08, D-014-12 |
+
+## Operation: Activate/deactivate currency
+
+| Field | Value |
+|-------|-------|
+| Purpose | Activate or deactivate a currency; default IRR deactivation prohibited |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | code (stable identity), active (boolean), expectedVersion, changeExplanation |
+| Response structure | Updated currency record (status) |
+| Stable entity identity | currencyCode |
+| Validation | default IRR cannot be deactivated (server-authoritative); non-empty changeExplanation; account-level rial deactivation NOT subject to currency-level prohibition |
+| Error semantics | 403 if unauthorized; 404 if not found; 409 on stale version or default IRR deactivation attempt; 422 on validation failure |
+| Concurrency behavior | Atomic with audit record |
+| Backward compatibility | Additive to existing currency write surface |
+| Audit requirements | Change explanation recorded atomically; administrative interface explains restricted operations |
+| Relevant FR IDs | FR-014-064, FR-014-066, FR-014-078, FR-014-079, D-014-12 |
+
+## Operation: Activate/deactivate account
+
+| Field | Value |
+|-------|-------|
+| Purpose | Activate or deactivate an existing account by stable identity |
+| Authorization | Nextcloud system administrator (server-authoritative) |
+| Request parameters | accountId (stable identity), active (boolean), expectedVersion, changeExplanation |
+| Response structure | Updated account record (status) |
+| Stable entity identity | accountId |
+| Validation | accountId identifies exact record; non-empty changeExplanation; individual rial account deactivation/reactivation per canonical rules (not subject to currency-level default IRR prohibition) |
+| Error semantics | 403 if unauthorized; 404 if not found; 409 on stale version; 422 on validation failure |
+| Concurrency behavior | Atomic with audit record |
+| Backward compatibility | Extends existing `account#update`; additive changeExplanation |
+| Audit requirements | Change explanation recorded atomically; account identity, movements, balances, history preserved |
+| Relevant FR IDs | FR-014-083, FR-014-084, FR-014-088, D-014-12 (account-level distinct from currency-level) |
+
+---
+
+## Existing operations reused unchanged
+
+- `configuration#costCenterCreate`, `configuration#costCenterUpdate` (existing routes; extended additively)
+- `configuration#financeAssignmentCreate` (existing route; extended additively)
+- `configuration#expenseTypeCreate`, `configuration#expenseTypeUpdate` (existing routes; extended additively)
+- `configuration#currencyCreate`, `configuration#currencyUpdate` (existing routes; extended additively)
+- `account#update` (existing route; extended additively)
+- `ConfigurationAuditService::record()` (existing audit recording; reused)
+
+## Additive mutation extensions (proposed)
+
+- Change explanation on all sensitive mutations (FR-014-030, FR-014-043, FR-014-056, FR-014-071, D-014-08)
+- Stable-identity targeting for finance assignment update (D-014-10)
+- Stable-identity targeting for expense type update/activation (D-014-11)
+- Default IRR currency-level guard on currency update/deactivation (D-014-12)
+- Atomic mutation + audit recording (FR-014-071, SC-014-022)
+
+## No database migration or permission expansion
+
+No database schema change or migration is authorized in this planning mission. No permission expansion is authorized. If a schema change or permission expansion is genuinely required during implementation, the exact reason, alternatives, and owner decision must be identified; no assumption of approval.

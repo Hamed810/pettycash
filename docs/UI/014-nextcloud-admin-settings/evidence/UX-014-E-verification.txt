@@ -1,0 +1,40 @@
+Chromium set_content, fictional local data; not a production test.
+PASS: Overview default and seven sections
+PASS: Overview count definitions match complete local data
+PASS: Overview has recent entries and attention
+PASS: Metric opens filtered directory
+PASS: Audit has 6 of 9 recorded events
+PASS: Audit pagination
+PASS: Read-only comparison highlights change
+PASS: Entity filter exact
+PASS: Type filter
+PASS: Missing historical reason and previous shown honestly
+PASS: Actor filter
+PASS: Combined operation and actor filter
+PASS: Inclusive date filter
+PASS: Invalid range
+PASS: Search by recorded entity or reason
+PASS: No results state
+PASS: Sample mutation closed form
+PASS: New mutation reaches central history
+PASS: New event missing clock not invented
+PASS: New event reaches overview
+PASS: Overview count updates
+PASS: Regression navigation finance
+PASS: Regression navigation expenses
+PASS: Regression navigation currencies
+PASS: Regression navigation accounts
+PASS: Regression navigation centers
+PASS: Audit loading state
+PASS: Audit error recovery
+PASS: Audit empty state
+PASS: Audit forbidden no records
+PASS: Overview forbidden no metrics
+PASS: Overview empty metrics
+PASS: Persian RTL dark
+PASS: Mobile audit no document overflow
+PASS: Mobile comparison fits viewport
+PASS: Mobile overview no document overflow
+PASS: No uncaught page errors
+PASS: Node syntax checks for all five scripts and localization.
+PASS: A–D scripts and base localization byte-identical to rev4.

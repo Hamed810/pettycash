@@ -1086,6 +1086,7 @@ OC.L10N.register(
 		"settingsAdmin.currency.all": "All currencies",
 		"settingsAdmin.form.createTitle": "Create",
 		"settingsAdmin.form.editTitle": "Edit",
+"settingsAdmin.sections": "Petty Cash administration sections",
 		"settingsAdmin.overview": "Overview",
 		"settingsAdmin.costCenters": "Cost Centers",
 		"settingsAdmin.financeManagers": "Finance Managers",
@@ -1129,4 +1130,10 @@ OC.L10N.register(
 		"settingsAdmin.placeholder.currency": "Select a currency",
 		"settingsAdmin.error.userSearchFailed": "Could not load users. Try again."
 	}
+"settingsAdmin.loading": "Loading…",
+"settingsAdmin.empty": "No records found.",
+"settingsAdmin.error": "Unable to load this section.",
+"settingsAdmin.pending": "Section not available yet",
+"settingsAdmin.pendingDescription": "The native workspace is being implemented in stages. No records or actions are available in this section yet.",
+"settingsAdmin.discardChanges": "Discard unsaved changes and leave this section?"
 );

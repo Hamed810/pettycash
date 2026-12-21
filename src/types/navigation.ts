@@ -16,6 +16,8 @@ import type { Role } from './permissions'
 export interface NavigationSession {
 	roles: Role[]
 	canAdminister: boolean
+	/** Server-rendered platform administrator hint; not equivalent to an application role. */
+	canOpenNativeSettings: boolean
 	isAuthenticated: boolean
 	/**
 	 * T022: the session load failed while the caller is unauthenticated
@@ -66,7 +68,7 @@ const dashboardOrSheets = (session: NavigationSession): boolean =>
  * - The three decision queues: owning role only. Finance deliberately requires
  *   `FINANCE`, never administrator-alone (001/FR-007: administrator status must
  *   never confer decision authority).
- * - `admin-configuration`, `admin-funding`: `canAdminister` only (FR-010/12/13).
+ * - `admin-configuration`: platform settings hint and `canAdminister`; funding retains `canAdminister` (Feature 014).
  */
 export const NAVIGATION_ENTRIES: NavigationEntry[] = [
 	{ name: 'dashboard', labelKey: 'navigation.dashboard', testId: 'nav-dashboard', visibleFor: dashboardOrSheets },
@@ -76,7 +78,7 @@ export const NAVIGATION_ENTRIES: NavigationEntry[] = [
 	{ name: 'review-queue-finance', labelKey: 'navigation.reviewFinance', testId: 'nav-review-finance', visibleFor: (s) => hasRole(s, 'FINANCE') },
 	{ name: 'accounts', labelKey: 'navigation.accounts', testId: 'nav-accounts', visibleFor: authenticated },
 	{ name: 'reports', labelKey: 'navigation.reports', testId: 'nav-reports', visibleFor: authenticated },
-	{ name: 'admin-configuration', labelKey: 'navigation.administration', testId: 'nav-admin-configuration', visibleFor: adminOnly },
+	{ name: 'admin-configuration', labelKey: 'navigation.administration', testId: 'nav-admin-configuration', visibleFor: (s) => adminOnly(s) && s.canOpenNativeSettings },
 	{ name: 'admin-funding', labelKey: 'navigation.funding', testId: 'nav-admin-funding', visibleFor: adminOnly },
 	{ name: 'finance-holders', labelKey: 'navigation.financeHolders', testId: 'nav-finance-holders', visibleFor: (s) => hasRole(s, 'FINANCE') },
 	{ name: 'personal-settings', labelKey: 'navigation.settings', testId: 'nav-settings', visibleFor: authenticated },

@@ -14,6 +14,7 @@ import ConfigurationOverview from '@/views/overview/ConfigurationOverview.vue'
 
 const props = defineProps<{ applicationUrl: string }>()
 const activeSection = ref<SettingsSection>('overview')
+const heading = ref<HTMLElement | null>(null)
 const dirty = ref(false)
 
 const labels = computed<Record<SettingsSection, string>>(() => ({
@@ -41,12 +42,13 @@ function mayLeave(): boolean {
 	return true
 }
 
-async function navigate(section: string): Promise<void> {
+async function navigate(section: SettingsSection): Promise<void> {
 	if (section !== activeSection.value) {
 		if (!mayLeave()) return
-		activeSection.value = section as SettingsSection
+		activeSection.value = section
 	}
 	await nextTick()
+	heading.value?.focus({ preventScroll: true })
 }
 
 function onLink(event: MouseEvent): void {
@@ -89,6 +91,7 @@ defineExpose({ setDirty })
 		</nav>
 
 		<section class="pc-settings-content" aria-labelledby="pettycash-admin-section-heading">
+			<h2 id="pettycash-admin-section-heading" ref="heading" tabindex="-1">{{ labels[activeSection] }}</h2>
 			<component
 				v-if="activeSection === 'overview'"
 				:is="ConfigurationOverview"

@@ -9,12 +9,12 @@ const emit = defineEmits<{ retry: [] }>()
 
 const title = computed(() => {
 	switch (props.state) {
-	case 'loading': return t('pettycash', 'settingsAdmin.initializing')
-	case 'empty': return t('pettycash', 'settingsAdmin.empty')
-	case 'error': return t('pettycash', 'settingsAdmin.error.loadFailed')
-	case 'forbidden': return t('pettycash', 'settingsAdmin.forbidden')
-	case 'pending': return t('pettycash', 'settingsAdmin.initializing')
-	default: return ''
+		case 'loading': return t('pettycash', 'settingsAdmin.initializing')
+		case 'empty': return t('pettycash', 'settingsAdmin.empty')
+		case 'error': return t('pettycash', 'settingsAdmin.error.loadFailed')
+		case 'forbidden': return t('pettycash', 'settingsAdmin.forbidden')
+		case 'pending': return t('pettycash', 'settingsAdmin.initializing')
+		default: return ''
 	}
 })
 </script>

@@ -21,7 +21,7 @@ const SettingsView = () => import('../views/settings/SettingsView.vue')
 // expense types, finance assignments) and funding (open, charge, retire/restore) are different
 // journeys with different server surfaces, and one combined form would be a page that does everything
 // badly. Reachable by URL; there is no navigation shell in this app to extend.
-const ConfigurationView = () => import('../views/admin/ConfigurationView.vue')
+const ConfigurationView = () => import('../views/admin/LegacyConfigurationEntry.vue')
 const FundingView = () => import('../views/admin/FundingView.vue')
 // US6 history (T098). The formal per-transaction audit timeline plus revisions
 // and evidence state. Reachable by URL and linked from the transaction detail;

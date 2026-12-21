@@ -15,6 +15,7 @@ import {
 import { t } from '@nextcloud/l10n'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import { useAuthStore } from '@/stores/auth'
+import { nativeSettingsUrl } from '@/utils/nativeSettingsNavigation'
 import { visibleEntries, type NavigationSession } from '@/types/navigation'
 
 /**
@@ -70,6 +71,7 @@ onBeforeUnmount(() => {
 const session = computed<NavigationSession>(() => ({
 	roles: auth.roles,
 	canAdminister: auth.capabilities.canAdminister === true,
+	canOpenNativeSettings: nativeSettingsUrl() !== null,
 	isAuthenticated: auth.isAuthenticated,
 	sessionFailed: auth.error !== null && !auth.isAuthenticated,
 }))

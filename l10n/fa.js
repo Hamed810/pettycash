@@ -1129,4 +1129,8 @@ OC.L10N.register(
 		"settingsAdmin.placeholder.currency": "ارزی را انتخاب کنید",
 		"settingsAdmin.error.userSearchFailed": "امکان بارگذاری کاربران وجود ندارد. دوباره تلاش کنید."
 	}
+"settingsAdmin.loading": "در حال بارگذاری…",
+"settingsAdmin.error": "بارگذاری این بخش ممکن نشد.",
+"settingsAdmin.pending": "این بخش هنوز آماده نیست",
+"settingsAdmin.pendingDescription": "محیط مدیریت بومی به‌صورت مرحله‌ای پیاده‌سازی می‌شود. در حال حاضر هیچ رکورد یا عملیاتی در این بخش در دسترس نیست.",
 );

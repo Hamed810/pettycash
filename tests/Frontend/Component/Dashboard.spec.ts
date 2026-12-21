@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
@@ -595,7 +595,14 @@ describe('US7 Role-aware Dashboard — Vue Component Tests', () => {
 		 * `RouterLink` machinery to prove each role gets the entries the table promises. The route
 		 * components are inert because the view is mounted directly; only the names and hrefs matter.
 		 */
-		async function mountWithSession(roles: Role[], canAdminister: boolean) {
+		afterEach(() => document.getElementById('pettycash-app')?.remove())
+
+		async function mountWithSession(roles: Role[], canAdminister: boolean, platformAdmin = canAdminister) {
+			document.getElementById('pettycash-app')?.remove()
+			const hostMount = document.createElement('div')
+			hostMount.id = 'pettycash-app'
+			hostMount.dataset.nativeSettingsUrl = platformAdmin ? '/settings/admin/pettycash' : ''
+			document.body.append(hostMount)
 			const pinia = createPinia()
 			setActivePinia(pinia)
 			useAuthStore().setUser({ userId: 'u-1', displayName: 'کاربر آزمایشی', roles })
@@ -642,6 +649,10 @@ describe('US7 Role-aware Dashboard — Vue Component Tests', () => {
 			expect(administrator.find('[data-testid="dashboard-link-admin-configuration"]').exists()).toBe(true)
 			expect(administrator.find('[data-testid="dashboard-link-admin-funding"]').exists()).toBe(true)
 			expect(administrator.find('[data-testid="dashboard-link-review-queue-finance"]').exists()).toBe(false)
+
+			const internalAdministrator = await mountWithSession(['PURCHASER', 'ADMINISTRATOR'], true, false)
+			expect(internalAdministrator.find('[data-testid="dashboard-link-admin-configuration"]').exists()).toBe(false)
+			expect(internalAdministrator.find('[data-testid="dashboard-link-admin-funding"]').exists()).toBe(true)
 
 			const nonAdministrator = await mountWithSession(['PURCHASER', 'ADMINISTRATOR'], false)
 			expect(nonAdministrator.find('[data-testid="dashboard-link-admin-configuration"]').exists()).toBe(false)
