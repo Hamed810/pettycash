@@ -28,6 +28,15 @@ artifacts. Never silently redefine requirements from implementation,
 infer approval from progress, or treat an old status snapshot as
 current.
 
+**Pre-production schema management (Constitution v2.0.0, Principle IX):** PettyCash is unreleased.
+Pre-production PettyCash development-schema changes update the canonical baseline directly; do not
+create incremental PettyCash migrations merely to preserve compatibility with an unpublished
+development schema; keep the canonical baseline and the authorized development database consistent;
+the exception is limited to PettyCash-owned structures and never extends to Nextcloud core schema,
+Nextcloud core migrations, or unrelated applications; and direct database operations require
+explicit authorization within the relevant task. The exception expires at the production release
+gate, after which controlled, versioned, forward-safe migrations apply.
+
 ### 1.2 Classify work before selecting a workflow
 
 - **New capability or functional change:** specify → plan → tasks →

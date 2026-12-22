@@ -58,6 +58,17 @@ Phase 2 line is canonical; the Phase 45 occurrence remains in place as evidence 
 checkbox removed, and its findings and T311/T308 correction notes are to be read as additional
 history on the canonical line.
 
+### Governance note
+
+This ledger operates under Constitution v2.0.0 (amended 2026-12-22). Pre-production PettyCash
+development-schema changes follow Constitution Principle IX: the canonical baseline schema is
+updated directly, new incremental PettyCash migrations are not created merely to preserve
+compatibility with an unpublished development schema, clean installation remains mandatory, the
+declared database compatibility targets (ACC-001, ACC-002) are unchanged, and the exception is
+limited to PettyCash-owned structures — never Nextcloud core or unrelated applications. Direct
+database operations require explicit authorization within the relevant task. Historical task
+descriptions, completion evidence, and checkboxes in this ledger are preserved as written.
+
 ## Phase 1: Setup and Toolchain
 
 **Purpose**: Establish a reproducible Nextcloud 34, PHP, Vue, TypeScript, build, and test baseline

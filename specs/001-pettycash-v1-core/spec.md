@@ -1705,10 +1705,17 @@ of all primary workflow actions.
   or drop, and their presence MUST NOT be treated as a V1 defect or a trigger for any V1 action.
 - **FR-081**: Schema-change acceptance MUST cover clean installation on an empty database and the
   forward application of future V1 migrations in version order. It MUST NOT require, and MUST NOT be
-  evidenced by, an upgrade path from any pre-V1 database. Resetting the migration state recorded for
-  the `pettycash` application ID is development-environment work only: it requires explicit human
-  approval, affects PettyCash only, and MUST NOT delete Docker volumes, the shared Nextcloud
-  database, or any unrelated application data.
+  evidenced by, an upgrade path from any pre-V1 database.
+  * Pre-production (before the first operational release): schema changes update the canonical baseline
+    schema definition directly under Constitution Principle IX, and authorized changes MAY be applied
+    directly to the PettyCash development database; new incremental PettyCash migrations MUST NOT be
+    created merely to preserve compatibility with an unpublished development schema. Resetting the
+    migration state recorded for the `pettycash` application ID is development-environment work only:
+    it requires explicit human approval, affects PettyCash only, and MUST NOT delete Docker volumes,
+    the shared Nextcloud database, or any unrelated application data.
+  * Post-release: released schemas MUST NOT be rewritten to avoid migrations. Subsequent structural
+    changes MUST use controlled, versioned, forward-safe migrations with appropriate compatibility,
+    data-preservation, recovery, and verification procedures.
 
 ### Key Entities
 

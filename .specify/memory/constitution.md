@@ -1,5 +1,25 @@
 # PettyCash Constitution
 
+<!--
+Sync Impact Report — Constitution amendment v1.4.0 → v2.0.0 (2026-12-22)
+
+- Version change: 1.4.0 → 2.0.0 (MAJOR: redefines the previously mandatory database migration-management governance rule and adds a binding pre-production principle).
+- Ratified: 2026-09-19 (preserved).
+- Last Amended: 2026-12-22.
+- Approval authority: Product Owner (2026-12-22).
+- Modified sections:
+  * Added Principle IX — Pre-Production Database Schema Management (sections IX.A–IX.F).
+  * Principle I — Specification Before Implementation (pre-production baseline changes still require spec/plan/task).
+  * Principle II — Preserve Contracts and Existing Behavior (forward-safe migration/history rules scoped to released data; pre-production baseline per IX).
+  * Principle III — Nextcloud-Native, Boundary-Conscious Architecture (declared compatibility targets unchanged; PettyCash development schema isolated from Nextcloud platform migrations per IX.D).
+  * Principle V — Verified and Documented Delivery (documentation of pre-production baseline changes; production release gate IX.F).
+  * Architecture and Quality Constraints (destructive-migration/history-rewrite prohibition scoped to released schemas; pre-production baseline consolidation exempt per IX).
+  * Delivery and Change Management (pre-production baseline management is an approved exception; compatibility targets unchanged).
+  * Governance compliance checks (constitution compliance review includes Principle IX; exception expires at production release gate).
+- Added sections: Principle IX.
+- Removed sections: none.
+- Follow-up TODOs: Specification synchronization (FR-081 and related artifacts) identified but NOT executed — this amendment's write boundary is limited to `.specify/memory/constitution.md`. The precise required amendments to specs/plans/tasks/AGENTS.md are reported in the completion summary and remain outstanding, separate authorized work.
+-->
 ## Core Principles
 
 ### I. Specification Before Implementation
@@ -16,6 +36,7 @@ writing or changing a specification. Because those documents contain draft and o
 ambiguities MUST be made explicit in the feature specification rather than silently resolved in
 code. Changes to business processes, rules, roles, or lifecycle states MUST first be recorded and
 reviewed in the applicable requirements or specification artifact.
+Database baseline changes during pre-production are governed by Principle IX and MUST still be captured in the governing specification, plan, and task before being applied to the development schema.
 
 Rationale: the project is intentionally at the skeleton stage; premature implementation would
 turn unresolved business and architecture decisions into accidental contracts.
@@ -33,6 +54,7 @@ steps before execution. The legacy backup is a reference for migration analysis 
 be treated as the architecture or implementation base for V1. Shared Nextcloud infrastructure,
 Docker volumes, other applications, and unrelated projects MUST NOT be deleted or modified as a
 side effect of PettyCash work.
+This principle's forward-safe migration and history-preservation obligations apply to released operational data. During pre-production, the canonical PettyCash database baseline MAY be amended or consolidated directly per Principle IX without preserving upgrade paths between unpublished development versions, and without modifying Nextcloud core schema, Nextcloud core migration records, or unrelated application data.
 
 Rationale: PettyCash operates inside an existing Nextcloud environment and manages financial and
 historical information for which silent contract or data changes are unacceptable.
@@ -49,7 +71,7 @@ the established Vue 3 and TypeScript direction and MUST preserve the Persian RTL
 experience required for V1. Compatibility with every declared V1 database backend (`mysql`, `pgsql`,
 `sqlite`, per the compatibility-targets list and ACC-002) MUST be retained through
 Nextcloud-supported database and migration mechanisms; MariaDB is the local development backend
-only and is not itself a declared target. Application code MUST NOT depend on
+only and is not itself a declared target. Pre-production management of the PettyCash-owned development database baseline is governed by Principle IX; it does not alter the declared V1 database compatibility targets (ACC-001, ACC-002) and does not authorize modification of Nextcloud core schema, Nextcloud core migrations, or migration records of unrelated applications (Principle IX.D). Application code MUST NOT depend on
 environment-specific credentials or direct container access.
 
 Nextcloud facilities MUST remain authoritative for authentication, user identity, file access,
@@ -111,6 +133,7 @@ stop and the blocker MUST be reported; substituting another engine is prohibited
 include a regression test or a repeatable regression procedure. Documentation, requirements,
 specs, plans, task status, operational notes, and migration instructions MUST be updated in the
 same change whenever their claims are affected.
+Pre-production PettyCash database baseline changes made under Principle IX MUST have their migration instructions, operational notes, and schema documentation updated in the same change, and the production release gate in Principle IX.F MUST be satisfied before the first operational release.
 
 Rationale: the current requirements identify manual functional testing as the V1 baseline, while
 repeatable automation is necessary as executable business behavior is added. A single, explicitly
@@ -173,6 +196,73 @@ Rationale: evidence that lives only in a temporary directory disappears before r
 audited with the change. Keeping it project-local while excluding it from Git and indexing preserves
 reviewability without polluting the repository or the semantic index.
 
+### IX. Pre-Production Database Schema Management
+
+PettyCash is currently an unreleased application with no production deployments. Until the first operational release, the project MUST prioritize a clean, reproducible database baseline over maintaining incremental upgrade paths between unpublished development versions.
+
+The following rules are binding:
+
+**A. Development schema changes**
+
+- New incremental PettyCash migrations MUST NOT be created merely to preserve compatibility with an unpublished development schema.
+- Approved schema changes MUST update the canonical baseline schema definition directly.
+- Corresponding changes MAY be applied directly to the authorized PettyCash development database.
+- Direct database changes MUST be explicitly scoped, documented, reproducible, and approved within the relevant implementation task.
+- The live development schema and repository baseline MUST remain consistent.
+- Direct development database operations MUST NOT become a runtime application dependency.
+
+**B. Clean installation**
+
+- PettyCash MUST remain installable from scratch using the standard Nextcloud application installation mechanism.
+- Existing baseline migration classes MAY be amended or consolidated during pre-production development.
+- Clean installation MUST produce the complete current schema, including tables, columns, indexes, constraints, and required initialization data.
+- Compatibility with discarded, unpublished PettyCash schemas is not required.
+- Existing declared database compatibility targets MUST remain unchanged.
+
+**C. Development data and recovery**
+
+- Development test data MAY be reset or regenerated when explicitly authorized by the owner.
+- Destructive operations MUST have a documented scope and recovery procedure.
+- A recoverable backup MUST exist before destructive or materially risky database operations.
+- Direct schema changes MUST respect the configured Nextcloud table prefix.
+- Agents MUST NOT fabricate financial records, historical decisions, audit events, or evidence history to compensate for missing data.
+- Application-level financial, authorization, workflow, and audit invariants remain binding.
+
+**D. Nextcloud isolation**
+
+This policy applies exclusively to PettyCash-owned development database structures and explicitly authorized PettyCash test data.
+
+It MUST NOT be interpreted as permission to:
+
+- Modify Nextcloud core schema directly.
+- Disable or bypass Nextcloud core migrations.
+- Modify migration records belonging to Nextcloud core or unrelated applications.
+- Mark unverified platform migrations as executed.
+- Delete shared databases, Docker volumes, or unrelated application data.
+- Bypass standard Nextcloud installation, security, or upgrade mechanisms.
+
+Any explicitly authorized PettyCash migration-state reset MUST be restricted to the PettyCash application ID.
+
+**E. Development version management**
+
+Application version numbers MUST NOT be increased merely to force execution of routine development schema changes.
+
+Any application version change MUST be intentional and consistent with the installed application state and standard Nextcloud version-management mechanisms.
+
+**F. Production release gate**
+
+Before the first operational release, or before accepting non-disposable operational data, whichever occurs first:
+
+- The canonical database baseline MUST be finalized and verified.
+- Clean installation MUST be verified against the declared compatibility targets.
+- The production migration strategy MUST be documented and approved.
+- Recovery and backup procedures MUST be established.
+- The pre-production schema-management exception MUST expire.
+
+After that gate, released schemas MUST NOT be rewritten to avoid migrations. Subsequent structural changes MUST use controlled, versioned, forward-safe migrations with appropriate compatibility, data-preservation, recovery, and verification procedures.
+
+Rationale: Maintaining incremental upgrade paths between disposable development versions creates unnecessary complexity without protecting operational data. A reproducible baseline and controlled development schema changes provide a simpler development process while preserving installation integrity and preparing the application for production-grade migration management.
+
 ## Architecture and Quality Constraints
 
 - The repository's current skeleton is the starting architecture: Nextcloud app metadata and
@@ -193,6 +283,7 @@ reviewability without polluting the repository or the semantic index.
   enforcement.
 - Database and workflow changes MUST preserve revision, audit, and historical-reference integrity.
   Destructive migrations and history rewriting are prohibited.
+  During pre-production, the canonical PettyCash database baseline MAY be amended or consolidated directly per Principle IX without preserving upgrade paths between unpublished development versions; this exemption applies only to PettyCash-owned development schema, does not weaken the prohibition on destructive migrations or history rewriting of released schemas, and does not change the declared compatibility targets.
 - Technical errors MUST use standard Nextcloud logging. Business audit events MUST use the domain
   audit model and MUST NOT include secrets or rely on technical logs as the historical record.
 - The UI MUST remain usable in Persian RTL on desktop and mobile and MUST be structured so future
@@ -351,6 +442,7 @@ narrowing reviewable instead of self-certifying.
 2. The implementation plan MUST document affected architecture boundaries, data and migration
    impact, security and audit impact, compatibility risks, test strategy, documentation changes,
    and rollback or recovery steps where state can change.
+Pre-production PettyCash database baseline changes are an approved exception governed by Principle IX: they require explicit scope, documentation, reproducibility, and owner approval within the task, a recoverable backup before destructive operations, and MUST NOT modify Nextcloud core schema, Nextcloud core migration records, or unrelated application data.
 3. Tasks MUST be dependency-ordered, independently verifiable, and linked to acceptance criteria.
    Implementation MUST follow approved tasks; discoveries that materially change scope MUST return
    to the specification and plan before code continues. An execution run MUST stop at the authorized
@@ -415,7 +507,7 @@ compatibility target the reviewed artifacts assert matches the current register,
 artifact asserts an unregistered change. It MUST confirm that each execution slice stopped at its
 authorized boundary, that owner approval is recorded before comprehensive verification, that visual
 evidence is stored under `artifacts/visual-review/` and reported by repository-relative path, and
-that Playwright evidence used official Google Chrome. Exceptions MUST be written, scoped,
+that Playwright evidence used official Google Chrome. For database work, the review MUST also confirm that any pre-production development-schema change complies with Principle IX and that the pre-production schema-management exception has not been relied upon past the production release gate (Principle IX.F). Exceptions MUST be written, scoped,
 risk-assessed, approved by the project maintainer, and assigned an expiry or follow-up task.
 Unrecorded exceptions are invalid.
 
@@ -424,4 +516,4 @@ or the approval sequence -- MUST state whether evidence produced under the previ
 valid as historical evidence and MUST NOT retroactively invalidate completed tasks without an
 explicit migration record.
 
-**Version**: 1.4.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-10-25
+**Version**: 2.0.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-22

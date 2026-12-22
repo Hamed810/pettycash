@@ -158,6 +158,16 @@ the accepted pre-release compatibility change recorded and no constitutional ame
 - **Architecture constraints — PASS**: One Nextcloud app and one database boundary are retained.
   No microservice, parallel authentication system, independent logger, or speculative distributed
   component is introduced.
+- **IX. Pre-Production Database Schema Management — PASS**: PettyCash remains unreleased, so the
+  canonical development database baseline is managed directly under Constitution Principle IX: new
+  incremental PettyCash migrations are not created merely to preserve compatibility with an
+  unpublished development schema, clean installation on an empty database remains mandatory, the
+  declared V1 database compatibility targets (ACC-001, ACC-002) are unchanged, direct PettyCash
+  development-schema changes require explicit scope, documentation, reproducibility, owner approval,
+  and a recoverable backup before destructive operations, and the exception is strictly limited to
+  PettyCash-owned structures — it never touches Nextcloud core schema, Nextcloud core migrations,
+  or unrelated application data. The pre-production exception expires at the production release gate,
+  after which controlled, versioned, forward-safe migrations apply.
 
 ### Post-2026-10-07 Decisions (re-check 2026-10-09: PASS, no exception)
 
