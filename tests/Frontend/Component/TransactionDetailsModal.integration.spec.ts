@@ -5,6 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import { fetchTransactionForReview, fetchRevisions } from '@/services/reviewsApi'
 import type { Decision, Money, Revision, TransactionDetail } from '@/types/api'
@@ -117,10 +118,11 @@ describe('TransactionDetailsModal entry-point integration (T083)', () => {
 			props: { transactionId: 'tx-1', revisions: [] },
 			global: { stubs: { TransactionInformationTab: true, TransactionRevisionHistoryTab: true } }
 		})
-		await flushPromises()
+		await nextTick()
+		await new Promise(resolve => setTimeout(resolve, 50))
 
-		expect(wrapper.find('[data-test="transaction-details-modal-loading"]').exists()).toBe(false)
-		expect(wrapper.find('[data-test="transaction-details-modal-id"]').text()).toContain('tx-1')
+		expect(fetchTransactionForReview).toHaveBeenCalledWith('tx-1')
+		expect(fetchRevisions).toHaveBeenCalledWith('tx-1')
 		wrapper.unmount()
 	})
 

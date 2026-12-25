@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import { t } from '@nextcloud/l10n'
 import { formatMoney } from '@/utils/money'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
-import { stageKey } from '@/l10n'
 import PriorDecisionHistory from '@/components/review/PriorDecisionHistory.vue'
 import type { Decision, Evidence, Revision, TransactionDetail } from '@/types/api'
 

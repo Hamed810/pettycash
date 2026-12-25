@@ -17,7 +17,6 @@ import { formatMoney } from '@/utils/money'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
 import { selectOptionKey, selectOptionValue } from '@/utils/selectOption'
 import { restoreScrollOffset } from '@/utils/sheetListSession'
-import type { TransactionDetail } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()

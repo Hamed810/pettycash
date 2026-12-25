@@ -311,8 +311,12 @@
 								:evidence="transactionEvidence(transaction.id)"
 								:stage-decisions="stageDecisionsFor(transaction)"
 								:allowed-actions="transactionDetail(transaction.id)?.allowedActions ?? null"
+								:detail="expandedCardId === transaction.id ? transactionDetail(transaction.id) : null"
+								:expandable="true"
+								:expanded="expandedCardId === transaction.id"
 								:busy="submittingTransactionId === transaction.id"
 										:show-actions="transaction.managerState === 'AWAITING_MANAGER_DECISION'"
+										@toggle-expand="toggleExpand"
 										@open-details="(transactionId) => openTransactionDetailModal(transactionId)"
 								@open-preview="(evidenceId) => openPreviewFromCard(transaction, evidenceId)"
 								@decide="(kind) => openConfirm(transaction, kind)"
@@ -465,7 +469,7 @@ import {
 	type SheetAmountTotal,
 	type SheetQueueItem,
 } from '@/composables/useSheetQueue'
-import type { AllowedActions, Decision, DecisionResult, DecisionValue, Evidence, ManagerSheetReview, ManagerSheetSummary, ManagerTransactionState, ManagerTransactionSummary, Money, TransactionDetail, TransactionSummary } from '@/types/api'
+import type { AllowedActions, Decision, DecisionResult, DecisionValue, Evidence, ManagerSheetReview, ManagerTransactionSummary, Money, TransactionDetail, TransactionSummary } from '@/types/api'
 
 type SheetTab = 'all' | 'pending' | 'completed'
 type DetailState = 'pending' | 'loaded' | 'failed'
@@ -491,6 +495,7 @@ const viewMode = ref<'sheets' | 'transactions'>('sheets')
 const searchQuery = ref('')
 const selectedCenterCode = ref('')
 const openSheetItem = ref<SheetQueueItem | null>(null)
+const expandedCardId = ref<string | null>(null)
 const sheetStatusTab = ref<SheetTab>('all')
 /**
  * Per-sheet manager-read state. Kept beside the store's cache so a failed sheet is visible as
@@ -1066,6 +1071,17 @@ function transactionEvidence(transactionId: string): Evidence[] {
  */
 async function ensureTransactionDetail(transactionId: string): Promise<TransactionDetail | null> {
 	return reviewsStore.fetchManagerTransactionDetail(transactionId)
+}
+
+/** Toggle a transaction card's inline expansion. Prefetches the detail so the expansion
+ *  renders with full data (return context, evidence, decisions) instead of unavailable states. */
+async function toggleExpand(transactionId: string): Promise<void> {
+	if (expandedCardId.value === transactionId) {
+		expandedCardId.value = null
+		return
+	}
+	await ensureTransactionDetail(transactionId)
+	expandedCardId.value = transactionId
 }
 
 /** Locates a queue transaction (with its sheet row) across every sheet's panel. */

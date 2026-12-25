@@ -8,7 +8,7 @@ import { formatMoney } from '@/utils/money'
 import TransactionInformationTab from '@/components/transactions/TransactionInformationTab.vue'
 import TransactionRevisionHistoryTab from '@/components/transactions/TransactionRevisionHistoryTab.vue'
 import { fetchRevisions, fetchTransactionForReview } from '@/services/reviewsApi'
-import type { Decision, Revision, TransactionDetail } from '@/types/api'
+import type { Revision, TransactionDetail } from '@/types/api'
 
 const props = withDefaults(defineProps<{
 	transactionId?: string | null

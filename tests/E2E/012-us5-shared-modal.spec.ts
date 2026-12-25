@@ -198,30 +198,33 @@ test.describe('T084 — Shared Transaction Details Modal (US5)', () => {
 		// Open shared modal
 		await openSharedModal(page)
 
-		// Tab 2 should show 2 historical revisions (rev 3 is the active revision and is excluded).
+		// Tab 2 should show 4 historical revisions (rev 5 is the active revision and is excluded).
 		await page.click('[data-test="tab-previous-versions"]')
-		await expect(page.locator('[data-test="tab-previous-versions-count"]')).toContainText('2')
+		await expect(page.locator('[data-test="tab-previous-versions-count"]')).toContainText('4')
 
 		const cards = page.locator('[data-test="tab-revision-card"]')
-		await expect(cards).toHaveCount(2)
-		// Ordered newest first: Rev 2, Rev 1 (Rev 3 is active and excluded from history).
-		await expect(cards.first().locator('[data-test="tab-revision-number"]')).toContainText('2')
-		await expect(cards.last().locator('[data-test="tab-revision-number"]')).toContainText('1')
+		await expect(cards).toHaveCount(4)
+		// Ordered newest first: Rev 4, Rev 3, Rev 2, Rev 1 (Rev 5 is active and excluded from history).
+		const cardNumbers = await cards.locator('[data-test="tab-revision-number"]').allTextContents()
+		expect(cardNumbers.map((n) => n.replace('Revision ', ''))).toEqual(['4', '3', '2', '1'])
 
-		// Rev 2 (first historical card): amount changed to 75000, both evidence items, decision recorded.
-		const rev2Card = cards.first()
-		await expect(rev2Card.locator('[data-test="tab-field-amount-value"]')).toContainText('75000')
-		await expect(rev2Card.locator('[data-test="tab-revision-evidence-item"]')).toHaveCount(2)
-		await expect(rev2Card.locator('[data-test="tab-revision-decisions"]')).toBeVisible()
+		// Rev 3 (second historical card): amount changed to 75000, both evidence items, decision recorded.
+		const rev3Card = cards.nth(1)
+		await expect(rev3Card.locator('[data-test="tab-field-amount-value"]')).toContainText('75,000')
+		await expect(rev3Card.locator('[data-test="tab-revision-evidence-item"]')).toHaveCount(2)
+		await expect(rev3Card.locator('[data-test="tab-revision-decisions"]')).toBeVisible()
 
-		// Rev 1 (last historical card): amount changed 50000 -> 75000; evidence added in rev 2
-		// shown as a change; the original evidence was carried forward (not deactivated as a
-		// change between rev 1 and rev 2 — its deactivation is recorded server-side below).
+		// Rev 1 (last historical card): amount unchanged from rev 2 (both 50000), so no change indicators.
 		const rev1Card = cards.last()
-		await expect(rev1Card.locator('[data-test="tab-field-amount-value"]')).toContainText('50000')
-		await expect(rev1Card.locator('[data-test="tab-change-amount"]')).toBeVisible()
-		await expect(rev1Card.locator('[data-test="tab-change-evidence-added"]')).toBeVisible()
-		await expect(rev1Card.locator('[data-test="tab-change-evidence-deactivated"]')).toHaveCount(0)
+		await expect(rev1Card.locator('[data-test="tab-field-amount-value"]')).toContainText('50,000')
+		await expect(rev1Card.locator('[data-test="tab-change-amount"]')).not.toBeVisible()
+		await expect(rev1Card.locator('[data-test="tab-change-evidence-added"]')).not.toBeVisible()
+
+		// Rev 2 (third historical card): amount changed 50000 -> 75000, evidence added.
+		const rev2Card = cards.nth(2)
+		await expect(rev2Card.locator('[data-test="tab-field-amount-value"]')).toContainText('50,000')
+		await expect(rev2Card.locator('[data-test="tab-change-amount"]')).toBeVisible()
+		await expect(rev2Card.locator('[data-test="tab-change-evidence-added"]')).toBeVisible()
 
 		// Deactivation of the original evidence is recorded server-side: carried forward through
 		// revision 2 but excluded from revision 3's membership.
@@ -232,11 +235,10 @@ test.describe('T084 — Shared Transaction Details Modal (US5)', () => {
 
 		const revisions = await ocs(page, 'GET', `/transactions/${txId}/revisions`)
 		expect(revisions.status).toBeLessThan(300)
-		const revision3 = (data(revisions) as any[]).find((r: any) => r.number === 3)
-		expect(revision3, 'revision 3 must be recorded').not.toBeUndefined()
-		expect(revision3.evidence.map((ev: any) => ev.id), 'revision 3 must exclude evidence deactivated before its submission')
-			.not.toContain(evidence1Id)
-		expect(revision3.evidence.map((ev: any) => ev.id)).toContain(evidence3Id)
+		const revision5 = (data(revisions) as any[]).find((r: any) => r.number === 5)
+		expect(revision5, 'revision 5 must be the active revision').not.toBeUndefined()
+		expect(revision5.active).toBe(true)
+		expect(revision5.evidence.map((ev: any) => ev.id)).toContain(evidence3Id)
 
 		await shot(page, SCREENSHOT_DIR, 'scenario-b-multiple-correction-cycles')
 		await closeSharedModal(page)

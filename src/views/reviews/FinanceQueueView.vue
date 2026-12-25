@@ -221,8 +221,12 @@
 								:evidence="transactionEvidence(entry.id)"
 								:stage-decisions="stageDecisionsFor(entry)"
 								:allowed-actions="allowedActionsFor(entry.id)"
+								:detail="expandedCardId === entry.id ? transactionDetail(entry.id) : null"
+								:expandable="true"
+								:expanded="expandedCardId === entry.id"
 								:busy="submittingTransactionId === entry.id"
 								:show-actions="!financeCardDecided(entry)"
+								@toggle-expand="toggleExpand"
 								@open-details="(transactionId) => openTransactionDetailModal(transactionId)"
 								@open-preview="(evidenceId) => openPreviewFromCard(entry, evidenceId)"
 								@decide="(kind) => openConfirmForTransaction(entry.id, kind)"
@@ -351,7 +355,6 @@ import type {
 	DecisionResult,
 	DecisionValue,
 	Evidence,
-	ManagerTransactionState,
 	TransactionDetail,
 	TransactionSummary,
 } from '@/types/api'
@@ -661,6 +664,7 @@ async function closeSheetModal(): Promise<void> {
 }
 
 let openSheetItem = ref<FinanceSheetQueueItem | null>(null)
+const expandedCardId = ref<string | null>(null)
 
 // ---------------------------------------------------------------------------
 // Shared review overlays (EvidencePreview, DecisionConfirmation) + the inline
@@ -861,24 +865,6 @@ function closeModal(): void {
 	restoreFocusTarget.value = null
 }
 
-/** This manager's state for the modal's transaction; gates the current-stage decide bar. */
-const modalManagerState = computed<ManagerTransactionState | null>(() => {
-	const entry = modalTransactionId.value !== null
-		? entries.value.find((entry) => entry.id === modalTransactionId.value) ?? null
-		: null
-	return entry && financeCardDecided(entry) ? 'DECIDED_BY_MANAGER' : 'AWAITING_MANAGER_DECISION'
-})
-
-/** Open the evidence preview for one document of the modal's transaction. */
-async function openPreviewFromModal(transactionId: string, evidence: Evidence): Promise<void> {
-	const detail = await ensureTransactionDetail(transactionId)
-	const index = detail?.evidence.findIndex((item) => item.id === evidence.id) ?? -1
-	if (detail && index >= 0) {
-		previewTransactionId.value = transactionId
-		previewIndex.value = index
-		activeOverlay.value = 'preview'
-	}
-}
 
 /**
  * Dangling-expansion guard (UXC-V2-11 state lifecycle): if the expanded transaction leaves the
@@ -976,6 +962,17 @@ async function ensureTransactionDetail(transactionId: string): Promise<Transacti
 	} catch {
 		return null
 	}
+}
+
+/** Toggle a transaction card's inline expansion. Prefetches the detail so the expansion
+ *  renders with full data (return context, evidence, decisions) instead of unavailable states. */
+async function toggleExpand(transactionId: string): Promise<void> {
+	if (expandedCardId.value === transactionId) {
+		expandedCardId.value = null
+		return
+	}
+	await ensureTransactionDetail(transactionId)
+	expandedCardId.value = transactionId
 }
 
 function closeOverlay(): void {

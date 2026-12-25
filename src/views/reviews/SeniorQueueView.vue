@@ -320,10 +320,14 @@
 							:evidence="transactionEvidence(entry.transaction.id)"
 							:stage-decisions="stageDecisionsFor(entry)"
 							:allowed-actions="isSheetCompleted ? null : transactionDetail(entry.transaction.id)?.allowedActions ?? null"
+							:detail="expandedCardId === entry.transaction.id ? transactionDetail(entry.transaction.id) : null"
+							:expandable="true"
+							:expanded="expandedCardId === entry.transaction.id"
 							:read-only="isSheetCompleted"
 							:show-actions="entry.seniorState === 'AWAITING_SENIOR_DECISION'"
 							:busy="submittingTransactionId === entry.transaction.id"
 							:suppress-status-badge="true"
+							@toggle-expand="toggleExpand"
 							@open-details="(transactionId) => openTransactionDetailModal(transactionId)"
 							@open-preview="(evidenceId) => openPreviewFromCard(entry, evidenceId)"
 							@decide="(kind) => openConfirmForTransaction(entry.transaction.id, kind)"
@@ -501,7 +505,6 @@ import type {
 	DecisionValue,
 	Evidence,
 	ManagerTransactionReadState,
-	ManagerTransactionState,
 	SeniorFilterState,
 	SeniorManagerSheetReview,
 	SeniorManagerTransactionState,
@@ -739,6 +742,7 @@ function setQueueTab(tab: 'all' | 'pending' | 'completed'): void {
 
 /** The sheet opened in the single overlay; the queue stays mounted and inert behind it (FR-007-002). */
 const openSheetItem = ref<SeniorSheetQueueItem | null>(null)
+const expandedCardId = ref<string | null>(null)
 
 /**
  * D5 / FR-007-017: "Review Completed" is a presentation status supplied ONLY by the server
@@ -1238,6 +1242,17 @@ function transactionEvidence(transactionId: string): Evidence[] {
 
 async function ensureTransactionDetail(transactionId: string): Promise<TransactionDetail | null> {
 	return reviewsStore.fetchManagerTransactionDetail(transactionId)
+}
+
+/** Toggle a transaction card's inline expansion. Prefetches the detail so the expansion
+ *  renders with full data (return context, evidence, decisions) instead of unavailable states. */
+async function toggleExpand(transactionId: string): Promise<void> {
+	if (expandedCardId.value === transactionId) {
+		expandedCardId.value = null
+		return
+	}
+	await ensureTransactionDetail(transactionId)
+	expandedCardId.value = transactionId
 }
 
 /**

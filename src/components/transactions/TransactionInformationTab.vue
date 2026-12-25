@@ -3,9 +3,8 @@ import { computed } from 'vue'
 import { t } from '@nextcloud/l10n'
 import { NcChip, NcIconSvgWrapper } from '@nextcloud/vue'
 import { mdiCheck, mdiClose } from '@mdi/js'
-import { formatMoney } from '@/utils/money'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
-import { roleKey, stageKey } from '@/l10n'
+import { roleKey } from '@/l10n'
 import type { Decision, TransactionDetail } from '@/types/api'
 
 const props = withDefaults(defineProps<{

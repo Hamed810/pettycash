@@ -6,7 +6,7 @@
 // missing historical info, multiple correction cycles.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import TransactionDetailsModal from '@/components/transactions/TransactionDetailsModal.vue'
 import TransactionInformationTab from '@/components/transactions/TransactionInformationTab.vue'
 import TransactionRevisionHistoryTab from '@/components/transactions/TransactionRevisionHistoryTab.vue'
