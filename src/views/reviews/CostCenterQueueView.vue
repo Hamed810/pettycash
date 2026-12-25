@@ -312,7 +312,7 @@
 								:stage-decisions="stageDecisionsFor(transaction)"
 								:allowed-actions="transactionDetail(transaction.id)?.allowedActions ?? null"
 								:detail="expandedCardId === transaction.id ? transactionDetail(transaction.id) : null"
-								:expandable="true"
+								:expandable="false"
 								:expanded="expandedCardId === transaction.id"
 								:busy="submittingTransactionId === transaction.id"
 										:show-actions="transaction.managerState === 'AWAITING_MANAGER_DECISION'"
@@ -420,7 +420,7 @@
 <script setup lang="ts">
 import { direction } from '@/utils/direction'
 import { computed, h, nextTick, onMounted, ref, watch, type VNode } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { t } from '@nextcloud/l10n'
 import {
 	mdiAlertCircle,
@@ -484,7 +484,6 @@ interface SheetQueueSortAccess {
 	submitted: string | null
 }
 
-const router = useRouter()
 const reviewsStore = useReviewsStore()
 const sheetTitle = (sheet: SheetQueueItem): string => {
 	const title = sheetReview(sheet)?.sheet.title?.trim() ?? ''
@@ -1013,9 +1012,6 @@ function sheetReturnedCount(sheet: SheetQueueItem): number {
 		return transactions.filter((tx) => tx.isCorrectedAndResubmitted === true)
 	}
 
-function openTransaction(transactionId: string): void {
-	router.push({ name: 'review-detail', params: { transactionId, stage: 'cost-center' } })
-}
 
 /*
  * T028 — the Batch 4 overlay state machine.
@@ -1361,7 +1357,7 @@ function queueCell(item: TransactionSummary, column: QueueColumn): VNode | strin
 		return h('span', { 'data-testid': 'queue-stage' }, t('pettycash', `reviews.stage.${item.stage.toLowerCase()}`))
 	}
 
-	return sharedQueueCell(item, column, openTransaction)
+	return sharedQueueCell(item, column, openTransactionDetailModal)
 }
 </script>
 

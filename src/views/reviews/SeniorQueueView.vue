@@ -321,7 +321,7 @@
 							:stage-decisions="stageDecisionsFor(entry)"
 							:allowed-actions="isSheetCompleted ? null : transactionDetail(entry.transaction.id)?.allowedActions ?? null"
 							:detail="expandedCardId === entry.transaction.id ? transactionDetail(entry.transaction.id) : null"
-							:expandable="true"
+							:expandable="false"
 							:expanded="expandedCardId === entry.transaction.id"
 							:read-only="isSheetCompleted"
 							:show-actions="entry.seniorState === 'AWAITING_SENIOR_DECISION'"
