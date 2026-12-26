@@ -5,20 +5,28 @@ set -euo pipefail
 #
 # WHY THIS EXISTS
 #
-# `opcache.enable => 1` and `opcache.revalidate_freq => 60` in the Nextcloud
-# container, and `opcache.enable_cli => 0`. The CLI SAPI that runs PHPUnit
-# therefore recompiles every file it loads, so unit and integration tests can
-# never read stale bytecode. The OCS contract tests are the opposite: they
-# issue real HTTP requests, so `lib/` is loaded by Apache's `mod_php` through
-# the opcode cache. A run started within `revalidate_freq` seconds of an edit
-# can execute the *previous* bytecode.
+# `opcache.enable => 1` and `opcache.enable_cli => 0` in the Nextcloud
+# container. The CLI SAPI that runs PHPUnit recompiles every file it loads, so
+# unit and integration tests can never read stale bytecode. The OCS contract
+# tests issue real HTTP requests, so `lib/` is loaded by Apache's `mod_php`
+# through the opcode cache.
 #
-# That is not a theoretical hazard. It produced a false PASS (a hardcoded empty
-# `totals` object that the tests do catch once the cache has settled) and a
-# false four-test FAIL (a restore that was then reported green), and a canary
-# that threw unconditionally from `SheetPayloadFormatter::totals()` did not fire
-# at all. See `tasks.md` T288. Both directions are wrong, so a green run proves
-# nothing until the cache has settled.
+# The development lab sets `opcache.revalidate_freq => 0` (see
+# nextcloud-lab/shims/zz-dev-opcache.ini), so Apache validates PHP file
+# timestamps on every request and code edits are visible immediately. With
+# `revalidate_freq => 0`, the wait below resolves to zero seconds — it is a
+# no-op in the dev lab. The script is kept as a safety net: if the lab's
+# `revalidate_freq` is ever raised above 0 again, the wait becomes necessary
+# and this script provides it.
+#
+# A stale-cache hazard is real when `revalidate_freq > 0`: a run started within
+# `revalidate_freq` seconds of an edit can execute the *previous* bytecode. It
+# produced a false PASS (a hardcoded empty `totals` object that the tests do
+# catch once the cache has settled) and a false four-test FAIL (a restore that
+# was then reported green), and a canary that threw unconditionally from
+# `SheetPayloadFormatter::totals()` did not fire at all. See `tasks.md` T288.
+# Both directions are wrong, so a green run proves nothing until the cache has
+# settled.
 #
 # WHY IT WAITS INSTEAD OF RESETTING
 #

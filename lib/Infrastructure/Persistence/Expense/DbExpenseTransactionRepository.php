@@ -360,7 +360,6 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
         $seniorApproved = TransactionStatus::SeniorApproved->value;
         $seniorRejected = TransactionStatus::SeniorRejected->value;
         $returnValue = Decision::Return->value;
-        $correctedParam = (string) $qb->createNamedParameter(AuditEventType::Corrected->value);
 
         // Query A: current-revision aggregates for sheets that are currently active at Finance
         // (currently finance-eligible, or decided/returned at Finance on the active revision).
@@ -373,10 +372,13 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
         $financeEligible = 'CASE WHEN t.current_stage = ' . $stageParam
             . ' AND t.current_status IN (' . $approvedParam . ', ' . $rejectedParam . ') THEN 1 ELSE 0 END';
 
-        $qb->select('t.sheet_id')
-            ->selectAlias($qb->createFunction('SUM(' . $financeEligible . ')'), 'awaiting_finance')
-            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL THEN 1 ELSE 0 END)'), 'decided_by_finance')
-            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.decision = ' . $returnParam . ' THEN 1 ELSE 0 END)'), 'returned_for_correction')
+        $qb->from('pettycash_transactions', 't')
+            ->join('t', 'pettycash_transaction_revisions', 'r', $qb->expr()->eq('r.id', 't.active_revision_id'))
+            ->join('t', 'pettycash_sheets', 's', $qb->expr()->eq('s.id', 't.sheet_id'))
+            ->leftJoin('t', 'pettycash_workflow_decisions', 'ds', $qb->expr()->andX(
+                $qb->expr()->eq('ds.revision_id', 'r.id'),
+                $qb->expr()->eq('ds.stage', $stageParam)
+            ))
             // B01: the set-based form of `ManagementReviewService::correctedAwaitingDecisionCount()`
             // for the Finance stage — corrected (authoritative CORRECTED audit event, written only by
             // `ResubmitCorrection::execute()` on successful resubmission) AND currently finance-
@@ -386,21 +388,30 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
             // revision is an unsubmitted correction draft is not classified as corrected even if an
             // earlier revision was corrected. Revision number > 1 alone is insufficient: legacy draft
             // edits created numbered revisions without a genuine correction cycle.
-            // LEFT JOIN with DISTINCT subquery avoids row multiplication from multiple CORRECTED
-            // events on the same transaction.
+            // Joined directly on pettycash_transaction_audit (not via a DISTINCT subquery) because
+            // Nextcloud's QueryBuilder prefixes the leftJoin target with *PREFIX*, which breaks
+            // subqueries. COUNT(DISTINCT ...) is used instead of SUM(CASE ...) to avoid overcounting
+            // when a transaction has multiple CORRECTED audit events.
             ->leftJoin(
                 't',
-                '(SELECT DISTINCT transaction_id, revision_id FROM pettycash_transaction_audit WHERE event_type = ' . $correctedParam . ' AND revision_id IS NOT NULL)',
+                'pettycash_transaction_audit',
                 'a',
                 $qb->expr()->andX(
                     $qb->expr()->eq('a.transaction_id', 't.id'),
-                    $qb->expr()->eq('a.revision_id', 'r.id')
+                    $qb->expr()->eq('a.revision_id', 'r.id'),
+                    $qb->expr()->eq('a.event_type', $qb->expr()->literal((string) AuditEventType::Corrected->value)),
+                    $qb->expr()->isNotNull('a.revision_id')
                 )
             )
+            ->select('t.sheet_id')
+            ->selectAlias($qb->createFunction('SUM(' . $financeEligible . ')'), 'awaiting_finance')
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL THEN 1 ELSE 0 END)'), 'decided_by_finance')
+            ->selectAlias($qb->createFunction('SUM(CASE WHEN ds.id IS NOT NULL AND ds.decision = ' . $returnParam . ' THEN 1 ELSE 0 END)'), 'returned_for_correction')
             ->selectAlias($qb->createFunction(
-                'SUM(CASE WHEN t.current_stage = ' . $stageParam
+                'COUNT(DISTINCT CASE WHEN t.current_stage = ' . $stageParam
                 . ' AND t.current_status IN (' . $approvedParam . ', ' . $rejectedParam . ')'
-                . ' AND ds.id IS NULL AND a.transaction_id IS NOT NULL THEN 1 ELSE 0 END)'
+                . ' AND ds.id IS NULL AND a.event_type = ' . $qb->expr()->literal((string) AuditEventType::Corrected->value)
+                . ' THEN t.id ELSE NULL END)'
             ), 'corrected_awaiting_finance')
             ->selectAlias($qb->createFunction('MAX(t.created_at)'), 'activity_created')
             ->selectAlias($qb->createFunction('MAX(t.updated_at)'), 'activity_updated')
@@ -408,13 +419,6 @@ final class DbExpenseTransactionRepository implements ExpenseTransactionReposito
             ->selectAlias($qb->createFunction('MAX(s.created_at)'), 'sheet_created')
             ->selectAlias($qb->createFunction('MAX(s.first_submitted_at)'), 'sheet_first_submitted')
             ->selectAlias($qb->createFunction('MAX(s.completed_at)'), 'sheet_completed')
-            ->from('pettycash_transactions', 't')
-            ->join('t', 'pettycash_transaction_revisions', 'r', $qb->expr()->eq('r.id', 't.active_revision_id'))
-            ->join('t', 'pettycash_sheets', 's', $qb->expr()->eq('s.id', 't.sheet_id'))
-            ->leftJoin('t', 'pettycash_workflow_decisions', 'ds', $qb->expr()->andX(
-                $qb->expr()->eq('ds.revision_id', 'r.id'),
-                $qb->expr()->eq('ds.stage', $stageParam)
-            ))
             ->groupBy('t.sheet_id')
             // A sheet qualifies when at least one current-revision transaction reached Finance:
             // currently finance-eligible, or decided/returned at Finance on its active revision.

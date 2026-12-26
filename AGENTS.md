@@ -387,9 +387,87 @@ Opcode settling does not replace route-cache handling.
 Do not claim runtime behavior from a response served by stale PHP
 opcodes or stale route metadata.
 
-------------------------------------------------------------------------
+-----------------------------------------------------------------------
 
-## 7. Docker safety
+## 7. PHP runtime troubleshooting and OPcache
+
+### Environment facts (verified)
+
+- PHP execution model: Apache `mod_php` in the `nextcloud:34-apache` image
+  (container `pettycash-lab-nextcloud-1`), not PHP-FPM. OPcache is per-SAPI;
+  the CLI SAPI (`opcache.enable_cli => 0`) does not share Apache's bytecode
+  cache, so `php -r 'opcache_reset();'` against the container resets nothing
+  Apache is serving.
+- Apache configuration: `nextcloud:34-apache`, front-controller
+  `RewriteRule . index.php` in `/var/www/html/.htaccess`; no
+  `php_admin_value` overrides in `/etc/apache2`.
+- OPcache configuration (read from the container, not assumed):
+  `opcache.enable => 1`, `opcache.enable_cli => 0`,
+  `opcache.validate_timestamps => 1`, `opcache.revalidate_freq => 0` (dev lab
+  override in `nextcloud-lab/shims/zz-dev-opcache.ini`, mounted read-only into
+  the `nextcloud` service), `opcache.max_accel_time` unset,
+  `opcache.file_update_protection` => 2 (2s).
+- Docker Compose services: `db` (mariadb:11.4), `nextcloud-volume-init`
+  (one-off), `nextcloud` (Apache + mod_php). Project `pettycash-lab`;
+  containers `pettycash-lab-nextcloud-1`, `pettycash-lab-db-1`; URL
+  `http://localhost:8081`; lab root `~/projects/nextcloud-lab`; command
+  `bin/lab pettycash <cmd>`.
+
+### Verified refresh procedure
+
+After `lib/` or `appinfo/` PHP edits, run `scripts/dev/opcache-settle`
+before any direct live-HTTP check. It blocks until
+`now > newest_mtime(lib/, appinfo/) + revalidate_freq`, which is the point at
+which Apache can no longer serve stale bytecode. The dev lab runs
+`opcache.revalidate_freq => 0` (see
+`nextcloud-lab/shims/zz-dev-opcache.ini`), so timestamps are validated on every
+request and the wait resolves to zero seconds — edits are visible immediately
+without waiting or restarting. `scripts/dev/opcache-settle` is kept as a safety
+net if the lab's `revalidate_freq` is ever raised above 0 again. It is a **wait**,
+not a restart: the only true reset is `opcache_reset()` inside the `mod_php`
+SAPI, which would require restarting Apache — container state this repository
+does not own. `scripts/dev/phpunit` runs it automatically.
+
+### Mandatory rules
+
+1. Diagnose before restarting. An HTTP failure is not, by itself, evidence of
+   stale OPcache.
+2. Never assume an HTTP 500 is caused by OPcache. Confirm the runtime state
+   first; a 500 may be an application error, a route-cache issue, or a
+   database problem.
+3. Distinguish CLI execution from HTTP execution. CLI (`opcache.enable_cli =>
+   0`) recompiles every load; Apache (`mod_php`) uses the shared opcode cache.
+   A CLI result is not evidence about an HTTP response, and vice versa.
+4. Verify stale OPcache using reliable evidence. Read the effective opcache
+   settings (`opcache.enable`, `opcache.validate_timestamps`,
+   `opcache.revalidate_freq`) and the newest mtime under `lib/` and
+   `appinfo/`; do not guess container IDs or settings.
+5. Prefer the least disruptive verified refresh method:
+   `scripts/dev/opcache-settle`. Restart only when the wait cannot establish
+   currency.
+6. Restart only the affected application service when necessary — the
+   `nextcloud` service — never the whole lab and never unrelated services.
+7. Never restart the database container (`db` / `pettycash-lab-db-1`) for an
+   OPcache issue. OPcache is PHP bytecode state; the database holds no PHP
+   opcodes.
+8. Never kill PID 1 inside a container.
+9. Never perform disruptive operations (restart, reset, `docker exec` against
+   the runtime) against production or shared environments without explicit
+   authorization. This lab is shared by the pettycash and PTS projects.
+10. Always rerun the original HTTP regression test after refreshing the
+    runtime, once `scripts/dev/opcache-settle` reports settled. A passing test
+    from a stale cache is not evidence.
+
+### Reference
+
+The detailed, verified refresh procedure — opcache settings, the wait proof,
+and the `revalidate_freq` margin — is maintained in
+`scripts/dev/opcache-settle`. Treat it as the authoritative development
+environment reference for OPcache refresh; do not duplicate it here.
+
+-----------------------------------------------------------------------
+
+## 8. Docker safety
 
 The Docker host is shared; this repository does not own the global
 Docker lifecycle.
@@ -429,7 +507,7 @@ the host or Nextcloud runtime.
 
 ------------------------------------------------------------------------
 
-## 8. Architecture and frontend constraints
+## 9. Architecture and frontend constraints
 
 ### 8.1 Backend architecture
 
@@ -497,7 +575,7 @@ and applicable before treating it as an implementation requirement.
 
 ------------------------------------------------------------------------
 
-## 9. Verification
+## 10. Verification
 
 During implementation, prefer affected-area checks:
 
@@ -573,7 +651,7 @@ Record which checks were actually executed and which remain deferred.
 
 ------------------------------------------------------------------------
 
-## 10. Git and shared-working-tree safety
+## 11. Git and shared-working-tree safety
 
 The repository working tree may contain work from previous tasks or
 sessions. Treat all pre-existing modifications and untracked files as
@@ -598,7 +676,7 @@ user-owned unless explicitly identified otherwise.
 
 ------------------------------------------------------------------------
 
-## 11. Reports and architecture decision records
+## 12. Reports and architecture decision records
 
 - Use `docs/reports/` for significant durable work reports when the
   workflow requires them.
@@ -612,7 +690,7 @@ Durable architecture decisions may be recorded as ADRs when appropriate.
 
 ------------------------------------------------------------------------
 
-## 12. Completion-report contract
+## 13. Completion-report contract
 
 For non-trivial work, report only evidence actually obtained:
 
@@ -651,7 +729,7 @@ semantic reference; stale-cache output is not evidence.
 
 ------------------------------------------------------------------------
 
-## 13. Mission preparation and pre-edit gate
+## 14. Mission preparation and pre-edit gate
 
 For each implementation batch that touches more than one file or crosses
 a module/contract boundary, the mission brief or execution handoff must
@@ -701,7 +779,7 @@ pre-existing changes. Never broaden the write boundary silently.
 
 ------------------------------------------------------------------------
 
-## 14. Mission clarity, bounded context, and output quality
+## 15. Mission clarity, bounded context, and output quality
 
 These rules apply to all coding agents and are especially useful in
 tool-using, long-context sessions.
@@ -709,7 +787,7 @@ tool-using, long-context sessions.
 - Put the **mission and scope first**. Follow with the minimum verified
   context, technical map, acceptance criteria, and output format. Apply
   the authorization rules in §1 and the write-boundary/stop-condition
-  rules in §13.
+  rules in §14.
 - Prefer direct, numbered instructions and explicit file/symbol names
   over long narrative explanations. Define technical terms once. When a
   restriction is already stated elsewhere, cite that section rather than
@@ -758,7 +836,7 @@ Stop condition:
 
 ------------------------------------------------------------------------
 
-## 15. Official references
+## 16. Official references
 
 Use official documentation for the exact tool or framework version in
 use. Resolve version differences rather than assuming that current

@@ -503,6 +503,21 @@ final class FinanceReviewControllerTest extends TestCase
         $this->assertNotSame($first['items'][0]['id'], $second['items'][0]['id']);
     }
 
+    /**
+     * Regression for bug `finance-queue-sheets-500`: `GET /queues/finance/sheets` must not answer
+     * HTTP 500. The endpoint's `financeSheetListRows()` used `$qb` before it was initialized
+     * (`DbExpenseTransactionRepository.php:363`), causing "Call to a member function
+     * createNamedParameter() on null" → 500 UNEXPECTED_FAILURE. The fix initializes `$qb` before
+     * use and joins `pettycash_transaction_audit` directly instead of via a `leftJoin` subquery
+     * (which Nextcloud's QueryBuilder incorrectly prefixes with `*PREFIX*`).
+     */
+    public function testFinanceSheetsDoesNotReturn500(): void
+    {
+        $data = $this->financeSheets('?page=1&pageSize=100');
+        $this->assertArrayHasKey('items', $data, 'the finance sheets response includes items');
+        $this->assertArrayHasKey('total', $data, 'the finance sheets response includes total');
+    }
+
     // ===== THE FINANCE DECISION RESPONSE =====
 
     /**
