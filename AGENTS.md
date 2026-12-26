@@ -366,28 +366,54 @@ resolution.
 
 ------------------------------------------------------------------------
 
-## 6. Runtime caches
+## 6. Development no-stale-cache policy
 
-A stale-cache result is not evidence.
+During development, changes to PHP code, frontend assets, templates and routes must become
+visible on the next relevant request without waiting for cache expiration or manually
+clearing caches. The lab is configured for this; the table below lists every relevant cache,
+its original configuration, its final (development-lab) configuration, and whether it was
+changed.
 
-- After `lib/` or `appinfo/` PHP edits, `scripts/dev/phpunit` handles
-  its own opcode settling. Before direct live-HTTP checks, run
-  `scripts/dev/opcache-settle`.
-- If opcode settling reports a wait or failure, affected HTTP/contract
-  evidence is invalid until resolved.
-- After `appinfo/routes.php` changes, use:
+| Cache | Mechanism | Original config | Final config (dev lab) | Changed? |
+|-------|-----------|-----------------|------------------------|----------|
+| PHP OPcache (Apache `mod_php`) | `nextcloud-lab/shims/zz-dev-opcache.ini` | `opcache.revalidate_freq=60` (base `opcache-recommended.ini`) | `opcache.revalidate_freq=0` — timestamps validated on every request | No (already active) |
+| PHP OPcache (CLI SAPI) | `php.ini` | `opcache.enable_cli=0` | `opcache.enable_cli=0` (unchanged — CLI recompiles every load, no staleness) | No |
+| Nextcloud route cache | `lib/private/Route/CachingRouter.php` (APCu, per worker) | `debug ? 3 : 3600` s TTL | `debug=true` ⇒ 3 s TTL (unchanged; route edits visible within ~3 s) | No |
+| Frontend static assets | `/var/www/html/.htaccess` `FilesMatch` | `Cache-Control: max-age=15778463` (~182 days) on `css|js|mjs|…` | `Cache-Control: no-cache` — browsers revalidate every request | Yes (dev lab only) |
+| APCu `memcache.local` | `config.php` | `\OC\Memcache\APCu` | unchanged (per-worker, no code staleness; route-cache TTL above bounds it) | No |
+| Database buffer / InnoDB | MariaDB | runtime | unchanged (essential infra performance; no code staleness) | No |
 
-``` bash
-scripts/dev/route-settle
-scripts/dev/route-cache-clear
-```
+### PHP code — OPcache
+`opcache.validate_timestamps=1` and `opcache.revalidate_freq=0` are already active in the dev
+lab (verified via `ini_get` in the container). Because the lab has no `php_admin_value`
+overrides in `/etc/apache2`, the CLI value above is the value Apache's `mod_php` uses. A
+PHP file edit under `lib/` or `appinfo/` is therefore recompiled and visible on the very
+next HTTP request; `scripts/dev/opcache-settle` resolves to zero seconds and is retained
+only as a safety net if `revalidate_freq` is ever raised above 0.
 
-Opcode settling does not replace route-cache handling.
+### Routes
+`config.php` has `debug=true`, so `CachingRouter` uses the 3-second debug TTL for the root
+route collection. Route edits are visible within ~3 seconds without manual clearing.
+`scripts/dev/route-settle` / `scripts/dev/route-cache-clear` remain available as safety
+nets for route changes that must be verified immediately.
 
-Do not claim runtime behavior from a response served by stale PHP
-opcodes or stale route metadata.
+### Frontend assets
+The dev lab's `/var/www/html/.htaccess` `FilesMatch` block now sends
+`Cache-Control: no-cache` for `css|js|mjs|svg|gif|png|jpg|webp|ico|wasm|tflite` instead of
+`max-age=15778463` (~182 days). Asset edits are revalidated on every request, so changed
+assets are visible on the next request. `.htaccess` is re-read per request; no service
+restart is required.
 
------------------------------------------------------------------------
+### What is intentionally NOT changed
+- Database buffers / InnoDB caches and other internal performance optimizations are
+  essential runtime mechanisms and do not cause stale application code; they remain intact.
+- OPcache is left **enabled** (`opcache.enable=1`) — only revalidation frequency is changed.
+  Disabling OPcache entirely would degrade performance without improving development
+  feedback.
+
+Do not claim runtime behavior from a response served by stale PHP opcodes, stale route
+metadata, or stale frontend assets. Verify against the live lab URL
+(`http://localhost:8081`), not CLI-only checks.
 
 ## 7. PHP runtime troubleshooting and OPcache
 
