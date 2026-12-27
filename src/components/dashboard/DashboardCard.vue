@@ -1,5 +1,12 @@
 <script setup lang="ts">
 import { t } from '@nextcloud/l10n'
+import {
+	mdiClipboardCheckOutline,
+	mdiCogOutline,
+	mdiFileDocumentOutline,
+	mdiWalletOutline,
+} from '@mdi/js'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import type { DashboardMetric, DashboardNote, DashboardRole } from '@/types/dashboard'
 
 withDefaults(defineProps<{
@@ -9,9 +16,17 @@ withDefaults(defineProps<{
 	loading?: boolean
 }>(), { notes: () => [], loading: false })
 
+const ROLE_ICONS: Record<DashboardRole, string> = {
+	purchaser: mdiFileDocumentOutline,
+	costCenter: mdiClipboardCheckOutline,
+	senior: mdiClipboardCheckOutline,
+	finance: mdiWalletOutline,
+	admin: mdiCogOutline,
+}
+
 /**
- * The card heading is the role, named by the catalog. A role the Persian catalog does not name yet
- * keeps the contract's own bucket name rather than rendering an untranslated key.
+ * The role label comes from the catalog. A role the Persian catalog does not name yet keeps the
+ * contract's bucket name rather than rendering an untranslated key.
  */
 function roleLabel(role: DashboardRole): string {
 	const key = `dashboard.role.${role}`
@@ -19,33 +34,20 @@ function roleLabel(role: DashboardRole): string {
 	return label === key ? role : label
 }
 
-/**
- * The label of one metric is the projection's own key, translated and never rewritten — the same
- * rule `ReportTable` applies to a report column. The key is also what the card's test hooks and its
- * `data-metric` attribute carry, so a key survives into the DOM even before the catalog names it.
- */
+/** Keep metric keys server-owned; translate their labels without rewriting or reordering them. */
 function metricLabel(key: string): string {
 	const translationKey = `dashboard.metric.${key}`
 	const label = t('pettycash', translationKey)
 	return label === translationKey ? key : label
 }
 
-/**
- * The label of a note is its own key under `dashboard.note.`, kept separate from
- * `dashboard.metric.` so a caveat can be named in the catalog as something other than a figure — the
- * bound on the figures is not one of the figures. Both fall back to the canonical key, which is what
- * T119's catalog will replace.
- */
+/** Notes qualify figures and remain visually secondary to the metric rows. */
 function noteLabel(key: string): string {
 	const translationKey = `dashboard.note.${key}`
 	const label = t('pettycash', translationKey)
 	return label === translationKey ? key : label
 }
 
-/**
- * A boolean is never rendered as `true`/`false`: the two words are localized like any other string,
- * and a value that is not a boolean is already the projection's own text.
- */
 function metricText(metric: DashboardMetric): string {
 	if (metric.kind === 'boolean') {
 		return metric.boolean ? t('pettycash', 'common.yes') : t('pettycash', 'common.no')
@@ -57,13 +59,19 @@ function metricText(metric: DashboardMetric): string {
 <template>
 	<article
 		class="dashboard-card"
+		:class="`dashboard-card--${role}`"
 		:aria-busy="loading"
 		:aria-labelledby="`dashboard-card-title-${role}`"
 		:data-testid="`dashboard-card-${role}`"
 	>
-		<h3 :id="`dashboard-card-title-${role}`" class="dashboard-card__title">
-			{{ roleLabel(role) }}
-		</h3>
+		<header class="dashboard-card__header">
+			<span class="dashboard-card__icon" aria-hidden="true">
+				<NcIconSvgWrapper :path="ROLE_ICONS[role]" :size="20" />
+			</span>
+			<h3 :id="`dashboard-card-title-${role}`" class="dashboard-card__title">
+				{{ roleLabel(role) }}
+			</h3>
+		</header>
 
 		<p v-if="metrics.length === 0" class="dashboard-card__empty" data-testid="dashboard-card-empty">
 			{{ t('pettycash', 'dashboard.empty') }}
@@ -90,11 +98,6 @@ function metricText(metric: DashboardMetric): string {
 			</div>
 		</dl>
 
-		<!--
-			The envelope, kept out of the figure list above. `figuresBoundedBy` is 100 on every card, and
-			as a figure it was the largest number on a card whose real figures were single digits. A
-			bound is a caveat about the figures, so it is stated under them at text weight.
-		-->
 		<footer v-if="notes.length" class="dashboard-card__notes" data-testid="dashboard-notes">
 			<span
 				v-for="note in notes"
@@ -111,30 +114,74 @@ function metricText(metric: DashboardMetric): string {
 
 <style scoped>
 .dashboard-card {
+	--dashboard-card-accent: var(--color-primary-element, #0082c9);
+
 	display: flex;
 	flex-direction: column;
-	gap: 0.75rem;
-	padding: 1rem;
-	border: 1px solid var(--nc-color-border, #dbdbdb);
-	border-radius: var(--border-radius-large, 8px);
-	background-color: var(--nc-color-main-background, #fff);
+	gap: 0.9rem;
+	min-inline-size: 0;
+	padding: 1.1rem;
+	border: 1px solid var(--color-border, #dfe5ea);
+	border-block-start: 4px solid var(--dashboard-card-accent);
+	border-radius: var(--border-radius-large, 12px);
+	background: var(--color-main-background, #fff);
+	box-shadow: 0 3px 12px rgb(28 39 51 / 5%);
+}
+
+.dashboard-card--purchaser {
+	--dashboard-card-accent: var(--color-primary-element, #0082c9);
+}
+
+.dashboard-card--costCenter {
+	--dashboard-card-accent: #667eea;
+}
+
+.dashboard-card--senior {
+	--dashboard-card-accent: #7a5af8;
+}
+
+.dashboard-card--finance {
+	--dashboard-card-accent: #16856b;
+}
+
+.dashboard-card--admin {
+	--dashboard-card-accent: #c47b15;
+}
+
+.dashboard-card__header {
+	display: flex;
+	align-items: center;
+	gap: 0.7rem;
+	min-inline-size: 0;
+}
+
+.dashboard-card__icon {
+	display: grid;
+	place-items: center;
+	flex: 0 0 2.15rem;
+	inline-size: 2.15rem;
+	block-size: 2.15rem;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--dashboard-card-accent) 11%, transparent);
+	color: var(--dashboard-card-accent);
 }
 
 .dashboard-card__title {
+	min-inline-size: 0;
 	margin: 0;
 	font-size: var(--font-size-section);
+	line-height: 1.45;
 }
 
 .dashboard-card__empty {
 	margin: 0;
-	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+	color: var(--color-text-maxcontrast, #6b6b6b);
 	font-size: var(--font-size-floor);
 }
 
 .dashboard-card__metrics {
 	display: flex;
 	flex-direction: column;
-	gap: 0.5rem;
 	margin: 0;
 }
 
@@ -143,43 +190,39 @@ function metricText(metric: DashboardMetric): string {
 	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: baseline;
-	gap: 0.25rem 0.75rem;
+	gap: 0.35rem 0.75rem;
+	padding-block: 0.7rem;
+	border-block-start: 1px solid var(--color-border, #edf0f3);
 }
 
 .dashboard-card__metric-label {
-	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+	color: var(--color-text-maxcontrast, #678);
 	font-size: var(--font-size-floor);
 }
 
 .dashboard-card__metric-value {
+	max-inline-size: 60%;
 	margin: 0;
 	font-size: var(--font-size-emphasis);
-	font-weight: 600;
+	font-weight: 700;
+	text-align: end;
 	overflow-wrap: anywhere;
 }
 
-/*
- * A structured value has no card presentation, so it is shown in full rather than dropped — the key
- * still names it and the value is still readable, it is simply not dressed up as a headline number.
- */
 .dashboard-card__metric-value--raw {
-	font-weight: 400;
+	max-inline-size: 100%;
 	font-size: var(--font-size-floor);
+	font-weight: 400;
 	font-family: monospace;
 }
 
-/*
- * FR-071: the envelope sits below the figures at the floor size and normal weight, so it reads as a
- * qualification of them. Nothing here declares a width, and the row wraps, so the card still fits a
- * 390px viewport without horizontal scroll.
- */
 .dashboard-card__notes {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.25rem 0.75rem;
 	margin-block-start: auto;
-	padding-block-start: 0.5rem;
-	border-block-start: 1px solid var(--nc-color-border, #dbdbdb);
+	padding-block-start: 0.65rem;
+	border-block-start: 1px solid var(--color-border, #edf0f3);
 }
 
 .dashboard-card__note {
@@ -189,12 +232,9 @@ function metricText(metric: DashboardMetric): string {
 	font-size: var(--font-size-floor);
 }
 
-.dashboard-card__note-label {
-	color: var(--nc-color-text-maxcontrast, #6b6b6b);
-}
-
+.dashboard-card__note-label,
 .dashboard-card__note-value {
-	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+	color: var(--color-text-maxcontrast, #678);
 	overflow-wrap: anywhere;
 }
 </style>

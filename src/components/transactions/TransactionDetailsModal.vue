@@ -78,6 +78,15 @@ const statusLabel = computed<string | null>(() => {
 	return key ? t('pettycash', key) : transaction.value.status
 })
 
+const statusTone = computed<'success' | 'error' | 'warning' | 'info' | 'neutral'>(() => {
+	const status = transaction.value?.status ?? ''
+	if (status.includes('APPROVED')) return 'success'
+	if (status.includes('REJECTED')) return 'error'
+	if (status === 'AWAITING_PURCHASER_CORRECTION') return 'warning'
+	if (status.startsWith('AWAITING_')) return 'info'
+	return 'neutral'
+})
+
 async function loadData(): Promise<void> {
 	const token = ++requestToken
 	loading.value = true
@@ -216,7 +225,7 @@ const historicalRevisionCount = computed<number>(() => {
 						<span v-if="transaction?.id" class="transaction-details-modal__eyebrow-id" data-test="eyebrow-transaction-id">
 							{{ transaction.id }}
 						</span>
-						<NcChip no-close class="transaction-details-modal__eyebrow-status" data-test="eyebrow-status-chip">
+						<NcChip no-close class="transaction-details-modal__eyebrow-status" :class="`transaction-details-modal__eyebrow-status--${statusTone}`" data-test="eyebrow-status-chip">
 							{{ statusLabel ?? t('pettycash', 'common.notProvided') }}
 						</NcChip>
 					</div>
@@ -253,7 +262,7 @@ const historicalRevisionCount = computed<number>(() => {
 				</div>
 			</header>
 
-			<nav class="transaction-details-modal__tabs" data-test="transaction-details-modal-tabs" role="tablist" aria-label="{{ t('pettycash', 'transactions.tabsLabel') }}">
+			<nav class="transaction-details-modal__tabs" data-test="transaction-details-modal-tabs" role="tablist" :aria-label="t('pettycash', 'transactions.tabsLabel')">
 				<button
 					type="button"
 					role="tab"
@@ -322,7 +331,7 @@ const historicalRevisionCount = computed<number>(() => {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	padding: 1rem;
+	padding: 1.25rem;
 	font-size: var(--font-size-floor);
 }
 
@@ -335,11 +344,12 @@ const historicalRevisionCount = computed<number>(() => {
 .transaction-details-modal__dialog {
 	position: relative;
 	inline-size: min(1040px, 100%);
-	max-block-size: min(790px, 100%);
+	block-size: min(790px, 100%);
+	max-block-size: 100%;
 	overflow: hidden;
 	display: flex;
 	flex-direction: column;
-	border-radius: var(--border-radius-large);
+	border-radius: 16px;
 	background-color: var(--color-main-background);
 	color: var(--color-main-text);
 	box-shadow: 0 8px 40px var(--color-box-shadow);
@@ -351,10 +361,9 @@ const historicalRevisionCount = computed<number>(() => {
 	flex-direction: column;
 	gap: 0.75rem;
 	flex: none;
-	padding: 1rem 1.25rem;
+	padding: 0.875rem 1.75rem 0.75rem;
 	margin: 0;
-	border-block-end: 1px solid var(--color-border);
-	background-color: var(--color-background-hover);
+	background-color: var(--color-main-background);
 }
 
 .transaction-details-modal__header-top {
@@ -362,7 +371,6 @@ const historicalRevisionCount = computed<number>(() => {
 	align-items: flex-start;
 	justify-content: space-between;
 	width: 100%;
-	margin-block-end: 0.5rem;
 	gap: 1rem;
 }
 
@@ -380,14 +388,41 @@ const historicalRevisionCount = computed<number>(() => {
 
 .transaction-details-modal__eyebrow-status {
 	font-size: var(--font-size-floor);
+	font-weight: 650;
+	border-color: transparent;
+}
+
+.transaction-details-modal__eyebrow-status--success {
+	color: var(--color-success-text, var(--color-success));
+	background-color: color-mix(in srgb, var(--color-success) 14%, transparent);
+}
+
+.transaction-details-modal__eyebrow-status--error {
+	color: var(--color-error);
+	background-color: color-mix(in srgb, var(--color-error) 12%, transparent);
+}
+
+.transaction-details-modal__eyebrow-status--warning {
+	color: var(--color-warning-text, var(--color-warning));
+	background-color: color-mix(in srgb, var(--color-warning) 14%, transparent);
+}
+
+.transaction-details-modal__eyebrow-status--info {
+	color: var(--color-primary-element);
+	background-color: color-mix(in srgb, var(--color-primary-element) 12%, transparent);
+}
+
+.transaction-details-modal__eyebrow-status--neutral {
+	color: var(--color-text-maxcontrast);
+	background-color: var(--color-background-hover);
 }
 
 .transaction-details-modal__hero {
 	display: flex;
-	align-items: flex-start;
+	align-items: flex-end;
 	justify-content: space-between;
-	gap: 1rem;
-	margin-block-start: 0.25rem;
+	gap: 1.125rem;
+	margin-block-start: 0.125rem;
 }
 
 .transaction-details-modal__hero-lead {
@@ -400,14 +435,16 @@ const historicalRevisionCount = computed<number>(() => {
 
 .transaction-details-modal__title {
 	margin: 0;
-	font-size: var(--font-size-section);
-	font-weight: 600;
+	font-size: 1.5625rem;
+	line-height: 1.35;
+	font-weight: 720;
+	letter-spacing: -0.025em;
 	color: var(--color-main-text);
 	overflow-wrap: anywhere;
 }
 
 .transaction-details-modal__hero-sheet {
-	font-size: var(--font-size-floor);
+	font-size: 0.8125rem;
 	color: var(--color-text-maxcontrast);
 	overflow-wrap: anywhere;
 }
@@ -432,9 +469,12 @@ const historicalRevisionCount = computed<number>(() => {
 }
 
 .transaction-details-modal__hero-amount-value {
-	font-size: var(--font-size-emphasis);
+	font-size: 1.75rem;
+	line-height: 1.3;
 	font-weight: 700;
 	color: var(--color-main-text);
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.03em;
 }
 
 .transaction-details-modal__hero-amount-currency {
@@ -452,17 +492,30 @@ const historicalRevisionCount = computed<number>(() => {
 
 .transaction-details-modal__meta-chip {
 	font-size: var(--font-size-floor);
+	font-weight: 650;
+}
+
+.transaction-details-modal__meta-chip:first-child {
+	color: var(--color-primary-element);
+	background-color: color-mix(in srgb, var(--color-primary-element) 12%, transparent);
+}
+
+.transaction-details-modal__meta-chip:last-child {
+	background-color: var(--color-background-hover);
 }
 
 .transaction-details-modal__tabs {
 	display: flex;
-	gap: 0;
+	gap: 1.5rem;
+	padding-inline: 1.75rem;
 	border-block-end: 1px solid var(--color-border);
 	margin: 0;
+	flex: none;
 }
 
 .transaction-details-modal__tab {
-	padding: 0.85rem 1rem;
+	padding: 0.75rem 0 0.625rem;
+	min-block-size: 2.875rem;
 	border: none;
 	border-block-end: 3px solid transparent;
 	background-color: transparent;
@@ -488,7 +541,10 @@ const historicalRevisionCount = computed<number>(() => {
 
 .transaction-details-modal__body {
 	overflow: auto;
-	padding: 1rem 1.25rem;
+	overscroll-behavior: contain;
+	flex: 1;
+	min-block-size: 0;
+	padding: 1.25rem 1.75rem 1.5rem;
 	display: flex;
 	flex-direction: column;
 	gap: 1rem;
@@ -504,43 +560,71 @@ const historicalRevisionCount = computed<number>(() => {
 	margin: 0 0 0.75rem;
 }
 
-@media (width <= 640px) {
+@media (width <= 700px) {
 	.transaction-details-modal {
-		padding: 0;
+		padding: 0.5rem;
 	}
 
 	.transaction-details-modal__dialog {
 		inline-size: 100%;
 		block-size: 100%;
 		max-block-size: 100%;
-		border-radius: 0;
+		border-radius: 12px;
 	}
 
 	.transaction-details-modal__header {
-		padding: 0.75rem 1rem;
+		padding: 0.75rem 0.9375rem;
 	}
 
 	.transaction-details-modal__hero {
-		flex-direction: column;
 		align-items: flex-start;
+		gap: 0.625rem;
 	}
 
 	.transaction-details-modal__hero-amount {
-		align-items: flex-start;
-		text-align: start;
+		align-items: flex-end;
+		text-align: end;
+	}
+
+	.transaction-details-modal__title {
+		font-size: 1.1875rem;
+	}
+
+	.transaction-details-modal__hero-amount-value {
+		font-size: 1.375rem;
+	}
+
+	.transaction-details-modal__hero-sheet {
+		font-size: var(--font-size-floor);
 	}
 
 	.transaction-details-modal__body {
-		padding: 0.75rem 1rem;
+		padding: 0.9375rem;
 	}
 
 	.transaction-details-modal__tabs {
-		flex-wrap: wrap;
+		gap: 1rem;
+		padding-inline: 0.9375rem;
 	}
 
 	.transaction-details-modal__tab {
-		flex: 1;
-		text-align: center;
+		font-size: 0.75rem;
+		padding-block: 0.5625rem;
+		min-block-size: 2.625rem;
+	}
+}
+
+@media (width <= 380px) {
+	.transaction-details-modal__header {
+		padding: 0.625rem;
+	}
+
+	.transaction-details-modal__tabs {
+		padding-inline: 0.625rem;
+	}
+
+	.transaction-details-modal__body {
+		padding: 0.75rem;
 	}
 }
 </style>

@@ -3,7 +3,18 @@ import { direction } from '@/utils/direction'
 import { computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { t } from '@nextcloud/l10n'
+import {
+	mdiAccountGroupOutline,
+	mdiCashPlus,
+	mdiChartBar,
+	mdiClipboardCheckOutline,
+	mdiCogOutline,
+	mdiDotsHorizontal,
+	mdiFileDocumentOutline,
+	mdiWalletOutline,
+} from '@mdi/js'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import DashboardCard from '@/components/dashboard/DashboardCard.vue'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useAuthStore } from '@/stores/auth'
@@ -13,11 +24,27 @@ import { visibleEntries } from '@/types/navigation'
 const dashboard = useDashboardStore()
 const auth = useAuthStore()
 
+/** Keep shortcut symbols aligned with AppNavigation.vue; visibility remains owned by visibleEntries. */
+const QUICK_LINK_ICONS: Record<string, string> = {
+	sheets: mdiFileDocumentOutline,
+	'review-queue-cost-center': mdiClipboardCheckOutline,
+	'review-queue-senior': mdiClipboardCheckOutline,
+	'review-queue-finance': mdiClipboardCheckOutline,
+	accounts: mdiWalletOutline,
+	reports: mdiChartBar,
+	'admin-configuration': mdiCogOutline,
+	'admin-funding': mdiCashPlus,
+	'finance-holders': mdiAccountGroupOutline,
+	'personal-settings': mdiCogOutline,
+}
+
+function quickLinkIcon(name: string): string {
+	return QUICK_LINK_ICONS[name] ?? mdiDotsHorizontal
+}
+
 /**
- * T013/T016 (specs/004-in-app-navigation): the dashboard cards are metrics,
- * not destinations (`DashboardCard.vue` stays presentational), so the entry
- * points live here as explicit links reusing the same `visibleEntries` table
- * as the global navigation — one role table, two surfaces, no drift.
+ * Keep dashboard shortcuts sourced from the same role-aware table as the application shell.
+ * These links add a second entry point; they do not grant access or define new destinations.
  */
 const quickLinks = computed(() =>
 	visibleEntries({
@@ -30,8 +57,8 @@ const quickLinks = computed(() =>
 )
 
 /**
- * The store records the failure in `error` and the state below renders it with a manual retry, so a
- * rejected read is caught here rather than escaping the mount as an unhandled rejection.
+ * The store records a failed read and this view renders a manual retry, so mount-time failures
+ * are caught here instead of escaping as an unhandled rejection.
  */
 function onLoad(): void {
 	dashboard.loadDashboard().catch(() => undefined)
@@ -42,9 +69,14 @@ onMounted(onLoad)
 
 <template>
 	<section class="dashboard" :dir="direction" aria-labelledby="dashboard-title" data-testid="dashboard-view">
-		<h2 id="dashboard-title" class="dashboard__title">
-			{{ t('pettycash', 'dashboard.title') }}
-		</h2>
+		<header class="dashboard__header">
+			<h2 id="dashboard-title" class="dashboard__title">
+				{{ t('pettycash', 'dashboard.title') }}
+			</h2>
+			<p class="dashboard__subtitle">
+				{{ t('pettycash', 'dashboard.subtitle') }}
+			</p>
+		</header>
 
 		<div v-if="dashboard.loading" class="dashboard__state" data-testid="dashboard-loading">
 			{{ t('pettycash', 'common.loading') }}
@@ -70,30 +102,52 @@ onMounted(onLoad)
 			{{ t('pettycash', 'dashboard.noRoles') }}
 		</div>
 
-		<ul v-else class="dashboard__cards" :aria-label="t('pettycash', 'dashboard.cards')">
-			<li v-for="card in dashboard.cards" :key="card.role" class="dashboard__card-item">
-				<DashboardCard
-					:role="card.role"
-					:metrics="card.metrics"
-					:notes="card.notes"
-				/>
-			</li>
-		</ul>
+		<div v-else class="dashboard__content">
+			<p class="dashboard__notice" role="note" data-testid="dashboard-scope-note">
+				<span class="dashboard__notice-mark" aria-hidden="true">i</span>
+				{{ t('pettycash', 'dashboard.scopeNotice') }}
+			</p>
 
-		<nav
-			v-if="quickLinks.length > 0"
-			class="dashboard__quicklinks"
-			:aria-label="t('pettycash', 'navigation.title')"
-			data-testid="dashboard-quicklinks"
-		>
-			<ul class="dashboard__quicklinks-list">
-				<li v-for="entry in quickLinks" :key="entry.name" class="dashboard__quicklinks-item">
-					<RouterLink :to="{ name: entry.name }" :data-testid="`dashboard-link-${entry.name}`">
-						{{ t('pettycash', entry.labelKey) }}
-					</RouterLink>
+			<ul class="dashboard__cards" :aria-label="t('pettycash', 'dashboard.cards')">
+				<li v-for="card in dashboard.cards" :key="card.role" class="dashboard__card-item">
+					<DashboardCard
+						:role="card.role"
+						:metrics="card.metrics"
+						:notes="card.notes"
+					/>
 				</li>
 			</ul>
-		</nav>
+
+		</div>
+
+		<section
+			v-if="quickLinks.length > 0"
+			class="dashboard__quicklinks"
+			aria-labelledby="dashboard-quicklinks-title"
+			data-testid="dashboard-quicklinks"
+		>
+			<header class="dashboard__quicklinks-header">
+				<h3 id="dashboard-quicklinks-title" class="dashboard__quicklinks-title">
+					{{ t('pettycash', 'dashboard.quickLinks') }}
+				</h3>
+				<p class="dashboard__quicklinks-description">
+					{{ t('pettycash', 'dashboard.quickLinksDescription') }}
+				</p>
+			</header>
+			<nav :aria-label="t('pettycash', 'navigation.title')">
+				<ul class="dashboard__quicklinks-list">
+					<li v-for="entry in quickLinks" :key="entry.name" class="dashboard__quicklinks-item">
+						<RouterLink :to="{ name: entry.name }" :data-testid="`dashboard-link-${entry.name}`" class="dashboard__quicklink">
+							<span class="dashboard__quicklink-icon" aria-hidden="true">
+								<NcIconSvgWrapper :path="quickLinkIcon(entry.name)" :size="20" />
+							</span>
+							<span class="dashboard__quicklink-label">{{ t('pettycash', entry.labelKey) }}</span>
+							<span class="dashboard__quicklink-arrow" aria-hidden="true">‹</span>
+						</RouterLink>
+					</li>
+				</ul>
+			</nav>
+		</section>
 	</section>
 </template>
 
@@ -101,8 +155,14 @@ onMounted(onLoad)
 .dashboard {
 	display: flex;
 	flex-direction: column;
-	gap: 1rem;
+	gap: 1.25rem;
 	min-inline-size: 0;
+}
+
+.dashboard__header {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
 }
 
 .dashboard__title {
@@ -110,14 +170,49 @@ onMounted(onLoad)
 	font-size: var(--font-size-title);
 }
 
-/*
- * FR-071: the cards reflow onto one column at a 390px viewport, so the listed elements stay visible
- * without horizontal scroll. The columns are `auto-fit` rather than a fixed count, so a wide screen
- * fills the row and a narrow one never needs one.
- */
+.dashboard__subtitle,
+.dashboard__quicklinks-description {
+	margin: 0;
+	color: var(--color-text-maxcontrast, #4a5568);
+	font-size: var(--font-size-floor);
+}
+
+.dashboard__content {
+	display: flex;
+	flex-direction: column;
+	gap: 1.25rem;
+	min-inline-size: 0;
+}
+
+.dashboard__notice {
+	display: flex;
+	align-items: center;
+	gap: 0.65rem;
+	margin: 0;
+	padding: 0.8rem 1rem;
+	border: 1px solid var(--color-border, #d7eaf5);
+	border-radius: var(--border-radius-large, 10px);
+	background: var(--color-primary-element-light, #eef6fb);
+	color: var(--color-main-text, #42677c);
+	font-size: var(--font-size-floor);
+}
+
+.dashboard__notice-mark {
+	display: inline-grid;
+	place-items: center;
+	flex: 0 0 1.2rem;
+	inline-size: 1.2rem;
+	block-size: 1.2rem;
+	border-radius: 50%;
+	background: var(--color-primary-element, #004c87);
+	color: var(--color-primary-element-text, #fff);
+	font-size: var(--font-size-floor);
+	font-weight: 700;
+}
+
 .dashboard__cards {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
 	gap: 1rem;
 	list-style: none;
 	margin: 0;
@@ -128,29 +223,86 @@ onMounted(onLoad)
 	min-inline-size: 0;
 }
 
-/*
- * T013/T016: entry points beside the metric cards. Same wrapping flex idiom
- * as the pager rows elsewhere — reflows at 390px instead of scrolling (FR-071).
- */
-.dashboard__quicklinks-list {
+.dashboard__quicklinks {
 	display: flex;
-	flex-wrap: wrap;
-	gap: 0.25rem 0.75rem;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+
+.dashboard__quicklinks-header {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+}
+
+.dashboard__quicklinks-title {
+	margin: 0;
+	font-size: var(--font-size-section);
+}
+
+.dashboard__quicklinks-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+	gap: 0.75rem;
 	list-style: none;
 	margin: 0;
 	padding: 0;
 }
 
-.dashboard__quicklinks {
+.dashboard__quicklink {
+	display: flex;
+	align-items: center;
+	gap: 0.7rem;
+	min-block-size: 4.5rem;
+	padding: 0.75rem 1rem;
+	border: 1px solid var(--color-border, #dfe5ea);
+	border-radius: var(--border-radius-large, 13px);
+	background: var(--color-main-background, #fff);
+	color: var(--color-main-text, #202b36);
+	text-decoration: none;
+	transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.dashboard__quicklink:hover,
+.dashboard__quicklink:focus-visible {
+	border-color: var(--color-primary-element, #0082c9);
+	background: var(--color-background-hover, #f8fbfd);
+	box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
+}
+
+.dashboard__quicklink:focus-visible {
+	outline: 2px solid var(--color-primary-element, #0082c9);
+	outline-offset: 2px;
+}
+
+.dashboard__quicklink-icon {
+	display: grid;
+	place-items: center;
+	flex: 0 0 2.25rem;
+	inline-size: 2.25rem;
+	block-size: 2.25rem;
+	border-radius: 50%;
+	background: var(--color-primary-element-light, #eaf5fb);
+	color: var(--color-primary-element, #004c87);
+}
+
+.dashboard__quicklink-label {
+	flex: 1;
 	font-size: var(--font-size-floor);
+	font-weight: 600;
+}
+
+.dashboard__quicklink-arrow {
+	color: var(--color-text-maxcontrast, #55606e);
+	font-size: 1.25rem;
 }
 
 .dashboard__state {
 	padding: 1.5rem;
-	text-align: center;
-	font-size: var(--font-size-floor);
-	border: 1px solid var(--nc-color-border, #dbdbdb);
+	border: 1px solid var(--color-border, #dbdbdb);
 	border-radius: var(--border-radius-large, 8px);
+	font-size: var(--font-size-floor);
+	text-align: center;
 }
 
 .dashboard__state--error {
@@ -162,8 +314,9 @@ onMounted(onLoad)
 	color: var(--nc-color-on-error-container, #c62828);
 }
 
-@media (width <= 390px) {
-	.dashboard__cards {
+@media (width <= 600px) {
+	.dashboard__cards,
+	.dashboard__quicklinks-list {
 		grid-template-columns: 1fr;
 	}
 }

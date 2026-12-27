@@ -714,6 +714,14 @@ it('renders one card per bucket the projection sent', async () => {
 			expect(wrapper.find('[data-testid="dashboard-error"]').exists()).toBe(false)
 			expect(wrapper.find('[data-testid="dashboard-card-purchaser"]').exists()).toBe(true)
 		})
+
+		it('renders the scope notice and subtitle from the catalog', async () => {
+			const wrapper = mountView()
+			await flushPromises()
+
+			expect(wrapper.find('[data-testid="dashboard-scope-note"]').text()).toContain('dashboard.scopeNotice')
+			expect(wrapper.find('.dashboard__subtitle').text()).toBe('dashboard.subtitle')
+		})
 	})
 
 	/**

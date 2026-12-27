@@ -45,6 +45,11 @@ const purchaserName = computed<string>(() => {
 	return name !== '' ? name : ''
 })
 
+function revisionNumber(revisionId?: string): number | string | null {
+	if (!revisionId) return null
+	return props.revisions?.find((revision) => revision.id === revisionId)?.number ?? revisionId
+}
+
 /** The earliest submitted revision (lowest number) for original submission timestamp. */
 const firstRevision = computed<Revision | null>(() => {
 	const revs = props.revisions
@@ -63,14 +68,10 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 
 <template>
 	<section class="transaction-information-tab" data-test="transaction-information-tab">
-		<h3 class="transaction-information-tab__title" data-test="tab-information-title">
-			{{ t('pettycash', 'transactions.transactionInformation') }}
-		</h3>
-
 		<!-- Active revision fields -->
 		<section v-if="transaction?.activeRevision" class="transaction-information-tab__section" data-test="tab-information-active-revision">
 			<h4 class="transaction-information-tab__section-title" data-test="tab-information-active-revision-title">
-				{{ t('pettycash', 'transactions.activeRevision') }}
+			{{ t('pettycash', 'transactions.activeRevisionInformation') }}
 			</h4>
 			<dl class="transaction-information-tab__field-list" data-test="tab-information-active-fields">
 				<div class="transaction-information-tab__field" data-test="tab-field-purchaser">
@@ -98,12 +99,6 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 						{{ formatSheetDate(transaction.activeRevision.expenseDate) }}
 					</dd>
 				</div>
-				<div class="transaction-information-tab__field wide" data-test="tab-field-description">
-					<dt>{{ t('pettycash', 'transactions.description') }}</dt>
-					<dd data-test="tab-field-description-value" class="transaction-information-tab__value wide">
-						{{ transaction.activeRevision.description ?? t('pettycash', 'common.notProvided') }}
-					</dd>
-				</div>
 				<div class="transaction-information-tab__field" data-test="tab-field-original-submission">
 					<dt>{{ t('pettycash', 'transactions.originalSubmission') }}</dt>
 					<dd data-test="tab-field-original-submission-value" class="transaction-information-tab__value">
@@ -127,6 +122,12 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 						</template>
 					</dd>
 				</div>
+				<div class="transaction-information-tab__field wide" data-test="tab-field-description">
+					<dt>{{ t('pettycash', 'transactions.description') }}</dt>
+					<dd data-test="tab-field-description-value" class="transaction-information-tab__value wide">
+						{{ transaction.activeRevision.description ?? t('pettycash', 'common.notProvided') }}
+					</dd>
+				</div>
 			</dl>
 		</section>
 
@@ -135,6 +136,9 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 			<h4 class="transaction-information-tab__section-title" data-test="tab-information-effective-decisions-title">
 				{{ t('pettycash', 'transactions.effectiveDecisions') }}
 			</h4>
+			<p class="transaction-information-tab__decision-note" data-test="tab-information-effective-decisions-note">
+				{{ t('pettycash', 'transactions.effectiveDecisionsNote') }}
+			</p>
 
 			<p v-if="decisionsUnavailable" class="transaction-information-tab__muted" data-test="tab-information-effective-decisions-unavailable">
 				{{ t('pettycash', 'reviews.sheetQueue.unavailableField') }}
@@ -185,16 +189,15 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 						<strong class="transaction-information-tab__decision-actor" data-test="tab-information-decision-actor">
 							{{ decision.actor.displayName }}
 						</strong>
-						<span class="transaction-information-tab__decision-actor-id" data-test="tab-information-decision-actor-id">
-							({{ decision.actor.userId }})
+						<span class="transaction-information-tab__decision-identity">
+							<span class="transaction-information-tab__decision-actor-id" data-test="tab-information-decision-actor-id">{{ decision.actor.userId }}</span>
+							<span aria-hidden="true">·</span>
+							<span class="transaction-information-tab__decision-role" data-test="tab-information-decision-role">{{ t('pettycash', roleKey(decision.actor.role)) }}</span>
 						</span>
-						<span class="transaction-information-tab__decision-role" data-test="tab-information-decision-role">
-							({{ t('pettycash', roleKey(decision.actor.role)) }})
-						</span>
-						<time class="transaction-information-tab__decision-time" data-test="tab-information-decision-time">
-							{{ formatSheetDateTime(decision.decidedAt) }}
-						</time>
 					</div>
+					<time class="transaction-information-tab__decision-time" data-test="tab-information-decision-time">
+						{{ formatSheetDateTime(decision.decidedAt) }}
+					</time>
 					<div
 						v-if="decision.explanation"
 						class="transaction-information-tab__decision-explanation"
@@ -207,18 +210,19 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 						class="transaction-information-tab__decision-revision"
 						data-test="tab-information-decision-revision"
 					>
-						{{ t('pettycash', 'transactions.revision') }} {{ decision.revisionId }}
+						{{ t('pettycash', 'transactions.revision') }} {{ revisionNumber(decision.revisionId) }}
 					</div>
 				</li>
 			</ul>
 		</section>
 
-		<!-- Active evidence access point -->
+		<!-- Keep the established entry point for active evidence available from the transaction table. -->
 		<section class="transaction-information-tab__section transaction-information-tab__section--evidence-hint" data-test="tab-information-evidence-hint">
 			<p class="transaction-information-tab__evidence-hint" data-test="tab-information-evidence-hint-text">
 				{{ t('pettycash', 'transactions.activeEvidenceInTableHint') }}
 			</p>
 		</section>
+
 	</section>
 </template>
 
@@ -238,40 +242,53 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 
 .transaction-information-tab__section-title {
 	margin: 0 0 0.75rem;
-	font-size: var(--font-size-emphasis);
+	font-size: 1rem;
 	font-weight: 700;
 	color: var(--color-main-text);
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
 }
 
 .transaction-information-tab__field-list {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 0.5rem 1rem;
+	gap: 0;
 	margin: 0;
 	padding: 0;
 	list-style: none;
+	border: 1px solid var(--color-border);
+	border-radius: 10px;
+	overflow: hidden;
+	background-color: var(--color-main-background);
 }
 
 .transaction-information-tab__field {
 	display: block;
+	min-inline-size: 0;
+	padding: 0.5625rem 0.9375rem;
+	border-block-end: 1px solid var(--color-border);
+}
+
+.transaction-information-tab__field:nth-child(3n + 2),
+.transaction-information-tab__field:nth-child(3n + 3) {
+	border-inline-start: 1px solid var(--color-border);
 }
 
 .transaction-information-tab__field.wide {
 	grid-column: 1 / -1;
+	border-inline-start: 0;
+	border-block-end: 0;
 }
 
 .transaction-information-tab__field dt {
-	margin: 0 0 0.25rem;
-	font-size: var(--font-size-floor);
-	font-weight: 600;
-	color: var(--color-main-text);
+	margin: 0 0 0.1875rem;
+	font-size: 0.75rem;
+	font-weight: 400;
+	color: var(--color-text-maxcontrast);
 }
 
 .transaction-information-tab__field dd {
 	margin: 0;
-	color: var(--color-text-maxcontrast);
+	color: var(--color-main-text);
+	font-weight: 600;
 	overflow-wrap: anywhere;
 }
 
@@ -296,11 +313,18 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 	background-color: var(--color-main-background);
 }
 
+.transaction-information-tab__decision-note {
+	margin: 0 0 0.75rem;
+	font-size: 0.75rem;
+	color: var(--color-text-maxcontrast);
+}
+
 .transaction-information-tab__decision-item {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	padding: 0.75rem;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.35fr) minmax(0, 0.9fr);
+	align-items: start;
+	gap: 0.75rem;
+	padding: 0.5625rem 0.9375rem;
 	border-block-end: 1px solid var(--color-border);
 }
 
@@ -316,10 +340,9 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 }
 
 .transaction-information-tab__decision-stage {
-	font-size: var(--font-size-floor);
-	font-weight: 500;
-	color: var(--color-primary-element);
-	text-transform: uppercase;
+	font-size: 0.75rem;
+	font-weight: 400;
+	color: var(--color-text-maxcontrast);
 }
 
 .transaction-information-tab__decision-chip {
@@ -328,10 +351,10 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 
 .transaction-information-tab__decision-meta {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0.35rem;
-	font-size: var(--font-size-floor);
+	flex-direction: column;
+	gap: 0.125rem;
+	min-inline-size: 0;
+	font-size: 0.75rem;
 	color: var(--color-text-maxcontrast);
 }
 
@@ -344,31 +367,41 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 	font-family: var(--font-family-monospace, monospace);
 }
 
+.transaction-information-tab__decision-identity {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem;
+	font-size: 0.75rem;
+}
+
 .transaction-information-tab__decision-role {
 	font-weight: 400;
 }
 
 .transaction-information-tab__decision-time {
-	margin-inline-start: auto;
+	grid-column: 4;
+	grid-row: 1;
+	text-align: end;
 	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
+	font-size: 0.75rem;
+	color: var(--color-text-maxcontrast);
 }
 
 .transaction-information-tab__decision-explanation {
-	margin-block-start: 0.5rem;
-	padding: 0.5rem 0.75rem;
-	border-radius: var(--border-radius);
-	border-inline-start: 3px solid;
-	font-size: var(--font-size-floor);
+	grid-column: 3;
+	grid-row: 1 / span 2;
+	margin: 0;
+	padding: 0;
+	font-size: 0.75rem;
 	color: var(--color-text-maxcontrast);
-	background-color: color-mix(in srgb, var(--color-background-dark) 50%, transparent);
 }
 
 .transaction-information-tab__decision-revision {
-	margin-block-start: 0.5rem;
-	font-size: var(--font-size-floor);
+	grid-column: 4;
+	grid-row: 2;
+	text-align: end;
+	font-size: 0.75rem;
 	color: color-mix(in srgb, var(--color-text-maxcontrast) 60%, transparent);
-	font-family: var(--font-family-monospace, monospace);
 }
 
 .transaction-information-tab__muted,
@@ -397,6 +430,15 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
+	.transaction-information-tab__field {
+		padding: 0.625rem;
+		border-inline-start: 0 !important;
+	}
+
+	.transaction-information-tab__field:nth-child(even):not(.wide) {
+		border-inline-start: 1px solid var(--color-border) !important;
+	}
+
 	.transaction-information-tab__field.wide {
 		grid-column: 1 / -1;
 	}
@@ -415,16 +457,38 @@ const originalSubmissionTimestamp = computed<string | null>(() => {
 
 	.transaction-information-tab__field dt {
 		min-width: auto;
+		font-size: 0.6875rem;
+	}
+
+	.transaction-information-tab__field dd {
+		font-size: 0.8125rem;
 	}
 
 	.transaction-information-tab__decision-meta {
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 0.15rem;
+		grid-column: 2;
+		grid-row: 1;
 	}
 
 	.transaction-information-tab__decision-time {
-		margin-inline-start: 0;
+		grid-column: 1 / -1;
+		grid-row: 3;
+		text-align: start;
+	}
+
+	.transaction-information-tab__decision-header {
+		grid-column: 1;
+		grid-row: 1;
+	}
+
+	.transaction-information-tab__decision-explanation {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+
+	.transaction-information-tab__decision-revision {
+		grid-column: 1 / -1;
+		grid-row: 4;
+		text-align: start;
 	}
 }
 </style>

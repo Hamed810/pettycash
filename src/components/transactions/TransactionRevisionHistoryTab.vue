@@ -36,14 +36,14 @@ const decisionsByRevision = computed<Map<string | null, Decision[]>>(() => {
 	return map
 })
 
-/** The most recent non-RETURN decision on a revision determines its historical outcome. */
-function historicalOutcome(revision: Revision): 'APPROVED' | 'REJECTED' | null {
+/** The last decision recorded for a revision determines its displayed historical outcome. */
+function historicalOutcome(revision: Revision): 'APPROVED' | 'REJECTED' | 'RETURNED' | null {
 	const decisions = decisionsByRevision.value.get(revision.id) ?? []
-	const nonReturn = [...decisions].filter((d) => d.decision !== 'RETURN')
-	if (nonReturn.length === 0) return null
-	// Last non-return decision by timestamp
-	nonReturn.sort((a, b) => a.decidedAt.localeCompare(b.decidedAt))
-	return nonReturn[nonReturn.length - 1]!.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED'
+	if (decisions.length === 0) return null
+	const latest = [...decisions].sort((a, b) => a.decidedAt.localeCompare(b.decidedAt)).at(-1)
+	if (!latest) return null
+	if (latest.decision === 'RETURN') return 'RETURNED'
+	return latest.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED'
 }
 
 function decisionsForRevision(revision: Revision): Decision[] {
@@ -171,8 +171,12 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 <template>
 	<section class="transaction-revision-history-tab" data-test="transaction-revision-history-tab">
 		<h3 class="transaction-revision-history-tab__title" data-test="tab-revisions-title">
-			{{ t('pettycash', 'transactions.previousVersions') }}
+			{{ t('pettycash', 'transactions.revisionHistory') }}
+			<small>{{ t('pettycash', 'transactions.newestFirst') }}</small>
 		</h3>
+		<p v-if="historicalRevisions.length > 0" class="transaction-revision-history-tab__intro" data-test="tab-revisions-intro">
+			{{ t('pettycash', 'transactions.historyIntro') }}
+		</p>
 
 		<div v-if="historicalRevisions.length === 0" class="transaction-revision-history-tab__empty" data-test="tab-revisions-empty">
 			{{ t('pettycash', 'transactions.noPreviousVersions') }}
@@ -189,21 +193,19 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 					<span class="transaction-revision-history-tab__revision-number" data-test="tab-revision-number">
 						{{ t('pettycash', 'transactions.revision') }} {{ revision.number }}
 					</span>
-					<span class="transaction-revision-history-tab__revision-badge" data-test="tab-revision-badge">
-						{{ t('pettycash', 'audit.revisionHistorical') }}
+					<span
+						class="transaction-revision-history-tab__revision-outcome"
+						:class="historicalOutcome(revision) ? `transaction-revision-history-tab__revision-outcome--${historicalOutcome(revision)!.toLowerCase()}` : ''"
+						data-test="tab-revision-outcome"
+					>
+						{{ historicalOutcome(revision) ? t('pettycash', `transactions.outcome.${historicalOutcome(revision)!.toLowerCase()}`) : t('pettycash', 'reviews.decisionStage.noDecision') }}
 					</span>
-					<span class="transaction-revision-history-tab__revision-outcome" data-test="tab-revision-outcome">
-						{{ historicalOutcome(revision) ?? t('pettycash', 'reviews.decisionStage.noDecision') }}
+					<span class="transaction-revision-history-tab__revision-amount" data-test="tab-revision-amount">
+						<strong data-test="tab-field-amount-value">{{ formatMoney(revision.amount) }}</strong>
 					</span>
 				</div>
 
 				<dl class="transaction-revision-history-tab__field-list" data-test="tab-revision-fields">
-					<div class="transaction-revision-history-tab__field" data-test="tab-field-amount">
-						<dt>{{ t('pettycash', 'transactions.amount') }}</dt>
-						<dd class="transaction-revision-history-tab__value" data-test="tab-field-amount-value">
-							{{ formatMoney(revision.amount) }}
-						</dd>
-					</div>
 					<div class="transaction-revision-history-tab__field" data-test="tab-field-purchaser">
 						<dt>{{ t('pettycash', 'transactions.purchaser') }}</dt>
 						<dd class="transaction-revision-history-tab__value" data-test="tab-field-purchaser-value">
@@ -228,12 +230,6 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 							{{ formatSheetDate(revision.expenseDate) }}
 						</dd>
 					</div>
-					<div class="transaction-revision-history-tab__field" data-test="tab-field-description">
-						<dt>{{ t('pettycash', 'transactions.description') }}</dt>
-						<dd class="transaction-revision-history-tab__value" data-test="tab-field-description-value">
-							{{ revision.description ?? t('pettycash', 'common.notProvided') }}
-						</dd>
-					</div>
 					<div class="transaction-revision-history-tab__field" data-test="tab-field-revision-created">
 						<dt>{{ t('pettycash', 'transactions.revisionCreated') }}</dt>
 						<dd class="transaction-revision-history-tab__value" data-test="tab-field-revision-created-value">
@@ -252,6 +248,12 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 							<template v-else>
 								<span class="transaction-revision-history-tab__value--unavailable">{{ t('pettycash', 'reviews.sheetQueue.submittedUnavailable') }}</span>
 							</template>
+						</dd>
+					</div>
+					<div class="transaction-revision-history-tab__field wide" data-test="tab-field-description">
+						<dt>{{ t('pettycash', 'transactions.description') }}</dt>
+						<dd class="transaction-revision-history-tab__value" data-test="tab-field-description-value">
+							{{ revision.description ?? t('pettycash', 'common.notProvided') }}
 						</dd>
 					</div>
 				</dl>
@@ -289,42 +291,55 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 							class="transaction-revision-history-tab__evidence-item"
 							data-test="tab-revision-evidence-item"
 						>
-							<span class="transaction-revision-history-tab__evidence-name" data-test="tab-revision-evidence-name">
-								{{ ev.name }}
-							</span>
-							<span class="transaction-revision-history-tab__evidence-status" data-test="tab-revision-evidence-status">
-								{{ ev.active ? t('pettycash', 'common.active') : t('pettycash', 'reviews.deactivated') }}
-							</span>
-							<span
-								v-if="ev.deactivatedAt"
-								class="transaction-revision-history-tab__evidence-deactivated"
-								data-test="tab-revision-evidence-deactivated"
-							>
-								{{ t('pettycash', 'evidence.deactivatedAt') }} {{ formatSheetDateTime(ev.deactivatedAt ?? '') }}
-								<span v-if="ev.deactivatedBy">
-									{{ t('pettycash', 'transactions.deactivatedBy', { actor: ev.deactivatedBy }) }}
+							<div class="transaction-revision-history-tab__evidence-file">
+								<span class="transaction-revision-history-tab__evidence-name" data-test="tab-revision-evidence-name">
+									{{ ev.name }}
 								</span>
-							</span>
-							<button
-								v-if="ev.active"
-								type="button"
-								class="transaction-revision-history-tab__evidence-preview"
-								data-test="tab-revision-evidence-preview"
-								:aria-label="t('pettycash', 'evidence.previewNamed', { name: ev.name })"
-								@click="openEvidencePreview(ev)"
-							>
-								{{ t('pettycash', 'evidence.preview') }}
-							</button>
-							<button
-								v-if="ev.active"
-								type="button"
-								class="transaction-revision-history-tab__evidence-download"
-								data-test="tab-revision-evidence-download"
-								:aria-label="t('pettycash', 'evidence.downloadNamed', { name: ev.name })"
-								@click="downloadEvidence(ev)"
-							>
-								{{ t('pettycash', 'evidence.download') }}
-							</button>
+								<small>
+									{{ t('pettycash', 'transactions.addedInRevision') }} {{ ev.revisionId }} · {{ formatSheetDateTime(ev.uploadedAt) }}<br>
+									{{ t('pettycash', 'evidence.uploadedBy') }} {{ ev.uploadedBy }}
+								</small>
+							</div>
+							<div class="transaction-revision-history-tab__evidence-state">
+								<div class="transaction-revision-history-tab__evidence-statuses">
+									<span class="transaction-revision-history-tab__evidence-membership" data-test="tab-revision-evidence-membership">
+										{{ t('pettycash', 'transactions.presentAtSubmission') }}
+									</span>
+									<span
+										class="transaction-revision-history-tab__evidence-status"
+										:class="ev.active ? '' : 'transaction-revision-history-tab__evidence-status--inactive'"
+										data-test="tab-revision-evidence-status"
+									>
+										{{ ev.active ? t('pettycash', 'common.active') : t('pettycash', 'reviews.deactivated') }}
+									</span>
+								</div>
+								<small v-if="ev.deactivatedAt" class="transaction-revision-history-tab__evidence-deactivated" data-test="tab-revision-evidence-deactivated">
+									{{ t('pettycash', 'evidence.deactivatedAt') }} {{ formatSheetDateTime(ev.deactivatedAt) }}
+									<span v-if="ev.deactivatedBy"> · {{ t('pettycash', 'transactions.deactivatedBy', { actor: ev.deactivatedBy }) }}</span>
+								</small>
+							</div>
+							<div class="transaction-revision-history-tab__evidence-actions">
+								<button
+									v-if="ev.active"
+									type="button"
+									class="transaction-revision-history-tab__evidence-preview"
+									data-test="tab-revision-evidence-preview"
+									:aria-label="t('pettycash', 'evidence.previewNamed', { name: ev.name })"
+									@click="openEvidencePreview(ev)"
+								>
+									{{ t('pettycash', 'evidence.preview') }}
+								</button>
+								<button
+									v-if="ev.active"
+									type="button"
+									class="transaction-revision-history-tab__evidence-download"
+									data-test="tab-revision-evidence-download"
+									:aria-label="t('pettycash', 'evidence.downloadNamed', { name: ev.name })"
+									@click="downloadEvidence(ev)"
+								>
+									{{ t('pettycash', 'evidence.download') }}
+								</button>
+							</div>
 						</li>
 					</ul>
 				</section>
@@ -450,8 +465,17 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 }
 
 .transaction-revision-history-tab__title {
-	margin-block-end: 1rem;
-	font-size: var(--font-size-section);
+	margin: 0 0 0.75rem;
+	font-size: 1rem;
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.transaction-revision-history-tab__title small {
+	font-size: 0.75rem;
+	font-weight: 400;
+	color: var(--color-text-maxcontrast);
 }
 
 .transaction-revision-history-tab__empty {
@@ -462,17 +486,39 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 	text-align: center;
 }
 
+.transaction-revision-history-tab__intro {
+	margin: 0 0 0.75rem;
+	font-size: 0.75rem;
+	color: var(--color-text-maxcontrast);
+}
+
 .transaction-revision-history-tab__timeline {
-	display: flex;
-	flex-direction: column;
-	gap: 1rem;
+	position: relative;
+	margin-inline-start: 0.5625rem;
+	border-inline-start: 2px solid var(--color-border);
+	padding-inline-start: 1.25rem;
+	display: grid;
+	gap: 1.25rem;
 }
 
 .transaction-revision-history-tab__revision-card {
-	padding: 1rem;
+	position: relative;
 	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large);
+	border-radius: 12px;
 	background-color: var(--color-main-background);
+}
+
+.transaction-revision-history-tab__revision-card::before {
+	content: '';
+	position: absolute;
+	inset-inline-start: -1.6875rem;
+	top: 1.3125rem;
+	inline-size: 0.625rem;
+	block-size: 0.625rem;
+	border: 3px solid var(--color-main-background);
+	border-radius: 50%;
+	background-color: var(--color-primary-element);
+	box-shadow: 0 0 0 1px var(--color-border);
 }
 
 .transaction-revision-history-tab__revision-header {
@@ -480,9 +526,11 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.5rem;
-	margin-block-end: 0.75rem;
+	margin: 0;
+	padding: 0.8125rem 1rem;
+	border-radius: 11px 11px 0 0;
+	background-color: var(--color-background-hover);
 	border-block-end: 1px solid var(--color-border);
-	padding-block-end: 0.75rem;
 }
 
 .transaction-revision-history-tab__revision-number {
@@ -502,40 +550,76 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 }
 
 .transaction-revision-history-tab__revision-outcome {
-	margin-inline-start: auto;
 	font-size: var(--font-size-floor);
 	font-weight: 600;
+	border-radius: 6px;
+	padding: 0.25rem 0.5625rem;
+	background-color: var(--color-background-hover);
+}
+
+.transaction-revision-history-tab__revision-outcome--returned {
+	color: var(--color-warning-text, var(--color-warning));
+	background-color: color-mix(in srgb, var(--color-warning) 14%, transparent);
+}
+
+.transaction-revision-history-tab__revision-outcome--approved {
+	color: var(--color-success-text, var(--color-success));
+	background-color: color-mix(in srgb, var(--color-success) 14%, transparent);
+}
+
+.transaction-revision-history-tab__revision-outcome--rejected {
+	color: var(--color-error);
+	background-color: color-mix(in srgb, var(--color-error) 12%, transparent);
+}
+
+.transaction-revision-history-tab__revision-amount {
+	margin-inline-start: auto;
+	font-size: 1.0625rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
 }
 
 .transaction-revision-history-tab__field-list {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	margin: 0;
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 0;
+	margin: 0 1rem;
 	padding: 0;
 	list-style: none;
+	border: 1px solid var(--color-border);
+	border-radius: 10px;
+	overflow: hidden;
 }
 
 .transaction-revision-history-tab__field {
-	display: flex;
-	gap: 1rem;
-	flex-wrap: wrap;
+	min-inline-size: 0;
+	padding: 0.5625rem 0.75rem;
+	border-block-end: 1px solid var(--color-border);
+}
+
+.transaction-revision-history-tab__field:nth-child(3n + 2),
+.transaction-revision-history-tab__field:nth-child(3n + 3) {
+	border-inline-start: 1px solid var(--color-border);
+}
+
+.transaction-revision-history-tab__field.wide {
+	grid-column: 1 / -1;
+	border-inline-start: 0;
+	border-block-end: 0;
 }
 
 .transaction-revision-history-tab__field dt {
-	margin: 0;
-	font-size: var(--font-size-floor);
-	font-weight: 600;
-	color: var(--color-main-text);
-	flex-shrink: 0;
-	min-width: 13rem;
+	margin: 0 0 0.1875rem;
+	font-size: 0.75rem;
+	font-weight: 400;
+	color: var(--color-text-maxcontrast);
 }
 
 .transaction-revision-history-tab__field dd {
 	margin: 0;
-	color: var(--color-text-maxcontrast);
+	color: var(--color-main-text);
+	font-weight: 600;
 	overflow-wrap: anywhere;
-	flex: 1;
 	min-inline-size: 0;
 }
 
@@ -551,18 +635,16 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 .transaction-revision-history-tab__decisions,
 .transaction-revision-history-tab__evidence,
 .transaction-revision-history-tab__changes {
-	margin-block-start: 1rem;
+	margin: 1rem 1rem 0;
 	padding-block-start: 0.75rem;
 	border-block-start: 1px solid var(--color-border);
 }
 
 .transaction-revision-history-tab__section-title {
 	margin: 0 0 0.5rem;
-	font-size: var(--font-size-floor);
+	font-size: 0.875rem;
 	font-weight: 700;
 	color: var(--color-main-text);
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
 }
 
 .transaction-revision-history-tab__evidence-list {
@@ -575,11 +657,11 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 }
 
 .transaction-revision-history-tab__evidence-item {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0.5rem;
-	padding: 0.4rem 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+	align-items: start;
+	gap: 0.75rem;
+	padding: 0.75rem;
 	border-block-end: 1px solid var(--color-border);
 }
 
@@ -588,7 +670,49 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 }
 
 .transaction-revision-history-tab__evidence-name {
-	font-weight: 500;
+	display: block;
+	font-weight: 650;
+	overflow-wrap: anywhere;
+}
+
+.transaction-revision-history-tab__evidence-file small,
+.transaction-revision-history-tab__evidence-state small {
+	display: block;
+	margin-block-start: 0.1875rem;
+	font-size: 0.75rem;
+	color: var(--color-text-maxcontrast);
+}
+
+.transaction-revision-history-tab__evidence-statuses,
+.transaction-revision-history-tab__evidence-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.3125rem;
+}
+
+.transaction-revision-history-tab__evidence-membership,
+.transaction-revision-history-tab__evidence-status {
+	display: inline-flex;
+	align-items: center;
+	border-radius: 6px;
+	padding: 0.25rem 0.5625rem;
+	font-size: 0.75rem;
+	font-weight: 650;
+	background-color: var(--color-background-hover);
+}
+
+.transaction-revision-history-tab__evidence-membership {
+	color: var(--color-primary-element);
+}
+
+.transaction-revision-history-tab__evidence-status {
+	color: var(--color-success-text, var(--color-success));
+	background-color: color-mix(in srgb, var(--color-success) 14%, transparent);
+}
+
+.transaction-revision-history-tab__evidence-status--inactive {
+	color: var(--color-warning-text, var(--color-warning));
+	background-color: color-mix(in srgb, var(--color-warning) 14%, transparent);
 }
 
 .transaction-revision-history-tab__evidence-status {
@@ -622,6 +746,9 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 	margin: 0;
 	padding: 0;
 	list-style: none;
+	padding: 0.75rem 0.875rem;
+	border-radius: 8px;
+	background-color: color-mix(in srgb, var(--color-primary-element) 10%, transparent);
 }
 
 .transaction-revision-history-tab__change-item {
@@ -670,16 +797,62 @@ async function downloadEvidence(ev: Evidence): Promise<void> {
 }
 
 @media (width <= 390px) {
+	.transaction-revision-history-tab__timeline {
+		margin-inline-start: 0.3125rem;
+		padding-inline-start: 0.75rem;
+	}
+
+	.transaction-revision-history-tab__revision-card::before {
+		inset-inline-start: -1.1875rem;
+	}
+
+	.transaction-revision-history-tab__revision-header {
+		padding: 0.625rem;
+	}
+
+	.transaction-revision-history-tab__revision-number,
+	.transaction-revision-history-tab__revision-amount {
+		font-size: 0.875rem;
+	}
+
+	.transaction-revision-history-tab__field-list {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		margin-inline: 0.625rem;
+		padding: 0;
+	}
+
 	.transaction-revision-history-tab__field {
-		flex-direction: column;
+		padding: 0.625rem;
+		border-inline-start: 0 !important;
+	}
+
+	.transaction-revision-history-tab__field:nth-child(even):not(.wide) {
+		border-inline-start: 1px solid var(--color-border) !important;
 	}
 
 	.transaction-revision-history-tab__field dt {
 		min-width: auto;
 	}
 
+	.transaction-revision-history-tab__evidence-item {
+		grid-template-columns: 1fr;
+		gap: 0.375rem;
+		padding: 0.625rem;
+	}
+
+	.transaction-revision-history-tab__decisions,
+	.transaction-revision-history-tab__evidence,
+	.transaction-revision-history-tab__changes {
+		margin-inline: 0.625rem;
+	}
+
+	.transaction-revision-history-tab__evidence-actions {
+		justify-content: flex-start;
+	}
+
 	.transaction-revision-history-tab__change-item {
 		flex-direction: column;
+		gap: 0.25rem;
 	}
 
 	.transaction-revision-history-tab__change-item dt {

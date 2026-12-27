@@ -250,7 +250,7 @@ function reset(): void {
 				:options="periodOptions"
 				:reduce="selectOptionValue"
 				:get-option-key="selectOptionKey"
-				:label="t('pettycash', 'reports.period.label')"
+				:input-label="t('pettycash', 'reports.period.label')"
 				:disabled="disabled"
 				data-testid="report-filter-period"
 			/>
@@ -273,7 +273,7 @@ function reset(): void {
 			<label v-if="usesCustomRange && showFilter('from')" class="report-filter-bar__field">
 				<span class="report-filter-bar__label">{{ t('pettycash', 'reports.filter.dateFrom') }}</span>
 				<input
-					:model-value="draft.from ?? ''"
+					:value="draft.from ?? ''"
 					:disabled="disabled"
 					type="date"
 					data-testid="report-filter-date-from"
@@ -283,7 +283,7 @@ function reset(): void {
 			<label v-if="usesCustomRange && showFilter('to')" class="report-filter-bar__field">
 				<span class="report-filter-bar__label">{{ t('pettycash', 'reports.filter.dateTo') }}</span>
 				<input
-					:model-value="draft.to ?? ''"
+					:value="draft.to ?? ''"
 					:disabled="disabled"
 					type="date"
 					data-testid="report-filter-date-to"

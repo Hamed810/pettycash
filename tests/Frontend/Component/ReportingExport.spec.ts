@@ -56,6 +56,7 @@ vi.mock('@nextcloud/vue/components/NcTextField', () => ({
 	}
 }))
 
+import { t } from '@nextcloud/l10n'
 import axios from '@nextcloud/axios'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -1072,6 +1073,28 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 			expect(wrapper.find('[data-testid="report-filter-date-from"]').exists()).toBe(false)
 		})
 
+		/**
+		 * The period and export selectors use `input-label`, matching the app's other `NcSelect`
+		 * call sites, and native date inputs bind `value` rather than `model-value`.
+		 */
+		it('labels the period picker through input-label and binds date inputs through value', () => {
+			const wrapper = mountBar()
+			const periodSelect = wrapper.findComponent({ name: 'NcSelect' })
+
+			expect(periodSelect.attributes('input-label')).toBe('reports.period.label')
+			expect(periodSelect.attributes('label')).toBeUndefined()
+
+			const dateFrom = wrapper.find('[data-testid="report-filter-date-from"]')
+			expect(dateFrom.exists()).toBe(true)
+			expect(dateFrom.attributes('value')).toBe('')
+			expect(dateFrom.attributes('model-value')).toBeUndefined()
+
+			const dateTo = wrapper.find('[data-testid="report-filter-date-to"]')
+			expect(dateTo.exists()).toBe(true)
+			expect(dateTo.attributes('value')).toBe('')
+			expect(dateTo.attributes('model-value')).toBeUndefined()
+		})
+
 		it('clears the period on reset rather than leaving it claimed on screen', async () => {
 			const wrapper = mountBar({ period: 'month' })
 			await wrapper.find('[data-testid="report-filter-reset"]').trigger('click')
@@ -1318,6 +1341,28 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 			expect(wrapper.find('[data-testid="report-summary-count"]').exists()).toBe(true)
 			expect(wrapper.find('[data-testid="report-period-disclosure"]').exists()).toBe(false)
 		})
+
+		it('keeps internal summary keys out of the totals row', () => {
+			const wrapper = mountTable({
+				totalMinor: 1000,
+				count: 3,
+				rowsRead: 50,
+				rowsBoundedBy: 25,
+				scope: 'sheets',
+				chargedAccountsIncluded: true,
+				chargedAccountCount: 2,
+				movementReadBound: 100
+			})
+
+			expect(wrapper.find('[data-testid="report-summary-totalMinor"]').exists()).toBe(true)
+			expect(wrapper.find('[data-testid="report-summary-count"]').exists()).toBe(true)
+			expect(wrapper.find('[data-testid="report-summary-rowsRead"]').exists()).toBe(false)
+			expect(wrapper.find('[data-testid="report-summary-rowsBoundedBy"]').exists()).toBe(false)
+			expect(wrapper.find('[data-testid="report-summary-scope"]').exists()).toBe(false)
+			expect(wrapper.find('[data-testid="report-summary-chargedAccountsIncluded"]').exists()).toBe(false)
+			expect(wrapper.find('[data-testid="report-summary-chargedAccountCount"]').exists()).toBe(false)
+			expect(wrapper.find('[data-testid="report-summary-movementReadBound"]').exists()).toBe(false)
+		})
 	})
 
 	describe('ReportTable', () => {
@@ -1342,7 +1387,18 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 
 		it('keeps a server column identifier the catalog does not name yet', () => {
 			const wrapper = mount(ReportTable, { props: { columns: ['unmappedColumn'], rows: [{ unmappedColumn: 'x' }] } })
-			expect(wrapper.find('th').text()).toBe('unmappedColumn')
+			expect(wrapper.find('th').text()).toBe('Unmapped Column')
+		})
+
+		it('renders a column label from the catalog when one exists', () => {
+			vi.mocked(t).mockImplementation((_app, key) => {
+				if (key === 'reports.columns.sheetId') return 'Sheet ID'
+				return key
+			})
+			const wrapper = mount(ReportTable, {
+				props: { columns: ['sheetId'], rows: [{ sheetId: 'S-1' }] }
+			})
+			expect(wrapper.find('th').text()).toBe('Sheet ID')
 		})
 
 		it('renders a per-row card for the narrow viewport layout (FR-071)', () => {
@@ -1394,6 +1450,13 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 			const wrapper = mount(ExportControls, { props: { availableFormats: ['csv', 'zip'] } })
 			const options = wrapper.findAll('[data-testid="export-format"] option')
 			expect(options.map((option) => option.attributes('value'))).toEqual(['csv', 'zip'])
+		})
+
+		it('labels the format select through input-label', () => {
+			const wrapper = mount(ExportControls, { props: { availableFormats: ['csv'] } })
+			const select = wrapper.find('[data-testid="export-format"]')
+			expect(select.attributes('input-label')).toBe('reports.export.format')
+			expect(select.attributes('label')).toBeUndefined()
 		})
 
 		it('does not start an export while one is in flight', () => {

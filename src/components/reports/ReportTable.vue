@@ -16,6 +16,15 @@ const props = withDefaults(defineProps<{
 	loading?: boolean
 }>(), { summary: () => ({}), loading: false })
 
+const INTERNAL_SUMMARY_KEYS = new Set([
+	'rowsRead',
+	'rowsBoundedBy',
+	'scope',
+	'chargedAccountsIncluded',
+	'chargedAccountCount',
+	'movementReadBound',
+])
+
 /**
  * The totals, with FR-068's disclosure removed.
  *
@@ -30,6 +39,7 @@ const props = withDefaults(defineProps<{
 const summaryEntries = computed(() =>
 	Object.entries(props.summary).filter(([key]) => {
 		return !(REPORT_PERIOD_DISCLOSURE_KEYS as readonly string[]).includes(key)
+			&& !INTERNAL_SUMMARY_KEYS.has(key)
 	})
 )
 
@@ -44,7 +54,9 @@ const disclosure = computed(() => readPeriodDisclosure(props.summary))
 function columnLabel(column: string): string {
 	const key = `reports.columns.${column}`
 	const label = t('pettycash', key)
-	return label === key ? column : label
+	return label === key
+		? column.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (first) => first.toUpperCase())
+		: label
 }
 
 function summaryLabel(key: string): string {
@@ -197,7 +209,6 @@ function formatCell(value: unknown): string {
  * past the container no matter what the container does.
  */
 .report-table__desktop {
-	table-layout: fixed;
 	width: 100%;
 	border: 1px solid var(--nc-color-border, #dbdbdb);
 	border-radius: var(--border-radius-large, 8px);
@@ -223,6 +234,10 @@ table {
 	width: 100%;
 	border-collapse: collapse;
 	font-size: var(--font-size-floor);
+}
+
+.report-table__desktop table {
+	table-layout: fixed;
 }
 
 th,
