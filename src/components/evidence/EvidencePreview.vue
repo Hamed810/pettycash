@@ -37,6 +37,7 @@ const rootRef = useTemplateRef<HTMLElement>('rootRef')
 const attrs = useAttrs()
 const inheritedDir = computed(() => typeof attrs.dir === 'string' ? attrs.dir : undefined)
 const objectUrl = ref<string | null>(null)
+const pdfObjectUrl = ref<string | null>(null)
 const textContent = ref<string | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -70,15 +71,6 @@ const kind = computed<'' | 'image' | 'pdf' | 'text'>(() => {
 })
 
 /**
- * Inline content URL for PDFs — avoids blob: URL iframe restrictions.
- * The endpoint returns the PDF with proper Content-Disposition: inline.
- */
-const pdfContentUrl = computed(() => {
-	if (kind.value !== 'pdf' || !props.evidence) return ''
-	return `/ocs/v2.php/apps/pettycash/api/v1/evidence/${props.evidence.id}/content?disposition=inline`
-})
-
-/**
  * Inactive evidence keeps its metadata but never renders content (C-16.8). The existing download
  * policy offers download only for active rows, so an inactive preview is informational only.
  */
@@ -88,6 +80,10 @@ function releaseObjectUrl(): void {
 	if (objectUrl.value !== null) {
 		URL.revokeObjectURL(objectUrl.value)
 		objectUrl.value = null
+	}
+	if (pdfObjectUrl.value !== null) {
+		URL.revokeObjectURL(pdfObjectUrl.value)
+		pdfObjectUrl.value = null
 	}
 }
 
@@ -114,8 +110,10 @@ async function load(): Promise<void> {
 			if (token !== requestToken) return
 		} else if (kind.value === 'image') {
 			objectUrl.value = URL.createObjectURL(blob)
+		} else if (kind.value === 'pdf') {
+			// Use blob URL so the iframe loads same-origin content without CSP frame-src restrictions
+			pdfObjectUrl.value = URL.createObjectURL(blob)
 		}
-		// For PDF, we use the direct endpoint URL via pdfContentUrl — no blob needed
 	} catch (e: unknown) {
 		if (token !== requestToken) return
 		error.value = (e as Error).message || t('pettycash', 'evidence.previewFailed')
@@ -253,8 +251,8 @@ onBeforeUnmount(() => {
 						class="evidence-preview-layer__image"
 						data-test="evidence-preview-image" />
 					<iframe
-						v-else-if="kind === 'pdf'"
-						:src="pdfContentUrl"
+						v-else-if="kind === 'pdf' && pdfObjectUrl"
+						:src="pdfObjectUrl"
 						:title="evidence.name"
 						class="evidence-preview-layer__pdf"
 						data-test="evidence-preview-pdf" />

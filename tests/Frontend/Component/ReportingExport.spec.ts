@@ -69,7 +69,7 @@ import { REPORT_PAGE_SIZE_MAX, fetchReport, pruneFilters, reportQuery } from '@/
 import { readPeriodDisclosure } from '@/types/reporting'
 import { ApiError } from '@/types/api'
 import { useReportsStore } from '@/stores/reports'
-import type { ReportFilters, ReportPage, ReportRow } from '@/types/reporting'
+import type { ReportFilters, ReportPage, ReportRow, ReportType } from '@/types/reporting'
 
 const requestMock = vi.mocked(axios.request)
 const postMock = vi.mocked(axios.post)
@@ -840,8 +840,8 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 	})
 
 	describe('ReportFilterBar', () => {
-		function mountBar(filters: ReportFilters = {}) {
-			return mount(ReportFilterBar, { props: { filters, reportType: 'sheets' } })
+		function mountBar(filters: ReportFilters = {}, reportType: ReportType = 'sheets') {
+			return mount(ReportFilterBar, { props: { filters, reportType } })
 		}
 
 		/**
@@ -866,14 +866,20 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 		 * user filled in correctly.
 		 */
 		it('wraps every single-value facet in a one-element list', async () => {
-			const wrapper = mountBar()
+			const wrapper = mountBar({}, 'transactions')
 			await wrapper.find('[data-testid="report-filter-cost-center"]').setValue('22222222-2222-4222-8222-222222222222')
-			await wrapper.find('[data-testid="report-filter-stage"]').setValue('FINANCE')
-			await wrapper.find('[data-testid="report-filter-event-type"]').setValue('SHEET_SUBMITTED')
 			await wrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
 
 			expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual({
 				costCenterIds: ['22222222-2222-4222-8222-222222222222'],
+			})
+
+			const auditWrapper = mountBar({}, 'audit')
+			await auditWrapper.find('[data-testid="report-filter-stage"]').setValue('FINANCE')
+			await auditWrapper.find('[data-testid="report-filter-event-type"]').setValue('SHEET_SUBMITTED')
+			await auditWrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
+
+			expect(auditWrapper.emitted('apply')?.[0]?.[0]).toEqual({
 				stages: ['FINANCE'],
 				eventTypes: ['SHEET_SUBMITTED'],
 			})
@@ -890,18 +896,33 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 		 * specification declines to defer with no task implementing it is a gap rather than a plan.
 		 */
 		it('emits all four of the facets that had no control', async () => {
-			const wrapper = mountBar()
-			await wrapper.find('[data-testid="report-filter-currency"]').setValue('IRR')
-			await wrapper.find('[data-testid="report-filter-expense-type"]').setValue('33333333-3333-4333-8333-333333333333')
-			await wrapper.find('[data-testid="report-filter-actor"]').setValue('employee1')
-			await wrapper.find('[data-testid="report-filter-created-by"]').setValue('employee2')
-			await wrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
+			// currency and createdBy are accepted for sheets
+			const sheetsWrapper = mountBar({}, 'sheets')
+			await sheetsWrapper.find('[data-testid="report-filter-currency"]').setValue('IRR')
+			await sheetsWrapper.find('[data-testid="report-filter-created-by"]').setValue('employee2')
+			await sheetsWrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
 
-			expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual({
+			expect(sheetsWrapper.emitted('apply')?.[0]?.[0]).toEqual({
 				currencyCodes: ['IRR'],
-				expenseTypeIds: ['33333333-3333-4333-8333-333333333333'],
-				actorUids: ['employee1'],
 				createdBy: 'employee2',
+			})
+
+			// expenseType is accepted for transactions
+			const txWrapper = mountBar({}, 'transactions')
+			await txWrapper.find('[data-testid="report-filter-expense-type"]').setValue('33333333-3333-4333-8333-333333333333')
+			await txWrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
+
+			expect(txWrapper.emitted('apply')?.[0]?.[0]).toEqual({
+				expenseTypeIds: ['33333333-3333-4333-8333-333333333333'],
+			})
+
+			// actor is accepted for audit
+			const auditWrapper = mountBar({}, 'audit')
+			await auditWrapper.find('[data-testid="report-filter-actor"]').setValue('employee1')
+			await auditWrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
+
+			expect(auditWrapper.emitted('apply')?.[0]?.[0]).toEqual({
+				actorUids: ['employee1'],
 			})
 		})
 
@@ -1090,17 +1111,17 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
          * zero is preserved, and clearing a field drops it from the emitted filters.
          */
         it('renders an empty amount-min field blank rather than as `undefined`', () => {
-            const wrapper = mountBar()
+            const wrapper = mountBar({}, 'transactions')
             expect((wrapper.find('[data-testid="report-filter-amount-min"]').element as HTMLInputElement).value).toBe('')
         })
 
         it('renders an empty amount-max field blank rather than as `undefined`', () => {
-            const wrapper = mountBar()
+            const wrapper = mountBar({}, 'transactions')
             expect((wrapper.find('[data-testid="report-filter-amount-max"]').element as HTMLInputElement).value).toBe('')
         })
 
         it('keeps a zero amount-min instead of dropping it as empty', async () => {
-            const wrapper = mountBar()
+            const wrapper = mountBar({}, 'transactions')
             await wrapper.find('[data-testid="report-filter-amount-min"]').setValue('0')
             await wrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
 
@@ -1108,12 +1129,58 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
         })
 
         it('drops an amount-min the user cleared from the emitted filters', async () => {
-            const wrapper = mountBar()
+            const wrapper = mountBar({}, 'transactions')
             await wrapper.find('[data-testid="report-filter-amount-min"]').setValue('100')
             await wrapper.find('[data-testid="report-filter-amount-min"]').setValue('')
             await wrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
 
             expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual({})
+        })
+
+        /**
+         * FR-064: each report type offers only the filters it accepts. Fields outside a type's
+         * accepted set are not rendered, so the user cannot send a filter the server would refuse.
+         */
+        it.each([
+            ['sheets', ['period', 'status', 'currency', 'created-by', 'date-from', 'date-to']],
+            ['transactions', ['period', 'status', 'cost-center', 'expense-type', 'amount-min', 'amount-max', 'date-from', 'date-to']],
+            ['audit', ['period', 'actor', 'stage', 'event-type', 'date-from', 'date-to']],
+            ['cost-centers', ['period', 'date-from', 'date-to']],
+            ['accounts', ['period', 'date-from', 'date-to']],
+            ['process', ['period', 'date-from', 'date-to']],
+            ['evidence', ['period', 'date-from', 'date-to']],
+        ])('shows only accepted filters for %s', (reportType, expectedKeys) => {
+            const wrapper = mountBar({}, reportType as import('@/types/reporting').ReportType)
+
+            // Period picker is always present
+            expect(wrapper.findComponent({ name: 'NcSelect' }).exists()).toBe(true)
+
+            for (const key of expectedKeys) {
+                const testId = `report-filter-${key}`
+                expect(wrapper.find(`[data-testid="${testId}"]`).exists(), `${reportType} should show ${key}`).toBe(true)
+            }
+
+            // All other filter testids must be absent
+            const allFilterTestIds = [
+                'report-filter-status',
+                'report-filter-cost-center',
+                'report-filter-expense-type',
+                'report-filter-amount-min',
+                'report-filter-amount-max',
+                'report-filter-stage',
+                'report-filter-event-type',
+                'report-filter-currency',
+                'report-filter-actor',
+                'report-filter-created-by',
+                'report-filter-date-from',
+                'report-filter-date-to',
+            ]
+            for (const testId of allFilterTestIds) {
+                const key = testId.replace('report-filter-', '')
+                if (!expectedKeys.includes(key)) {
+                    expect(wrapper.find(`[data-testid="${testId}"]`).exists(), `${reportType} should hide ${key}`).toBe(false)
+                }
+            }
         })
     })
 

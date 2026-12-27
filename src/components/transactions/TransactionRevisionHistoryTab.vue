@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { t } from '@nextcloud/l10n'
 import { formatMoney } from '@/utils/money'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
 import PriorDecisionHistory from '@/components/review/PriorDecisionHistory.vue'
+import EvidencePreview from '@/components/evidence/EvidencePreview.vue'
+import { getEvidenceContent } from '@/services/evidenceApi'
 import type { Decision, Evidence, Revision, TransactionDetail } from '@/types/api'
 
 const props = withDefaults(defineProps<{
@@ -13,11 +15,14 @@ const props = withDefaults(defineProps<{
 	revisions: () => [] as Revision[]
 })
 
+/** All revisions sorted newest first (active included as the newest). */
+const allRevisions = computed<Revision[]>(() => {
+	return [...props.revisions].sort((a, b) => b.number - a.number)
+})
+
 /** Historical revisions only (active excluded), newest first. */
 const historicalRevisions = computed<Revision[]>(() => {
-	return props.revisions
-		.filter((revision) => !revision.active)
-		.sort((a, b) => b.number - a.number)
+	return allRevisions.value.filter((revision) => !revision.active)
 })
 
 /** Decisions grouped by revisionId from the transaction detail. */
@@ -61,9 +66,9 @@ function evidenceEmpty(revision: Revision): boolean {
 	return Array.isArray(revision.evidence) && revision.evidence.length === 0
 }
 
-/** The subsequent (newer) revision for a given historical revision, if any. */
+/** The subsequent (newer) revision for a given revision, including the active revision. */
 function subsequentRevision(revision: Revision): Revision | null {
-	const sorted = historicalRevisions.value
+	const sorted = allRevisions.value
 	const index = sorted.findIndex((r) => r.id === revision.id)
 	if (index <= 0) return null
 	return sorted[index - 1] ?? null
@@ -74,12 +79,18 @@ function evidenceChanges(revision: Revision): {
 	added: Evidence[]
 	deactivated: Evidence[]
 	unchanged: Evidence[]
+	unavailable: boolean
 } {
 	const subsequent = subsequentRevision(revision)
-	if (!subsequent) return { added: [], deactivated: [], unchanged: [] }
+	if (!subsequent) return { added: [], deactivated: [], unchanged: [], unavailable: false }
 
-	const thisEvs = evidenceForRevision(revision) ?? []
-	const subsequentEvs = evidenceForRevision(subsequent) ?? []
+	const thisEvs = evidenceForRevision(revision)
+	const subsequentEvs = evidenceForRevision(subsequent)
+
+	// If either membership dataset is unavailable, we cannot calculate definitive changes.
+	if (thisEvs === null || subsequentEvs === null) {
+		return { added: [], deactivated: [], unchanged: [], unavailable: true }
+	}
 
 	const thisById = new Map(thisEvs.map((e) => [e.id, e]))
 	const subsequentById = new Map(subsequentEvs.map((e) => [e.id, e]))
@@ -97,7 +108,7 @@ function evidenceChanges(revision: Revision): {
 		if (!subsequentById.has(ev.id)) deactivated.push(ev)
 	})
 
-	return { added, deactivated, unchanged }
+	return { added, deactivated, unchanged, unavailable: false }
 }
 
 /** Field changes between this revision and the subsequent revision. */
@@ -124,6 +135,35 @@ function fieldChanges(revision: Revision): {
 		descriptionChanged: revision.description !== subsequent.description,
 		costCenterChanged: revision.costCenter.name !== subsequent.costCenter.name,
 		expenseTypeChanged: revision.expenseType.name !== subsequent.expenseType.name,
+	}
+}
+
+const showEvidencePreview = ref(false)
+const previewEvidence = ref<Pick<Evidence, 'id' | 'name' | 'mediaType' | 'active'> | null>(null)
+
+function openEvidencePreview(ev: Evidence): void {
+	previewEvidence.value = { id: ev.id, name: ev.name, mediaType: ev.mediaType, active: ev.active }
+	showEvidencePreview.value = true
+}
+
+function closeEvidencePreview(): void {
+	showEvidencePreview.value = false
+	previewEvidence.value = null
+}
+
+async function downloadEvidence(ev: Evidence): Promise<void> {
+	try {
+		const blob = await getEvidenceContent(ev.id, 'attachment')
+		const url = URL.createObjectURL(blob)
+		const a = document.createElement('a')
+		a.href = url
+		a.download = ev.name
+		document.body.appendChild(a)
+		a.click()
+		document.body.removeChild(a)
+		URL.revokeObjectURL(url)
+	} catch {
+		// Download failure is shown honestly by the browser; no silent fallback.
 	}
 }
 </script>
@@ -161,7 +201,7 @@ function fieldChanges(revision: Revision): {
 					<div class="transaction-revision-history-tab__field" data-test="tab-field-amount">
 						<dt>{{ t('pettycash', 'transactions.amount') }}</dt>
 						<dd class="transaction-revision-history-tab__value" data-test="tab-field-amount-value">
-							{{ formatMoney(revision.amount) }} {{ revision.amount.currency }}
+							{{ formatMoney(revision.amount) }}
 						</dd>
 					</div>
 					<div class="transaction-revision-history-tab__field" data-test="tab-field-purchaser">
@@ -255,19 +295,36 @@ function fieldChanges(revision: Revision): {
 							<span class="transaction-revision-history-tab__evidence-status" data-test="tab-revision-evidence-status">
 								{{ ev.active ? t('pettycash', 'common.active') : t('pettycash', 'reviews.deactivated') }}
 							</span>
-							<span class="transaction-revision-history-tab__evidence-revision" data-test="tab-revision-evidence-revision">
-								{{ t('pettycash', 'transactions.revision') }} {{ ev.revisionId }}
-							</span>
 							<span
 								v-if="ev.deactivatedAt"
 								class="transaction-revision-history-tab__evidence-deactivated"
 								data-test="tab-revision-evidence-deactivated"
 							>
 								{{ t('pettycash', 'evidence.deactivatedAt') }} {{ formatSheetDateTime(ev.deactivatedAt ?? '') }}
-								<span v-if="ev.deactivatedBy ?? ev.uploadedBy">
-									{{ t('pettycash', 'transactions.deactivatedBy', { actor: ev.deactivatedBy ?? ev.uploadedBy }) }}
+								<span v-if="ev.deactivatedBy">
+									{{ t('pettycash', 'transactions.deactivatedBy', { actor: ev.deactivatedBy }) }}
 								</span>
 							</span>
+							<button
+								v-if="ev.active"
+								type="button"
+								class="transaction-revision-history-tab__evidence-preview"
+								data-test="tab-revision-evidence-preview"
+								:aria-label="t('pettycash', 'evidence.previewNamed', { name: ev.name })"
+								@click="openEvidencePreview(ev)"
+							>
+								{{ t('pettycash', 'evidence.preview') }}
+							</button>
+							<button
+								v-if="ev.active"
+								type="button"
+								class="transaction-revision-history-tab__evidence-download"
+								data-test="tab-revision-evidence-download"
+								:aria-label="t('pettycash', 'evidence.downloadNamed', { name: ev.name })"
+								@click="downloadEvidence(ev)"
+							>
+								{{ t('pettycash', 'evidence.download') }}
+							</button>
 						</li>
 					</ul>
 				</section>
@@ -286,10 +343,10 @@ function fieldChanges(revision: Revision): {
 							<div class="transaction-revision-history-tab__change-item" data-test="tab-change-amount">
 								<dt>{{ t('pettycash', 'transactions.amount') }}</dt>
 								<dd class="transaction-revision-history-tab__change-previous">
-									{{ formatMoney(revision.amount) }} {{ revision.amount.currency }}
+									{{ formatMoney(revision.amount) }}
 								</dd>
 								<dd class="transaction-revision-history-tab__change-subsequent">
-									{{ formatMoney(subsequentRevision(revision)!.amount) }} {{ subsequentRevision(revision)!.amount.currency }}
+									{{ formatMoney(subsequentRevision(revision)!.amount) }}
 								</dd>
 							</div>
 						</template>
@@ -380,6 +437,11 @@ function fieldChanges(revision: Revision): {
 			</div>
 		</div>
 	</section>
+
+	<EvidencePreview
+		:evidence="previewEvidence"
+		:open="showEvidencePreview"
+		@close="closeEvidencePreview" />
 </template>
 
 <style scoped>

@@ -46,7 +46,7 @@
 
 - [x] T003 Add optional `Decision.revisionId` to the canonical contract — Category: Contract
   - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`Decision`, L2770)
-  - Refs: FR-012-064/065/083; SC-012-006
+  - Refs: FR-012-064/065/083; SC-012-006; data-model.md §3 Decision.revisionId
   - Dependencies: T001
   - Acceptance: `Decision` gains `revisionId: { type: string, format: uuid }`, not added to `required`; additive/backward-compatible
   - Regression tests: contract schema test (T010)
@@ -54,7 +54,7 @@
 
 - [x] T004 Add optional `AuditEvent.revisionId` to the canonical contract — Category: Contract
   - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`AuditEvent`, L2828)
-  - Refs: FR-012-065/083; SC-012-006
+  - Refs: FR-012-065/083; SC-012-006; data-model.md §3 AuditEvent.revisionId
   - Dependencies: T003 (same file, sequential)
   - Acceptance: `AuditEvent` gains `revisionId: { type: string, format: uuid }`, not required; additive
   - Regression tests: contract schema test (T010)
@@ -62,7 +62,7 @@
 
 - [x] T005 Add optional `sheetTitle` to the `/returns` item in the canonical contract — Category: Contract
   - Files: `specs/001-pettycash-v1-core/contracts/ocs-api.yaml` (`TransactionSummary`, L2314; `/returns`, L1109)
-  - Refs: FR-012-004/083
+  - Refs: Clarifications 2026-12-07 (D5); FR-012-083; data-model.md §3 TransactionSummary.sheetTitle
   - Dependencies: T004 (same file, sequential)
   - Acceptance: `TransactionSummary` gains `sheetTitle: { type: string }`, not required; additive; existing `sheetId` unchanged
   - Regression tests: contract schema test (T010)
@@ -607,7 +607,7 @@
 
 - [x] T079 [US5] Expose authoritative submission timestamp via API projection — Category: Backend
   - Files: `src/types/api.ts` (`Revision` type); `lib/Infrastructure/Http/TransactionPayloadFormatter.php` (`revision()`); `lib/Domain/Expense/TransactionRevision.php` (`activatedAt` field); `lib/Infrastructure/Persistence/Expense/DbTransactionRevisionRepository.php` (`mapRow()`, `save()`)
-  - Refs: FR-012-087/095; SC-012-014
+  - Refs: FR-012-087/095; SC-012-014; data-model.md §1.4 TransactionRevision.activatedAt
   - Dependencies: Phase 2; V1 verification complete
   - Acceptance: `Revision` type exposes `activatedAt?: string` (or equivalent authoritative submission timestamp); `TransactionPayloadFormatter::revision()` emits it; persisted `activated_at` read from DB on mapRow; historical records without recoverable submission timestamp produce `null`/unavailable; no change to `createdAt` semantics; no fabrication of submission time
   - Regression tests: PHPUnit (T083)
@@ -677,10 +677,10 @@
   - Verification: `npm run test`
 
 - [ ] T084 [US5] Playwright Chrome acceptance + owner visual approval — Category: Testing
-  - Files: `tests/E2E/012-us5-shared-modal.spec.ts`; evidence `artifacts/visual-review/012-us5/final-acceptance/`
-  - Refs: SC-012-011–014
+  - Files: `tests/E2E/012-us5-shared-modal.spec.ts`; evidence `artifacts/visual-review/012-us5/final-acceptance/`; visual reference `docs/frontend-redesign/proposals/012-unified-transaction-details/visual-reference/`
+  - Refs: SC-012-011–014; Approved Design Baseline V2
   - Dependencies: T083
-  - Acceptance: `{ browserName: 'chromium', channel: 'chrome' }`; desktop + 390px; `fa` RTL + `en` LTR; keyboard visible focus; no 390px h-scroll; meaning not color-only; dark theme; zero console errors; screenshots cited by repo-relative path; owner visual acceptance gate recorded
+  - Acceptance: `{ browserName: 'chromium', channel: 'chrome' }`; desktop + 390px; `fa` RTL + `en` LTR; keyboard visible focus; no 390px h-scroll; meaning not color-only; dark theme; zero console errors; screenshots cited by repo-relative path; **visual comparison against the supplied reference (`visual-reference/012-transaction-details-reference.html` and supporting screenshots) required**; outstanding implementation discrepancies recorded without erasing historical execution evidence; owner visual acceptance gate recorded
   - Regression tests: this task IS the acceptance suite
   - Status: All 6 E2E scenarios pass in Google Chrome (Scenario A–E). `createSheet()` data setup works correctly — the originally reported `data(tx)?.id` blocker did not reproduce; the actual issue was Scenario B test expectations (fixed in this batch). Owner visual acceptance gate intentionally NOT recorded yet per Constitution VII — explicit owner approval required before Feature 012 completion.
   - Verification: `npx playwright test tests/E2E/012-us5-shared-modal.spec.ts --project=chrome-desktop` — 6/6 passed

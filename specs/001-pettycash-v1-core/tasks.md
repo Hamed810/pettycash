@@ -43,7 +43,6 @@ see them and should expect them.
 |---|---|---|
 | T150, T151, T152 | T048–T054, T059–T066, T070–T076 | Phase 4/5/6 range umbrellas |
 | T153, T154, T155, T156, T157 | T081–T089, T093–T100, T105–T114, T117–T123, T124–T139 | Phase 7–11 range umbrellas |
-| T205, T206, T207, T208, T209 | same as T153–T157 | the same five ranges, declared a second time |
 | T182 | T054 | `tests/E2E/management-review.spec.ts` |
 | T193 | T065 | finance review / account views |
 | T194 | T066 | `tests/E2E/finance-settlement.spec.ts` |
@@ -12793,3 +12792,39 @@ prerequisite (005 `FR-005-076`, owner-approved Option B) is **satisfied**: the `
 projection is delivered, the generated and hand-written types agree with the contract, and the
 drift gate is green. 005 `T090` is no longer backend-blocked and awaits its own bounded
 implementation authorization; `T089` and `T091` are unchanged.
+
+## Phase 79: Report Page Redesign (2026-12-26, draft design registered; owner visual approval 2026-12-27)
+
+**Purpose**: Visual redesign of the reports page (`/reports`) to match the owner-reviewed Figma design
+(https://www.figma.com/design/M0IbOvC0LcEG9cBUNWaQVq), registered as a draft proposal under
+`docs/frontend-redesign/proposals/001-report-page-redesign/`. No backend, API, contract, schema,
+authorization, or export behavior changes. No requirement wording change required — the design is
+within existing FR-064–FR-071. Owner visual approval recorded 2026-12-27; implementation authorized
+per Phase 79.
+
+- [x] T445 [P] Update `ReportView.vue` layout (header, subject selector, filter bar, export controls,
+  table, empty/loading/error states, pagination) to match Figma desktop/mobile frames in
+  `src/views/reports/ReportView.vue`
+- [x] T446 [P] Update `ReportFilterBar.vue` layout (filter field grid, period picker, apply/reset
+  actions) to match Figma desktop/mobile frames in `src/components/reports/ReportFilterBar.vue`
+- [x] T447 [P] Update `ReportTable.vue` desktop table and mobile card layouts, summary totals, and
+  period disclosure placement to match Figma desktop/mobile frames in
+  `src/components/reports/ReportTable.vue`
+- [x] T448 [P] Update `ExportControls.vue` layout (format selector, export action, error/field-error
+  display, period disclosure) to match Figma desktop/mobile frames in
+  `src/components/reports/ExportControls.vue`
+- [x] T449 [P] Update `PeriodDisclosure.vue` layout (period name, resolved range, resolved time zone,
+  incomplete state) to match Figma desktop/mobile frames in
+  `src/components/reports/PeriodDisclosure.vue`
+- [x] T450 Verify FR-071 compliance for the reports page (390px no horizontal scroll, Persian RTL,
+  English LTR, ≥12pt Persian font, WCAG AA contrast for status color/icon, keyboard operability,
+  visible focus) per the draft design acceptance scenarios
+- [x] T451 Add/update visual tests for report components (`ReportView`, `ReportFilterBar`,
+  `ReportTable`, `ExportControls`, `PeriodDisclosure`) in `tests/Frontend/Component/`
+- [x] T452 Add/update Playwright E2E journeys for the report page (subject switching, filter apply,
+  export per format, mobile 390px no-scroll, error/empty states) in `tests/E2E/`
+
+**Checkpoint**: Phase 79 complete (2026-12-27). All tasks T445–T452 implemented and verified. Owner
+visual approval granted 2026-12-27. No backend, API, contract, schema, authorization, or export
+behavior changes. Reports-page residual defects (Sheets report, account data-integrity) remain open
+and outside this batch.

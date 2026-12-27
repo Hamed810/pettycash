@@ -104,14 +104,24 @@ const isComplete = computed(() => {
 
 .report-period-disclosure__label {
 	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+	font-size: var(--font-size-floor);
+}
+
+.report-period-disclosure__value {
+	font-size: var(--font-size-floor);
+	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
 .report-period-disclosure__range,
 .report-period-disclosure__zone {
 	font-variant-numeric: tabular-nums;
+	font-size: var(--font-size-floor);
+	overflow-wrap: anywhere;
 }
 
 .report-period-disclosure__incomplete {
 	color: var(--nc-color-warning, #a37200);
+	font-size: var(--font-size-floor);
 }
 </style>

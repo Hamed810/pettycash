@@ -5,10 +5,11 @@ import { NcChip, NcIconSvgWrapper } from '@nextcloud/vue'
 import { mdiCheck, mdiClose } from '@mdi/js'
 import { formatSheetDate, formatSheetDateTime } from '@/utils/date'
 import { roleKey } from '@/l10n'
-import type { Decision, TransactionDetail } from '@/types/api'
+import type { Decision, Revision, TransactionDetail } from '@/types/api'
 
 const props = withDefaults(defineProps<{
 	transaction: TransactionDetail | null
+	revisions?: Revision[]
 }>(), {})
 
 const isEmptyDecisions = computed<boolean>(() => {
@@ -42,6 +43,21 @@ const outcomeLabelKeys: Record<Decision['decision'], string> = {
 const purchaserName = computed<string>(() => {
 	const name = props.transaction?.activeRevision?.createdBy?.trim() ?? ''
 	return name !== '' ? name : ''
+})
+
+/** The earliest submitted revision (lowest number) for original submission timestamp. */
+const firstRevision = computed<Revision | null>(() => {
+	const revs = props.revisions
+	if (!revs || revs.length === 0) return null
+	const sorted = [...revs].sort((a, b) => a.number - b.number)
+	return sorted[0] ?? null
+})
+
+/** Original submission timestamp from the first revision's activatedAt (authoritative per D3). */
+const originalSubmissionTimestamp = computed<string | null>(() => {
+	const first = firstRevision.value
+	if (!first) return null
+	return first.activatedAt ?? null
 })
 </script>
 
@@ -82,16 +98,19 @@ const purchaserName = computed<string>(() => {
 						{{ formatSheetDate(transaction.activeRevision.expenseDate) }}
 					</dd>
 				</div>
-				<div class="transaction-information-tab__field" data-test="tab-field-description">
+				<div class="transaction-information-tab__field wide" data-test="tab-field-description">
 					<dt>{{ t('pettycash', 'transactions.description') }}</dt>
-					<dd data-test="tab-field-description-value" class="transaction-information-tab__value">
+					<dd data-test="tab-field-description-value" class="transaction-information-tab__value wide">
 						{{ transaction.activeRevision.description ?? t('pettycash', 'common.notProvided') }}
 					</dd>
 				</div>
 				<div class="transaction-information-tab__field" data-test="tab-field-original-submission">
 					<dt>{{ t('pettycash', 'transactions.originalSubmission') }}</dt>
 					<dd data-test="tab-field-original-submission-value" class="transaction-information-tab__value">
-						{{ formatSheetDateTime(transaction.activeRevision.createdAt) }}
+						<span v-if="originalSubmissionTimestamp" class="transaction-information-tab__value">
+							{{ formatSheetDateTime(originalSubmissionTimestamp) }}
+						</span>
+						<span v-else class="transaction-information-tab__value--unavailable">{{ t('pettycash', 'reviews.sheetQueue.submittedUnavailable') }}</span>
 					</dd>
 				</div>
 				<div class="transaction-information-tab__field" data-test="tab-field-active-revision-submission">
@@ -228,7 +247,7 @@ const purchaserName = computed<string>(() => {
 
 .transaction-information-tab__field-list {
 	display: grid;
-	grid-template-columns: minmax(9rem, max-content) 1fr;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 0.5rem 1rem;
 	margin: 0;
 	padding: 0;
@@ -236,11 +255,15 @@ const purchaserName = computed<string>(() => {
 }
 
 .transaction-information-tab__field {
-	display: contents;
+	display: block;
+}
+
+.transaction-information-tab__field.wide {
+	grid-column: 1 / -1;
 }
 
 .transaction-information-tab__field dt {
-	margin: 0;
+	margin: 0 0 0.25rem;
 	font-size: var(--font-size-floor);
 	font-weight: 600;
 	color: var(--color-main-text);
@@ -371,11 +394,23 @@ const purchaserName = computed<string>(() => {
 
 @media (width <= 390px) {
 	.transaction-information-tab__field-list {
-		grid-template-columns: 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.transaction-information-tab__field.wide {
+		grid-column: 1 / -1;
+	}
+
+	.transaction-information-tab__field.wide dt {
+		grid-column: 1 / -1;
+	}
+
+	.transaction-information-tab__field.wide dd {
+		grid-column: 1 / -1;
 	}
 
 	.transaction-information-tab__field {
-		display: contents;
+		display: block;
 	}
 
 	.transaction-information-tab__field dt {

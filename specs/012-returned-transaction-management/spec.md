@@ -223,8 +223,6 @@ An authorized purchaser or reviewer compares transaction revisions to understand
 
 Functional requirements are user- and outcome-facing (WHAT), are individually testable, and preserve existing behavior. Implementation specifics (components, classes, endpoints as code, schemas) are intentionally excluded and deferred to planning. Requirements are grouped by story; identifiers are stable.
 
-### 4.1 Purchaser returned-transactions workspace (US1)
-
 ### 4.1 Purchaser Sheets returned-transaction identification (US1, revised)
 
 - **FR-012-100**: The existing purchaser Sheets list MUST clearly identify each sheet that contains one or more transactions currently awaiting purchaser correction, using a returned-transaction indicator on the sheet's list row.
@@ -238,8 +236,6 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 - **FR-012-108**: The Sheets list and its returned-transaction indicator MUST be fully usable in Persian RTL and English LTR, responsive to desktop and 390px mobile widths with no horizontal scroll at 390px, keyboard-operable with visible focus, and MUST convey meaning through text and indicators rather than color alone.
 
 > **Superseded (standalone Returns Queue removed):** FR-012-001 through FR-012-019 defined the standalone purchaser returned-transactions workspace with four summary cards, independent search/filter/sort/pagination, and a dedicated navigation entry. Those requirements are superseded by the owner decision above and replaced by FR-012-100 through FR-012-108. US2 (FR-012-020–FR-012-030), US3 (FR-012-040–FR-012-054), and US4 (FR-012-060–FR-012-068) are unchanged.
-
-### 4.2 Purchaser correction experience (US2)
 
 ### 4.2 Purchaser correction experience (US2)
 
@@ -292,7 +288,9 @@ Functional requirements are user- and outcome-facing (WHAT), are individually te
 - **FR-012-082**: All new and changed surfaces MUST be localizable for English and Persian, support RTL and LTR, be responsive, and be accessible, consistent with the approved UI library and existing approved layouts outside this scope.
 - **FR-012-083**: This specification MUST NOT be implemented by adding API endpoints, changing the database schema, or expanding permissions; the existing authoritative contract and role-based visibility are reused. **Narrow B01 exception (owner-approved 2026-12-06):** the single additive, backward-compatible `correctedAwaitingDecisionCount` field is permitted on the existing authorized Cost Center Manager, Senior Manager, and Finance Manager queue/sheet responses, as recorded in the Clarifications (Session 2026-12-06) and delivered by the verified bug `manager-returned-count-scope` (B01). `financeReturnedCount` retains its existing meaning (transactions returned by Finance awaiting purchaser correction) and is not renamed, repurposed, or derived from the new field. **Additional owner-approved additive exception (2026-12-06, Option A):** two optional, additive, backward-compatible response properties — `Decision.revisionId: uuid` and `AuditEvent.revisionId: uuid` — are permitted on the existing authorized responses so historical decisions and audit events can be reliably associated with their immutable transaction revisions (FR-012-064/FR-012-065). They MUST remain optional (not added to any `required` list) so existing clients stay compatible; the contract change, backend population, and tests remain future planned work and are not authorized by this specification. **Additional owner-approved additive exception (2026-12-07, Option A — D5):** one optional, additive, backward-compatible `sheetTitle: string` property is permitted on the existing returned-transaction queue response object served by the existing `GET /returns` endpoint, so each returned-transaction entry can show its owning sheet title (FR-012-004). It MUST remain optional (not added to any `required` list), MUST be populated from the authoritative cost-sheet title, MUST NOT be inferred from transaction descriptions or unrelated fields, MUST preserve existing authorization behavior, and MUST NOT introduce a new endpoint; the contract change, backend population, and tests remain future planned work and are not authorized by this specification. Any API expansion beyond the B01 field, the two `revisionId` properties, and the `sheetTitle` property requires separate owner approval; none of these approvals is blanket authorization for unrelated API changes.
 
-### 4.6 Shared Transaction Details Modal *(approved design baseline)*
+### 4.6 Shared Transaction Details Modal *(approved design baseline V2)*
+
+**Visual baseline:** Visual composition, layout, information hierarchy, responsive behavior, and modal interactions are governed by **Approved Design Baseline V2** (`docs/frontend-redesign/proposals/012-unified-transaction-details/visual-reference/`), approved by the product owner on 2026-12-27. The interactive HTML reference is the primary visual and interaction reference; the screenshots are supporting visual acceptance references. Existing specifications control data semantics, authorization, financial integrity, and workflow behavior.
 
 #### FR-012-084 — Shared modal presentation
 A single transaction details modal MUST provide a consistent presentation and data model across all authorized entry points, including purchaser expense sheets, Cost Center Manager review, Senior Manager review, Finance Manager review, and other existing authorized transaction detail entry points. Both purchasers and managers MUST use the same transaction details presentation.

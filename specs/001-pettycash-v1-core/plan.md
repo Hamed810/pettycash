@@ -31,8 +31,8 @@ index name remains in V1. The earlier framing of this work as the `pc_*` → `pe
 planned reset is superseded by that delivery and by FR-078, FR-080, FR-081 and SC-014. What remains
 open is **T263** alone: replacing the legacy-database acceptance framing in `quickstart.md`, the
 migration scenarios and the migration test suite, and — scope extended 2026-09-30, after this note was
-first written and found stale — restating the two `oc_pcash_*` decision records in `spec.md` against the
-measured reality, which is that the `oc_pcash_%` prefix matches 0 rows while the discarded
+first written and found stale — restating the two `oc_pc_*` decision records in `spec.md` against the
+measured reality, which is that the `oc_pc_%` prefix matches 0 rows while the discarded
 prototype's tables are `oc_pc_*`. Both `spec.md` references are decision records rather than schema
 declarations, so the reconciliation preserves the decision they carry — that residual prototype tables
 are unmanaged artifacts V1 MUST NOT read, write, migrate, rename or drop.

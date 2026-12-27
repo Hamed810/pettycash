@@ -140,7 +140,7 @@
 
 ## Notes
 
-- All scenarios are documented against the approved design baseline in `approved-design.md`, as refined by the four approved technical decisions (D1–D4).
+- All scenarios are documented against **Approved Design Baseline V2** (`approved-design.md`; interactive reference and screenshots under `visual-reference/`), as refined by the four approved technical decisions (D1–D4).
 - Scenario execution is not authorized by Batch 1; these scenarios are the acceptance criteria reference for Batch 2.
 - **D1:** Decision-maker cost center is not shown (not persisted); historical transaction cost center shown from corresponding historical revision. Scenarios 6–7 confirm decision-maker identity/role/timestamp are preserved as immutable snapshots.
 - **D2:** Evidence replacement is never claimed without authoritative association. Scenario 5 shows added/deactivated only.

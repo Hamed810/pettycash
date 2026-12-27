@@ -77,20 +77,32 @@ onMounted(onLoad)
 			</h2>
 		</header>
 
-		<ul class="report-view__subjects" :aria-label="t('pettycash', 'reports.subjects')">
-			<li v-for="subject in reports.reportTypes" :key="subject">
-				<NcButton
-					variant="tertiary"
-					:disabled="reports.loading"
-					:aria-pressed="reports.reportType === subject"
-					:data-report-type="subject"
-					:data-testid="`report-subject-${subject}`"
-					@click="onSelectSubject(subject)"
-				>
-					{{ subjectLabel(subject) }}
-				</NcButton>
-			</li>
-		</ul>
+		<div class="report-view__toolbar" data-testid="report-view-toolbar">
+			<ul class="report-view__subjects" :aria-label="t('pettycash', 'reports.subjects')">
+				<li v-for="subject in reports.reportTypes" :key="subject">
+					<NcButton
+						variant="tertiary"
+						:disabled="reports.loading"
+						:aria-pressed="reports.reportType === subject"
+						:data-report-type="subject"
+						:data-testid="`report-subject-${subject}`"
+						@click="onSelectSubject(subject)"
+					>
+						{{ subjectLabel(subject) }}
+					</NcButton>
+				</li>
+			</ul>
+
+			<ExportControls
+				:available-formats="reports.availableFormats"
+				:exporting="reports.exporting"
+				:error="reports.exportError"
+				:field-errors="reports.exportFieldErrors"
+				:last-export-disclosure="reports.lastExportDisclosure"
+				@export="onExport"
+				@dismiss="reports.clearExportError()"
+			/>
+		</div>
 
 		<ReportFilterBar
 			:filters="reports.filters"
@@ -98,16 +110,6 @@ onMounted(onLoad)
 			:disabled="reports.loading"
 			@apply="onApplyFilters"
 			@reset="onResetFilters"
-		/>
-
-		<ExportControls
-			:available-formats="reports.availableFormats"
-			:exporting="reports.exporting"
-			:error="reports.exportError"
-			:field-errors="reports.exportFieldErrors"
-			:last-export-disclosure="reports.lastExportDisclosure"
-			@export="onExport"
-			@dismiss="reports.clearExportError()"
 		/>
 
 		<div v-if="reports.loading" class="report-view__state" data-testid="report-view-loading">
@@ -174,6 +176,15 @@ onMounted(onLoad)
 
 .report-view__title {
 	margin: 0;
+	font-size: var(--font-size-section);
+	font-weight: 600;
+}
+
+.report-view__toolbar {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	align-items: stretch;
 }
 
 .report-view__subjects {
@@ -183,13 +194,20 @@ onMounted(onLoad)
 	list-style: none;
 	margin: 0;
 	padding: 0;
+	min-inline-size: 0;
+	border: 1px solid var(--nc-color-border, #dbdbdb);
+	border-radius: var(--border-radius-large, 8px);
+	padding: 0.5rem;
+	background-color: var(--nc-color-background, #fff);
 }
 
 .report-view__state {
-	padding: 1.5rem;
+	padding-block: 1.5rem;
+	padding-inline: 1rem;
 	text-align: center;
 	border: 1px solid var(--nc-color-border, #dbdbdb);
 	border-radius: var(--border-radius-large, 8px);
+	min-inline-size: 0;
 }
 
 .report-view__state--error {
@@ -206,5 +224,11 @@ onMounted(onLoad)
 	align-items: center;
 	gap: 0.75rem;
 	flex-wrap: wrap;
+	border: 1px solid var(--nc-color-border, #dbdbdb);
+	border-radius: var(--border-radius-large, 8px);
+	padding-block: 0.5rem;
+	padding-inline: 0.75rem;
+	min-inline-size: 0;
+	background-color: var(--nc-color-background, #fff);
 }
 </style>

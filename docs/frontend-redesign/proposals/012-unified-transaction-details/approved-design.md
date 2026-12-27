@@ -1,19 +1,36 @@
-# Approved Design Baseline — Unified Transaction Details Modal
+# Approved Design Baseline V2 — Unified Transaction Details Modal
 
 **Feature**: 012 — Returned Transaction Management  
-**Batch**: 1 (documentation and technical gap assessment only)  
-**Status**: Design baseline approved by product owner; implementation not authorized by this batch  
-**Source**: Mission Section 4 (Approved Design Baseline)
+**Batch**: 1 (documentation and design registration only)
+**Status**: Approved Design Baseline V2 — product owner-approved visual and interaction reference; implementation not authorized by this batch
+**Source**: Mission Section 4 (Register the Visual Reference)
 
 ---
 
 ## 1. Product Owner Design Approval
 
-The unified transaction details modal described in this document is the **product owner-approved design baseline** for Feature 012. It replaces the previous separation of transaction information, evidence, workflow history, and revision comparison with a consistent two-tab modal across all authorized entry points.
+The unified transaction details modal described in this document is the **product owner-approved design baseline V2** for Feature 012. It replaces the previous separation of transaction information, evidence, workflow history, and revision comparison with a consistent two-tab modal across all authorized entry points.
+
+**Approval:** Product owner explicitly approved the new interactive visual reference (`visual-reference/012-transaction-details-reference.html` and supporting screenshots) as the replacement for the previous transaction details modal design.
+
+**Approval date:** 2026-12-27
+
+**Supersession:** This baseline V2 supersedes the previous visual design, including all textual layout diagrams in Section 6 and any prior interactive prototype. The previous interactive prototype is unavailable and is not reinstated. The reference files are preserved without modification under `visual-reference/`.
 
 This approval is **design acceptance only**. It does not constitute implementation acceptance, visual acceptance, or authorization to modify application source, database schemas, API contracts, or canonical Spec Kit artifacts. Final production acceptance of each implemented surface remains a separate owner gate.
 
-No approval date is recorded here because the actual approval date is unavailable from the live checkout. The design baseline is preserved as stated in the mission regardless of date.
+The reference package contains the following preserved artifacts:
+
+| Artifact | Path | Role |
+|----------|------|------|
+| Interactive HTML reference | `visual-reference/012-transaction-details-reference.html` | Primary visual and interaction reference |
+| Information screenshot | `visual-reference/012-reference-information.png` | Supporting visual acceptance reference (desktop information tab) |
+| History screenshot | `visual-reference/012-reference-history.png` | Supporting visual acceptance reference (desktop history tab) |
+| History changes screenshot | `visual-reference/012-reference-history-changes.png` | Supporting visual acceptance reference (desktop revision change summary) |
+| Mobile info FA screenshot | `visual-reference/012-reference-mobile-info-fa.png` | Supporting visual acceptance reference (390px mobile, Persian RTL, information tab) |
+| Mobile FA screenshot | `visual-reference/012-reference-mobile-fa.png` | Supporting visual acceptance reference (390px mobile, Persian RTL) |
+
+The prototype contains illustrative data and simulated interactions. It is not production source code, an API contract, or evidence of authorization correctness.
 
 ---
 
@@ -150,95 +167,24 @@ A later deactivation must not alter the historical representation of evidence av
 
 ---
 
-## 6. Textual Layout Diagrams
+## 6. Textual Layout Diagrams (SUPERSEDED)
 
-### Shared Modal Header (both tabs)
+**This section is superseded by Approved Design Baseline V2.** The textual layout diagrams below were part of the previous visual design and are retained only as historical execution evidence. They **must not** be used as a competing visual reference. The authoritative visual reference is the interactive HTML file and supporting screenshots under `visual-reference/`.
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│ [Icon]  TXN-####   ·   Status chip   ·   [Close button]     │
-│ Transaction title                                           │
-│ Sheet: <sheet title>   |   Rev: <N>   |   Returns: <N>      │
-│ Amount: <money> <currency>                                  │
-└─────────────────────────────────────────────────────────────┘
-```
+The previous textual diagrams described a generic header layout and per-tab field lists without pixel targets, responsive breakpoints, or theme tokens. They do not capture the approved V2 layout, including:
 
-### Tab 1 — Transaction Information
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ [Tab 1: Transaction Information]   [Tab 2: Previous Versions]│
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  Purchaser:        <name> (<role>)                          │
-│  Cost center:      <name>                                   │
-│  Expense type:     <name>                                   │
-│  Expense date:     <date>                                   │
-│  Description:      <text>                                   │
-│  Submitted:        <datetime>                               │
-│  Rev <N> submitted: <datetime>                              │
-│                                                             │
-│  ── Effective Decisions (active revision) ──────────────────│
-│                                                             │
-│  Stage: Cost Center   Outcome: Approve                      │
-│  Actor: <name> (<role>)                                     │
-│  Decided: <datetime>      Comment: "<text>"                 │
-│  Revision: <N>                                       │
-│                                                             │
-│  Stage: Senior         Outcome: Approve                     │
-│  Actor: <name> (<role>)                                     │
-│  Decided: <datetime>      Comment: "<text>"                 │
-│  Revision: <N>                                       │
-│                                                             │
-│  [No active evidence list rendered here — see table]       │
-│                                                             │
-│  Decision-maker cost center is not shown per D1 (not persisted); historical transaction cost center shown from corresponding historical revision. │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### Tab 2 — Previous Versions
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ [Tab 1: Transaction Information]   [Tab 2: Previous Versions]│
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  Previous Versions (reverse chronological)                  │
-│                                                             │
-│  ┌─ Revision 2 — Approved  ─────────────────────────────┐  │
-│  │ Amount: $50.00 USD → $75.00 USD (changed)            │  │
-│  │ Expense date: <date>                                 │  │
-│  │ Purchaser: <name>   Cost center: <name>              │  │
-│  │ Expense type: <name>   Expense date: <date>          │  │
-│  │ Description: <text>                                  │  │
-│  │ Revision created: <datetime>                         │  │
-│  │ Submitted/resubmitted: <datetime>                    │  │
-│  │                                                      │  │
-│  │ Evidence:                                            │  │
-│  │   • receipt.pdf  (added, active)                     │  │
-│  │   • invoice.pdf  (deactivated by <actor>, <date>)    │  │
-│  │                                                      │  │
-│  │ Decisions:                                           │  │
-│  │   • Cost Center: Approve — <actor> (<role>)          │  │
-│  │     Decided: <datetime>   Comment: "<text>"          │  │
-│  │   • Senior: Reject — <actor> (<role>)                │  │
-│  │     Decided: <datetime>   Comment: "<text>"          │  │
-│  │     Return reason: "<text>"                          │  │
-│  │                                                      │  │
-│  │ Changes from Revision 1:                             │  │
-│  │   • Amount: $50.00 → $75.00                          │  │
-│  │   • Evidence: + receipt.pdf, − invoice.pdf           │  │
-│  │                                                      │  │
-│  │ Decision-maker cost center not shown per D1 (not persisted); historical revision cost center shown from corresponding revision. │  │
-│  └─────────────────────────────────────────────────────┘  │
-│                                                             │
-│  ┌─ Revision 1 — Submitted ────────────────────────────┐  │
-│  │   (older revision, same structure as above)         │  │
-│  └─────────────────────────────────────────────────────┘  │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
-```
+- Maximum desktop modal width 1040px
+- Target desktop modal height 790px, constrained by available viewport space
+- Stable modal dimensions when switching tabs
+- Fixed header and tab navigation
+- Independently scrollable content
+- Compact header with prominent transaction title and amount
+- Three-column information grid on desktop
+- Two-column information grid at 390px mobile width, with full-width fields where required for readability
+- No overlapping labels, clipped values, or horizontal scrolling
+- Reverse-chronological historical revision timeline
+- Historical evidence tables and revision change summaries
+- English and Persian localization, LTR and RTL layouts, light and dark themes
 
 ---
 
@@ -280,9 +226,9 @@ The following product owner-approved technical decisions refine the design basel
 
 | Aspect | Design Approval (this document) | Implementation Acceptance (separate gate) |
 |--------|----------------------------------|--------------------------------------------|
-| Layout structure | Approved | Not yet reviewed |
-| Visual appearance | Not approved (no pixel targets) | Pending owner visual approval |
-| Two-tab design | Approved | Pending implementation |
+| Layout structure | Approved (V2 baseline) | Not yet reviewed |
+| Visual appearance | Approved (Visual Design Baseline V2; interactive HTML reference and screenshots under `visual-reference/`) | Pending owner visual acceptance against `visual-reference/` |
+| Two-tab design | Approved (V2 baseline) | Pending implementation |
 | Data semantics | Approved | Pending backend/API verification |
 | Localization/RTL | Approved as requirement | Pending implementation verification |
 | Accessibility | Approved as requirement | Pending implementation verification |

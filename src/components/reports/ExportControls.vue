@@ -180,6 +180,11 @@ function run(): void {
 	flex-wrap: wrap;
 	align-items: flex-end;
 	gap: 0.5rem;
+	border: 1px solid var(--nc-color-border, #dbdbdb);
+	border-radius: var(--border-radius-large, 8px);
+	padding: 0.5rem 0.75rem;
+	min-inline-size: 0;
+	background-color: var(--nc-color-background, #fff);
 }
 
 .export-controls__error {
@@ -191,17 +196,20 @@ function run(): void {
 	border-radius: var(--border-radius-large, 8px);
 	background-color: var(--nc-color-error-container, #fce4ec);
 	color: var(--nc-color-on-error-container, #c62828);
+	border: 1px solid var(--nc-color-border, #dbdbdb);
 }
 
 .export-controls__unavailable {
 	margin: 0;
 	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+	font-size: var(--font-size-floor);
 }
 
 .export-controls__field-errors {
 	flex-basis: 100%;
 	margin: 0;
 	padding-inline-start: 1.25rem;
+	font-size: var(--font-size-floor);
 }
 
 .export-controls__field-errors li {

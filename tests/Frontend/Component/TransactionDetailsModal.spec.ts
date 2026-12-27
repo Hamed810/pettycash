@@ -153,13 +153,13 @@ describe('TransactionDetailsModal (T071)', () => {
 			props: {
 				transactionId: 'tx-1',
 				sheetTitle: 'Office Supplies Sheet',
-				revisions: []
+				revisions: [],
+				transaction: transaction({ activeRevision: revision({ description: 'Office supplies purchase' }) })
 			},
 			global: { stubs: { TransactionInformationTab: true, TransactionRevisionHistoryTab: true } }
 		})
-		expect(document.body.querySelector('[data-test="transaction-details-modal-title"]')!.textContent).toContain('Office Supplies Sheet')
-		// Shell modal: transaction data is wired by entry-point integration (T074/T076/T078)
-		expect(document.body.querySelector('[data-test="transaction-details-modal-id"]')).toBeNull()
+		expect(document.body.querySelector('[data-test="transaction-details-modal-title"]')!.textContent).toContain('Office supplies purchase')
+		expect(document.body.querySelector('[data-test="eyebrow-transaction-id"]')!.textContent).toContain('tx-1')
 		wrapper.unmount()
 	})
 
@@ -194,9 +194,9 @@ describe('TransactionInformationTab (T072)', () => {
 
 	it('displays original submission timestamp', () => {
 		const tx = transaction({
-			activeRevision: revision({ createdAt: '2026-09-20T08:00:00+00:00' })
+			activeRevision: revision({ createdAt: '2026-09-20T08:00:00+00:00', activatedAt: '2026-09-20T09:00:00+00:00' })
 		})
-		const wrapper = mount(TransactionInformationTab, { props: { transaction: tx } })
+		const wrapper = mount(TransactionInformationTab, { props: { transaction: tx, revisions: [tx.activeRevision] } })
 		expect(wrapper.find('[data-test="tab-field-original-submission-value"]').text()).toContain('2026/09/20')
 		wrapper.unmount()
 	})
@@ -313,7 +313,7 @@ describe('TransactionRevisionHistoryTab (T073)', () => {
 				number: 2,
 				active: false,
 				id: 'rev-2',
-				evidence: [evidence({ name: 'old-invoice.pdf', active: false, deactivatedAt: '2026-09-21T10:00:00+00:00', uploadedBy: 'mgr-1' })]
+				evidence: [evidence({ name: 'old-invoice.pdf', active: false, deactivatedAt: '2026-09-21T10:00:00+00:00', uploadedBy: 'mgr-1', deactivatedBy: 'mgr-1' })]
 			})
 		]
 		const wrapper = mount(TransactionRevisionHistoryTab, { props: { transaction: transaction(), revisions: revs } })

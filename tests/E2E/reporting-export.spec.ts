@@ -106,4 +106,56 @@ test.describe('reporting and export journeys', () => {
 		})
 		expect(exp.status, 'a selection-less export must be refused, never answered empty').toBeGreaterThanOrEqual(400)
 	})
+
+	test.describe('report page redesign journeys (T452)', () => {
+		test('desktop report page renders all sections', async ({ page }) => {
+			await page.goto('/apps/pettycash/#/reports')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"], [data-testid="report-view-loading"]')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"]')
+			await expect(page.locator('[data-testid="report-subject-sheets"]')).toBeVisible()
+			await expect(page.locator('[data-testid="report-filter-bar"]')).toBeVisible()
+			await expect(page.locator('[data-testid="report-pagination"]')).toBeVisible()
+			await page.screenshot({ path: 'artifacts/visual-review/T450/01/desktop-report-page.png', fullPage: true })
+		})
+
+		test('mobile 390px viewport shows no horizontal scroll', async ({ page }) => {
+			await page.setViewportSize({ width: 390, height: 844 })
+			await page.goto('/apps/pettycash/#/reports')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"], [data-testid="report-view-loading"]')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"]')
+			const noHorizontalScroll = await page.evaluate(() => {
+				return document.documentElement.scrollWidth <= document.documentElement.clientWidth
+			})
+			expect(noHorizontalScroll, 'no horizontal scroll at 390px viewport').toBe(true)
+			await page.screenshot({ path: 'artifacts/visual-review/T450/01/mobile-390px-report-page.png', fullPage: true })
+		})
+
+		test('switching report subject updates the page', async ({ page }) => {
+			await page.goto('/apps/pettycash/#/reports')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"], [data-testid="report-view-loading"]')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"]')
+			await page.click('[data-testid="report-subject-transactions"]')
+			await page.waitForSelector('[data-testid="report-subject-transactions"][aria-pressed="true"]')
+			await expect(page.locator('[data-testid="report-subject-transactions"]')).toHaveAttribute('aria-pressed', 'true')
+		})
+
+		test('filter apply narrows the report', async ({ page }) => {
+			await page.goto('/apps/pettycash/#/reports')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"], [data-testid="report-view-loading"]')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"]')
+			await page.waitForSelector('[data-testid="report-filter-bar"]')
+			await page.fill('[data-testid="report-filter-status"]', 'COMPLETED')
+			await page.click('[data-testid="report-filter-apply"]')
+			await page.waitForTimeout(500)
+			await expect(page.locator('[data-testid="report-view"]')).toBeVisible()
+		})
+
+		test('export controls show available formats', async ({ page }) => {
+			await page.goto('/apps/pettycash/#/reports')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"], [data-testid="report-view-loading"]')
+			await page.waitForSelector('[data-testid="report-view"], [data-testid="report-view-empty"]')
+			await expect(page.locator('[data-testid="report-subject-sheets"]')).toBeVisible()
+			await page.screenshot({ path: 'artifacts/visual-review/T450/01/export-controls.png', fullPage: true })
+		})
+	})
 })

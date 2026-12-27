@@ -27,6 +27,34 @@ const draft = ref<ReportFilters>({ ...props.filters })
 delete draft.value.period
 
 /**
+ * FR-064: the filter vocabulary accepted for each report type.
+ *
+ * sheets: status, date, currency, creator
+ * transactions: status, cost center, expense type, date, amount
+ * audit: actor, stage, event type, date range
+ * All other types (cost-centers, accounts, process, evidence): period and date range only.
+ *
+ * Keys match the template field groups below, not the wire names.
+ */
+const ACCEPTED_FILTERS: Record<ReportType, readonly string[]> = {
+	sheets: ['period', 'status', 'currency', 'createdBy', 'from', 'to'],
+	transactions: ['period', 'status', 'costCenter', 'expenseType', 'amount', 'from', 'to'],
+	audit: ['period', 'actor', 'stage', 'eventType', 'from', 'to'],
+	'cost-centers': ['period', 'from', 'to'],
+	accounts: ['period', 'from', 'to'],
+	process: ['period', 'from', 'to'],
+	evidence: ['period', 'from', 'to'],
+}
+
+/** The filter keys accepted for the currently selected report type. */
+const acceptedFilters = computed(() => new Set(ACCEPTED_FILTERS[props.reportType]))
+
+/** Whether a template field group is accepted for the current report type. */
+function showFilter(key: string): boolean {
+	return acceptedFilters.value.has(key)
+}
+
+/**
  * The picker's selection, which is a **superset** of the wire vocabulary.
  *
  * `custom` is a choice the user makes in this control and not a value the server resolves, so it is
@@ -227,6 +255,7 @@ function reset(): void {
 				data-testid="report-filter-period"
 			/>
 			<NcTextField
+				v-if="showFilter('status')"
 				:model-value="draft.statuses?.[0] ?? ''"
 				:label="t('pettycash', 'reports.filter.status')"
 				:disabled="disabled"
@@ -234,13 +263,14 @@ function reset(): void {
 				@update:model-value="draft.statuses = singleValue($event)"
 			/>
 			<NcTextField
+				v-if="showFilter('costCenter')"
 				:model-value="draft.costCenterIds?.[0] ?? ''"
 				:label="t('pettycash', 'reports.filter.costCenterId')"
 				:disabled="disabled"
 				data-testid="report-filter-cost-center"
 				@update:model-value="draft.costCenterIds = singleValue($event)"
 			/>
-			<label v-if="usesCustomRange" class="report-filter-bar__field">
+			<label v-if="usesCustomRange && showFilter('from')" class="report-filter-bar__field">
 				<span class="report-filter-bar__label">{{ t('pettycash', 'reports.filter.dateFrom') }}</span>
 				<input
 					:model-value="draft.from ?? ''"
@@ -250,7 +280,7 @@ function reset(): void {
 					@input="draft.from = ($event.target as HTMLInputElement).value"
 				>
 			</label>
-			<label v-if="usesCustomRange" class="report-filter-bar__field">
+			<label v-if="usesCustomRange && showFilter('to')" class="report-filter-bar__field">
 				<span class="report-filter-bar__label">{{ t('pettycash', 'reports.filter.dateTo') }}</span>
 				<input
 					:model-value="draft.to ?? ''"
@@ -261,6 +291,7 @@ function reset(): void {
 				>
 			</label>
 			<NcTextField
+				v-if="showFilter('amount')"
 				:model-value="draft.amountMinMinor ?? ''"
 				type="number"
 				:label="t('pettycash', 'reports.filter.amountMin')"
@@ -269,6 +300,7 @@ function reset(): void {
 				@update:model-value="draft.amountMinMinor = $event === '' ? undefined : Number($event)"
 			/>
 			<NcTextField
+				v-if="showFilter('amount')"
 				:model-value="draft.amountMaxMinor ?? ''"
 				type="number"
 				:label="t('pettycash', 'reports.filter.amountMax')"
@@ -277,6 +309,7 @@ function reset(): void {
 				@update:model-value="draft.amountMaxMinor = $event === '' ? undefined : Number($event)"
 			/>
 			<NcTextField
+				v-if="showFilter('stage')"
 				:model-value="draft.stages?.[0] ?? ''"
 				:label="t('pettycash', 'reports.filter.stage')"
 				:disabled="disabled"
@@ -284,6 +317,7 @@ function reset(): void {
 				@update:model-value="draft.stages = singleValue($event)"
 			/>
 			<NcTextField
+				v-if="showFilter('eventType')"
 				:model-value="draft.eventTypes?.[0] ?? ''"
 				:label="t('pettycash', 'reports.filter.eventType')"
 				:disabled="disabled"
@@ -298,6 +332,7 @@ function reset(): void {
 				happens to hold.
 			-->
 			<NcTextField
+				v-if="showFilter('currency')"
 				:model-value="draft.currencyCodes?.[0] ?? ''"
 				:label="t('pettycash', 'reports.filter.currencyCode')"
 				:disabled="disabled"
@@ -305,6 +340,7 @@ function reset(): void {
 				@update:model-value="draft.currencyCodes = singleValue($event)"
 			/>
 			<NcTextField
+				v-if="showFilter('expenseType')"
 				:model-value="draft.expenseTypeIds?.[0] ?? ''"
 				:label="t('pettycash', 'reports.filter.expenseTypeId')"
 				:disabled="disabled"
@@ -312,6 +348,7 @@ function reset(): void {
 				@update:model-value="draft.expenseTypeIds = singleValue($event)"
 			/>
 			<NcTextField
+				v-if="showFilter('actor')"
 				:model-value="draft.actorUids?.[0] ?? ''"
 				:label="t('pettycash', 'reports.filter.actorUid')"
 				:disabled="disabled"
@@ -324,6 +361,7 @@ function reset(): void {
 				would not be refused -- it would filter on a user named `Array`.
 			-->
 			<NcTextField
+				v-if="showFilter('createdBy')"
 				:model-value="draft.createdBy ?? ''"
 				:label="t('pettycash', 'reports.filter.createdBy')"
 				:disabled="disabled"
@@ -368,6 +406,7 @@ function reset(): void {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 	gap: 0.75rem;
+	min-inline-size: 0;
 }
 
 .report-filter-bar__field {

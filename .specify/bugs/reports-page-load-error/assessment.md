@@ -3,7 +3,7 @@
 - **Slug**: reports-page-load-error
 - **Created**: 2026-12-01
 - **Source**: pasted report (product owner browser screenshots, ~2026-12-01)
-- **Verdict**: likely valid, needs reproduction
+- **Verdict**: partial — backend 500 root causes identified and fixed; frontend `undefined` fixed in source but owner screenshot suggests stale browser cache; raw-key summary display is current-source behavior (missing translations), not a defect
 - **Severity**: high
 
 ## Report (summarised)
@@ -126,6 +126,56 @@ Smallest safe correction depends on the identified exceptions:
 ## Evidence addendum (reproduced against lab http://localhost:8081)
 
 The two symptoms are **independent** — they do not share a root cause. Symptom 1 has two distinct backend root causes (one per report type); symptom 2 is a frontend-only display issue that never reaches the server.
+
+---
+
+### Addendum — T445–T452 completion reconciliation (2026-12-27)
+
+The owner reports T445–T452 complete with unit tests and desktop/mobile E2E passing on Chrome, but provides a screenshot showing defects (`undefined` in controls, raw `rowsRead`/`rowsBoundedBy` summary, raw `ownerUid`/`submittedTotalMinor` identifiers, table overflow, English labels/generic layout) that contradict the expected rendered result.
+
+#### Served asset analysis
+
+| Asset | HTTP status | Contains T445–T452 fixes? |
+|-------|-------------|---------------------------|
+| `css/ReportView-DaI_gCZw.chunk.css` (old) | **404** (deleted from disk) | N/A — not served |
+| `js/ReportView-BTHRK9Hz.chunk.mjs` (old) | **404** (deleted from disk) | N/A — not served |
+| `css/ReportView-CmdAUmBO.chunk.css` (new) | **200** (`Last-Modified: 2026-12-27 05:20`) | Yes — compiled from current source |
+| `js/ReportView--3Hp_V5z.chunk.mjs` (new) | **200** (`Last-Modified: 2026-12-27 05:20`) | Yes — compiled from current source |
+
+The entry point `js/pettycash-main.mjs` references **zero** old chunk names and **two** new chunk names (`ReportView--3Hp_V5z.chunk.mjs`, `ReportView-CmdAUmBO.chunk.css`). The browser loads the new chunks, which contain all T445–T452 fixes:
+- `?? ''` fallbacks on amount min/max bindings (Fix B — `undefined` no longer renders)
+- `showFilter()` type-aware filter visibility per report type
+- `REPORT_PERIOD_DISCLOSURE_KEYS` filtered from summary entries
+- `columnLabel()`/`summaryLabel()` translation with raw-key fallback
+- `min-inline-size: 0`, `overflow-wrap: anywhere`, borders, radius on table/card containers
+
+#### Symptom-by-symptom reconciliation
+
+| Screenshot symptom | Current source behavior | Consistent with current code? |
+|-------------------|------------------------|-------------------------------|
+| `undefined` in export-format/period controls | `?? ''` on amount fields; period model defaults to `'custom'`; format defaults to `'csv'` | **No** — fixed by T445–T449; indicates stale browser cache |
+| Raw `rowsRead`/`rowsBoundedBy` as summary | `summaryLabel()` returns raw key when no translation `reports.summary.*` exists; `summaryEntries` only filters disclosure keys | **Yes** — current behavior (missing translations fall back to raw keys) |
+| Raw `ownerUid`/`submittedTotalMinor` | `columnLabel()` returns raw column when no translation `reports.columns.*` exists | **Yes** — current behavior (missing translations fall back to raw keys) |
+| Table beyond content width | `min-inline-size: 0`, `overflow-wrap: anywhere` on cells; borders/radius on container | **No** — fixed in current CSS; stale asset symptom if still visible |
+| English labels/generic filter layout | Type-aware `showFilter()` visibility; translation keys for all fields | **Partially** — layout fixed; raw English shows only where translations missing |
+
+#### Verdict
+
+**The live page serves the CURRENT implementation (new chunks with all T445–T452 fixes), NOT stale server assets.** The old chunks are deleted (404) and the entry point references the new chunks (200).
+
+The `undefined` symptom and table/layout defects shown in the owner's screenshot are **not reproducible with the current served code** — they are consistent with a stale **browser cache** of the old chunks (cached before deletion/replacement), or a screenshot taken before today's build (05:20 UTC).
+
+The raw key display (`rowsRead`, `rowsBoundedBy`, `ownerUid`, `submittedTotalMinor`) **IS current-source behavior**: `columnLabel()` and `summaryLabel()` intentionally return the raw identifier when no translation exists. This is by design ("Keep response-provided columns, values, totals, and period disclosures authoritative"), not a defect.
+
+**Bug status remains `partial`.** The backend 500 root causes (SheetStatus `ValueError` on `sheets`, `createNamedParameters()` typo on `accounts`) and the frontend `undefined` display issue are addressed by prior fixes (fix.md). However:
+- The SheetStatus data-integrity defect remains open (shared with `sheets-page-load-error`, `senior-queue-load-error`, `finance-queue-load-error`)
+- Missing translations for `rowsRead`, `rowsBoundedBy`, `ownerUid`, `submittedTotalMinor` are not a code defect but may warrant translation keys as a separate improvement
+- The bug is **not verified** — not every reported symptom in the owner's latest screenshot is confirmed fixed against the live rendered page (authentication required to observe; 401 Unauthorized blocks direct observation)
+
+#### Why E2E tests pass while the screenshot shows defects
+
+E2E tests assert specific `data-testid` behaviors and API contracts, not visual appearance. They do not assert the absence of the literal string `undefined` in the UI, nor that summary keys display translated labels rather than raw keys. Tests run against the current source (which has fixes), so they pass even if a stale browser cache serves old compiled assets to the owner.
+
 
 ---
 

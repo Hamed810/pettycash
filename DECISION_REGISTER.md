@@ -49,6 +49,23 @@
 - Did NOT perform Git writes (add/commit/push/branch/reset/clean).
 - Did NOT deploy to production.
 
+## Feature 011 — Governance Discrepancy (recorded 2026-12-26)
+
+**Constitution Principle I violation: implementation preceded specification authorization.**
+
+| Item | Evidence |
+|------|----------|
+| spec.md (created 2026-11-29) | "documentation only; no plan, tasks, or implementation authorized in this batch"; "No plan.md or tasks.md generation"; "Stop at the completed documentation/specification review gate. Implementation is deferred to a separate authorized planning phase." (spec.md §7, §10) |
+| research.md (line 5) | "Status: Documentation only; no implementation." |
+| plan.md (line 6) | "Implementation and mandatory financial verification complete through T046; T047–T051 convergence in progress/final" |
+| tasks.md (line 5) | "Implementation and verification complete through T056"; all 56 tasks marked `[x]` complete |
+| Implementation files | `lib/Application/Workflow/FinanceSettlementService.php`, `lib/Application/Finance/FinanceLedgerService.php`, `lib/Domain/Account/AccountMovement.php`, `lib/Infrastructure/Persistence/Account/DbAccountMovementRepository.php`, `lib/Controller/FinanceManagementController.php`, `lib/Infrastructure/Http/FinancePayloadFormatter.php`, `lib/AppInfo/Application.php` — all present |
+| Test files | `tests/Integration/Workflow/FinanceSettlementTest.php`, `tests/Integration/Workflow/FinanceSettlementRealDB*.php`, `tests/Unit/Application/Finance/CompletedSheetScopeTest.php`, `tests/Frontend/Component/Finance/*.spec.ts`, `tests/Contract/Controller/CompletedSheetLockTest.php`, `tests/Contract/Controller/FinanceManagementControllerTest.php` — all present |
+| Git history | Implementation commits `824b8e8` (2026-11-30), `e6d7846` (2026-12-04), `eba090e` (2026-12-14) — all AFTER spec.md was written on 2026-11-29 (`17f9cfb NEWSPEC`) |
+| DECISION_REGISTER.md | P1–P6 all "Pending owner decisions"; line 44–50: "Decisions explicitly NOT made in this session" |
+
+**Outstanding Product Owner decision:** ratify the Feature 011 implementation post-hoc (and update spec.md/plan.md/tasks.md accordingly) OR direct reversion of the implementation. No retroactive authorization is invented by this record. Implementation files are NOT modified or reverted by this entry.
+
 ## Deferred work (unchanged, 2026-12-03)
 
 - `finance-ledger-balance-discrepancy` remains open and deferred.

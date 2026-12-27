@@ -15,14 +15,14 @@ const props = withDefaults(defineProps<{
 	sheetTitle?: string | null
 	/** Optional: parent-supplied transaction (avoids re-loading). */
 	transaction?: TransactionDetail | null
-	/** Optional: parent-supplied revisions (avoids re-loading). */
+	/** Optional: parent-supplied revisions (avoids re-loading). undefined means not supplied and must be fetched. */
 	revisions?: Revision[]
 	/** When true, the scrim is transparent so this modal can stack above an already-open parent modal. */
 	transparentScrim?: boolean
 	open?: boolean
 }>(), {
 	sheetTitle: null,
-	revisions: () => [] as Revision[],
+	revisions: undefined,
 	transparentScrim: false,
 	open: true
 })
@@ -42,9 +42,15 @@ const localTransaction = ref<TransactionDetail | null>(null)
 const localRevisions = ref<Revision[]>([])
 const loading = ref(false)
 const loadError = ref<string | null>(null)
+const transactionLoaded = ref(false)
+const revisionsLoaded = ref(false)
+let requestToken = 0
 
 const transaction = computed<TransactionDetail | null>(() => props.transaction ?? localTransaction.value)
-const revisions = computed<Revision[]>(() => props.revisions ?? localRevisions.value)
+const revisions = computed<Revision[]>(() => {
+	if (props.revisions !== undefined) return props.revisions
+	return localRevisions.value
+})
 
 const returnEventCount = computed<number>(() => {
 	if (!transaction.value) return 0
@@ -69,39 +75,52 @@ const statusLabelKeys: Record<string, string> = {
 const statusLabel = computed<string | null>(() => {
 	if (!transaction.value) return null
 	const key = statusLabelKeys[transaction.value.status]
-	return key ?? transaction.value.status
+	return key ? t('pettycash', key) : transaction.value.status
 })
 
 async function loadData(): Promise<void> {
+	const token = ++requestToken
 	loading.value = true
 	loadError.value = null
 	try {
 		if (!props.transactionId) {
 			loadError.value = t('pettycash', 'transactions.transactionUnavailable')
+			transactionLoaded.value = true
+			revisionsLoaded.value = true
 			return
 		}
 		const [detail, revs] = await Promise.all([
 			fetchTransactionForReview(props.transactionId),
 			fetchRevisions(props.transactionId)
 		])
+		if (token !== requestToken) return
 		localTransaction.value = detail
 		localRevisions.value = revs
+		transactionLoaded.value = true
+		revisionsLoaded.value = true
 	} catch (err) {
+		if (token !== requestToken) return
 		loadError.value = err instanceof Error ? err.message : t('pettycash', 'common.loadFailed')
+		transactionLoaded.value = true
+		revisionsLoaded.value = true
 	} finally {
-		loading.value = false
+		if (token === requestToken) loading.value = false
 	}
 }
 
 const needsLoad = computed<boolean>(() => {
-    const hasTransactionId = !!props.transactionId
-    const hasTransaction = !!props.transaction
-    return !hasTransaction && hasTransactionId && !localTransaction.value && !loading.value
+	const hasTransactionId = !!props.transactionId
+	const hasTransaction = !!props.transaction
+	const hasRevisions = props.revisions !== undefined
+	if (!hasTransactionId || loading.value) return false
+	const needTransaction = !hasTransaction && !transactionLoaded.value && localTransaction.value == null
+	const needRevisions = !hasRevisions && !revisionsLoaded.value
+	return needTransaction || needRevisions
 })
 
 watch(needsLoad, (shouldLoad) => {
 	if (shouldLoad) void loadData()
-})
+}, { immediate: true })
 
 watch(
 	() => props.open,
@@ -111,6 +130,15 @@ watch(
 		}
 	}
 )
+
+watch(() => props.transactionId, (newId, oldId) => {
+	if (newId === oldId) return
+	localTransaction.value = null
+	localRevisions.value = []
+	transactionLoaded.value = false
+	revisionsLoaded.value = false
+	loadError.value = null
+})
 
 onMounted(() => {
 	if (needsLoad.value) void loadData()
@@ -170,7 +198,7 @@ const historicalRevisionCount = computed<number>(() => {
 <template>
 	<Teleport to="body">
 		<div v-if="props.open" class="transaction-details-modal" :dir="direction" data-test="transaction-details-modal">
-			<div class="transaction-details-modal__scrim" data-test="transaction-details-modal-scrim" @click.stop="close" :style="{ opacity: props.transparentScrim ? 0.05 : 1, backgroundColor: props.transparentScrim ? 'black' : undefined }" />
+			<div class="transaction-details-modal__scrim" data-test="transaction-details-modal-scrim" @click.stop="close" :style="{ opacity: props.transparentScrim ? 0.05 : 1, backgroundColor: props.transparentScrim ? 'var(--color-main-text)' : undefined }" />
 		<section
 			ref="dialogRef"
 			class="transaction-details-modal__dialog"
@@ -183,15 +211,15 @@ const historicalRevisionCount = computed<number>(() => {
 			autofocus
 		>
 			<header class="transaction-details-modal__header">
-				<div class="transaction-details-modal__identity">
-					<h2 :id="modalTitleId" class="transaction-details-modal__title" data-test="transaction-details-modal-title">
-						{{ sheetTitle ?? t('pettycash', 'transactions.surfaceTitle') }}
-					</h2>
-					<span v-if="transaction?.id" class="transaction-details-modal__id" data-test="transaction-details-modal-id">
-						{{ transaction.id }}
-					</span>
-				</div>
-				<div class="transaction-details-modal__header-actions">
+				<div class="transaction-details-modal__header-top">
+					<div class="transaction-details-modal__eyebrow">
+						<span v-if="transaction?.id" class="transaction-details-modal__eyebrow-id" data-test="eyebrow-transaction-id">
+							{{ transaction.id }}
+						</span>
+						<NcChip no-close class="transaction-details-modal__eyebrow-status" data-test="eyebrow-status-chip">
+							{{ statusLabel ?? t('pettycash', 'common.notProvided') }}
+						</NcChip>
+					</div>
 					<NcButton
 						variant="tertiary"
 						:aria-label="t('pettycash', 'common.close')"
@@ -201,36 +229,29 @@ const historicalRevisionCount = computed<number>(() => {
 						<NcIconSvgWrapper :path="mdiClose" :size="20" />
 					</NcButton>
 				</div>
-			</header>
-
-			<div class="transaction-details-modal__summary" data-test="transaction-details-modal-summary">
-			<div class="transaction-details-modal__summary-item" data-test="summary-transaction-title">
-				<strong>{{ t('pettycash', 'transactions.transactionTitle') }}</strong>
-				<span>{{ sheetTitle ?? t('pettycash', 'common.notProvided') }}</span>
-			</div>
-			<div class="transaction-details-modal__summary-item" data-test="summary-associated-sheet">
-					<strong>{{ t('pettycash', 'transactions.associatedSheet') }}</strong>
-					<span>{{ sheetTitle ?? t('pettycash', 'common.notProvided') }}</span>
+				<div class="transaction-details-modal__hero">
+					<div class="transaction-details-modal__hero-lead">
+						<h1 :id="modalTitleId" class="transaction-details-modal__title" data-test="transaction-details-modal-title">
+							{{ transaction?.activeRevision?.description ?? t('pettycash', 'transactions.surfaceTitle') }}
+						</h1>
+						<div class="transaction-details-modal__hero-sheet" data-test="hero-associated-sheet">
+							{{ t('pettycash', 'transactions.associatedSheet') }}: <strong>{{ sheetTitle ?? transaction?.sheetTitle ?? t('pettycash', 'common.notProvided') }}</strong>
+						</div>
+					</div>
+					<div class="transaction-details-modal__hero-amount">
+						<div class="transaction-details-modal__hero-amount-label" data-test="hero-amount-label">{{ t('pettycash', 'transactions.currentAmount') }}</div>
+						<strong class="transaction-details-modal__hero-amount-value" data-test="hero-amount-value">{{ headerAmount ? formatMoney(headerAmount.amount) : t('pettycash', 'common.notProvided') }}</strong>
+					</div>
 				</div>
-				<div class="transaction-details-modal__summary-item" data-test="summary-current-status">
-					<strong>{{ t('pettycash', 'transactions.currentStatus') }}</strong>
-					<NcChip no-close data-test="summary-current-status-chip">
-						{{ statusLabel ?? t('pettycash', 'common.notProvided') }}
+				<div class="transaction-details-modal__meta">
+					<NcChip no-close class="transaction-details-modal__meta-chip" data-test="meta-active-revision-chip">
+						{{ t('pettycash', 'transactions.activeRevision') }} {{ transaction?.activeRevision?.number ?? t('pettycash', 'common.notProvided') }}
+					</NcChip>
+					<NcChip no-close class="transaction-details-modal__meta-chip" data-test="meta-return-events-chip">
+						{{ returnEventCount }} {{ t('pettycash', 'transactions.completedReturnEvents') }}
 					</NcChip>
 				</div>
-				<div class="transaction-details-modal__summary-item" data-test="summary-current-amount">
-					<strong>{{ t('pettycash', 'transactions.currentAmount') }}</strong>
-					<span>{{ headerAmount ? formatMoney(headerAmount.amount) : t('pettycash', 'common.notProvided') }}</span>
-				</div>
-				<div class="transaction-details-modal__summary-item" data-test="summary-active-revision">
-					<strong>{{ t('pettycash', 'transactions.activeRevisionNumber') }}</strong>
-					<span>{{ transaction?.activeRevision?.number ?? t('pettycash', 'common.notProvided') }}</span>
-				</div>
-				<div class="transaction-details-modal__summary-item" data-test="summary-return-events">
-					<strong>{{ t('pettycash', 'transactions.completedReturnEvents') }}</strong>
-					<span data-test="summary-return-events-count">{{ returnEventCount }}</span>
-				</div>
-			</div>
+			</header>
 
 			<nav class="transaction-details-modal__tabs" data-test="transaction-details-modal-tabs" role="tablist" aria-label="{{ t('pettycash', 'transactions.tabsLabel') }}">
 				<button
@@ -258,32 +279,35 @@ const historicalRevisionCount = computed<number>(() => {
 				</button>
 			</nav>
 
-			<div v-if="loading" class="transaction-details-modal__state" data-test="transaction-details-modal-loading">
-				{{ t('pettycash', 'common.loading') }}
-			</div>
+			<div class="transaction-details-modal__body" data-test="transaction-details-modal-body">
+				<div v-if="loading" class="transaction-details-modal__state" data-test="transaction-details-modal-loading">
+					{{ t('pettycash', 'common.loading') }}
+				</div>
 
-			<div v-else-if="loadError" class="transaction-details-modal__state" role="alert" data-test="transaction-details-modal-error">
-				<p>{{ loadError }}</p>
-				<NcButton variant="secondary" data-test="transaction-details-modal-retry" @click="loadData">
-					{{ t('pettycash', 'common.retry') }}
-				</NcButton>
-			</div>
+				<div v-else-if="loadError" class="transaction-details-modal__state" role="alert" data-test="transaction-details-modal-error">
+					<p>{{ loadError }}</p>
+					<NcButton variant="secondary" data-test="transaction-details-modal-retry" @click="loadData">
+						{{ t('pettycash', 'common.retry') }}
+					</NcButton>
+				</div>
 
-			<div v-else-if="!transaction" class="transaction-details-modal__state" data-test="transaction-details-modal-unavailable">
-				<p>{{ t('pettycash', 'transactions.transactionUnavailable') }}</p>
-			</div>
+				<div v-else-if="!transaction" class="transaction-details-modal__state" data-test="transaction-details-modal-unavailable">
+					<p>{{ t('pettycash', 'transactions.transactionUnavailable') }}</p>
+				</div>
 
-			<template v-else>
-				<TransactionInformationTab
-					v-if="activeTab === 'information'"
-					:transaction="transaction"
-				/>
-				<TransactionRevisionHistoryTab
-					v-else
-					:transaction="transaction"
-					:revisions="revisions"
-				/>
-			</template>
+				<template v-else>
+					<TransactionInformationTab
+						v-if="activeTab === 'information'"
+						:transaction="transaction"
+						:revisions="revisions"
+					/>
+					<TransactionRevisionHistoryTab
+						v-else
+						:transaction="transaction"
+						:revisions="revisions"
+					/>
+				</template>
+			</div>
 		</section>
 		</div>
 	</Teleport>
@@ -305,92 +329,140 @@ const historicalRevisionCount = computed<number>(() => {
 .transaction-details-modal__scrim {
 	position: absolute;
 	inset: 0;
-	background-color: var(--pettycash-scrim, color-mix(in srgb, black 55%, transparent));
+		background-color: var(--pettycash-scrim, color-mix(in srgb, var(--color-main-text) 55%, transparent));
 }
 
 .transaction-details-modal__dialog {
 	position: relative;
-	inline-size: min(100%, 72rem);
-	max-block-size: 92vh;
-	overflow: clip auto;
-	padding: 1.5rem;
+	inline-size: min(1040px, 100%);
+	max-block-size: min(790px, 100%);
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
 	border-radius: var(--border-radius-large);
 	background-color: var(--color-main-background);
 	color: var(--color-main-text);
 	box-shadow: 0 8px 40px var(--color-box-shadow);
+	border: 1px solid var(--color-border);
 }
 
 .transaction-details-modal__header {
 	display: flex;
-	flex-wrap: wrap;
+	flex-direction: column;
+	gap: 0.75rem;
+	flex: none;
+	padding: 1rem 1.25rem;
+	margin: 0;
+	border-block-end: 1px solid var(--color-border);
+	background-color: var(--color-background-hover);
+}
+
+.transaction-details-modal__header-top {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	width: 100%;
+	margin-block-end: 0.5rem;
+	gap: 1rem;
+}
+
+.transaction-details-modal__eyebrow {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.transaction-details-modal__eyebrow-id {
+	font-size: var(--font-size-floor);
+	font-weight: 600;
+	color: var(--color-main-text);
+}
+
+.transaction-details-modal__eyebrow-status {
+	font-size: var(--font-size-floor);
+}
+
+.transaction-details-modal__hero {
+	display: flex;
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: 1rem;
-	margin-block-end: 1rem;
+	margin-block-start: 0.25rem;
 }
 
-.transaction-details-modal__identity {
+.transaction-details-modal__hero-lead {
 	display: flex;
 	flex-direction: column;
-	gap: 0.2rem;
+	gap: 0.25rem;
+	flex: 1;
 	min-inline-size: 0;
 }
 
 .transaction-details-modal__title {
 	margin: 0;
 	font-size: var(--font-size-section);
+	font-weight: 600;
+	color: var(--color-main-text);
+	overflow-wrap: anywhere;
 }
 
-.transaction-details-modal__id,
-.transaction-details-modal__muted {
+.transaction-details-modal__hero-sheet {
+	font-size: var(--font-size-floor);
 	color: var(--color-text-maxcontrast);
 	overflow-wrap: anywhere;
 }
 
-.transaction-details-modal__header-actions {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-}
-
-.transaction-details-modal__summary {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-	gap: 0.75rem 1rem;
-	margin-block-end: 1rem;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large);
-	padding: 1rem;
-	background-color: var(--color-background-hover);
-}
-
-.transaction-details-modal__summary-item {
-	display: flex;
-	flex-direction: column;
-	gap: 0.2rem;
-}
-
-.transaction-details-modal__summary-item strong {
-	font-size: var(--font-size-floor);
+.transaction-details-modal__hero-sheet strong {
 	font-weight: 600;
 	color: var(--color-main-text);
 }
 
-.transaction-details-modal__summary-item span {
+.transaction-details-modal__hero-amount {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 0.1rem;
+	text-align: end;
+	white-space: nowrap;
+}
+
+.transaction-details-modal__hero-amount-label {
 	font-size: var(--font-size-floor);
 	color: var(--color-text-maxcontrast);
-	overflow-wrap: anywhere;
+}
+
+.transaction-details-modal__hero-amount-value {
+	font-size: var(--font-size-emphasis);
+	font-weight: 700;
+	color: var(--color-main-text);
+}
+
+.transaction-details-modal__hero-amount-currency {
+	font-size: var(--font-size-floor);
+	color: var(--color-main-text);
+}
+
+.transaction-details-modal__meta {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-block-start: 0.5rem;
+	flex-wrap: wrap;
+}
+
+.transaction-details-modal__meta-chip {
+	font-size: var(--font-size-floor);
 }
 
 .transaction-details-modal__tabs {
 	display: flex;
 	gap: 0;
 	border-block-end: 1px solid var(--color-border);
-	margin-block-end: 1rem;
+	margin: 0;
 }
 
 .transaction-details-modal__tab {
-	padding: 0.75rem 1rem;
+	padding: 0.85rem 1rem;
 	border: none;
 	border-block-end: 3px solid transparent;
 	background-color: transparent;
@@ -412,6 +484,14 @@ const historicalRevisionCount = computed<number>(() => {
 	font-weight: 400;
 	color: var(--color-text-maxcontrast);
 	margin-inline-start: 0.5rem;
+}
+
+.transaction-details-modal__body {
+	overflow: auto;
+	padding: 1rem 1.25rem;
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
 }
 
 .transaction-details-modal__state {
@@ -436,10 +516,22 @@ const historicalRevisionCount = computed<number>(() => {
 		border-radius: 0;
 	}
 
-	.transaction-details-modal__summary {
-		grid-template-columns: 1fr;
-		gap: 0.5rem;
-		padding: 0.75rem;
+	.transaction-details-modal__header {
+		padding: 0.75rem 1rem;
+	}
+
+	.transaction-details-modal__hero {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+
+	.transaction-details-modal__hero-amount {
+		align-items: flex-start;
+		text-align: start;
+	}
+
+	.transaction-details-modal__body {
+		padding: 0.75rem 1rem;
 	}
 
 	.transaction-details-modal__tabs {

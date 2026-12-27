@@ -134,9 +134,11 @@ describe('TransactionDetailsModal entry-point integration (T083)', () => {
 			global: { stubs: { TransactionInformationTab: true, TransactionRevisionHistoryTab: true } }
 		})
 		await flushPromises()
+		await nextTick()
 
-		expect(wrapper.find('[data-test="transaction-details-modal-error"]').exists()).toBe(true)
-		expect(wrapper.find('[data-test="transaction-details-modal-error"]').text()).toContain('Network error')
+		const errorEl = document.body.querySelector('[data-test="transaction-details-modal-error"]')
+		expect(errorEl).not.toBeNull()
+		expect(errorEl!.textContent).toContain('Network error')
 		wrapper.unmount()
 	})
 
@@ -160,7 +162,8 @@ describe('TransactionDetailsModal entry-point integration (T083)', () => {
 			props: { transactionId: 'tx-1', revisions: revs },
 			global: { stubs: { TransactionInformationTab: true, TransactionRevisionHistoryTab: true } }
 		})
-		expect(wrapper.find('[data-test="tab-previous-versions-count"]').text()).toContain('2')
+		const countEl = document.body.querySelector('[data-test="tab-previous-versions-count"]')
+		expect(countEl?.textContent).toContain('2')
 		wrapper.unmount()
 	})
 
@@ -179,7 +182,8 @@ describe('TransactionDetailsModal entry-point integration (T083)', () => {
 			props: { transactionId: 'tx-1', revisions: [], transaction: tx },
 			global: { stubs: { TransactionInformationTab: true, TransactionRevisionHistoryTab: true } }
 		})
-		expect(wrapper.find('[data-test="tab-transaction-information"]').classes()).toContain('active')
+		const tabEl = document.body.querySelector('[data-test="tab-transaction-information"]')
+		expect(tabEl?.classList.contains('active')).toBe(true)
 		wrapper.unmount()
 	})
 })

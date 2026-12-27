@@ -18,6 +18,8 @@ description: "Task list for Feature 013: Development & Test Reset and Seed"
 - **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
 - Include exact file paths in descriptions
 
+**Task status markers**: Both `[x]` (lowercase) and `[X]` (uppercase) denote a completed task; case is not significant for parsing. Feature 013 uses `[X]` in this ledger; Feature 001 uses `[x]`. A case-sensitive parser would incorrectly report Feature 013's `[X]` tasks as incomplete — both forms must be treated as equivalent.
+
 ## Path Conventions
 
 - **Single project**: `lib/`, `tests/`, `docs/`, `appinfo/` at repository root

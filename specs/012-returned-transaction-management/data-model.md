@@ -29,7 +29,7 @@ This document extracts the entities from spec §4.6, their fields, relationships
 
 ### 1.4 Transaction Revision
 - **Definition:** an immutable version of a transaction; exactly one active; prior revisions viewable; superseded revisions not counted as separate transactions.
-- **Fields (read):** `id` (uuid), `number` (int ≥ 1), `expenseDate`, `amount` (`Money`), `description?`, `costCenter` (`EntitySnapshot`), `expenseType` (`EntitySnapshot`), `createdBy`, `createdAt`, `active` (bool).
+- **Fields (read):** `id` (uuid), `number` (int ≥ 1), `expenseDate`, `amount` (`Money`), `description?`, `costCenter` (`EntitySnapshot`), `expenseType` (`EntitySnapshot`), `createdBy`, `createdAt`, `activatedAt?` (datetime — authoritative submission/resubmission timestamp, recorded when the revision is activated via `activate()`; null when unavailable for legacy records), `active` (bool).
 - **Relationships:** belongs to one Returned Transaction; has many Evidence (via `Evidence.revisionId`); decisions associate via `Decision.revisionId` (approved, pending).
 - **Validation:** `number > 1` ⇒ corrected/resubmitted (research D2); `active` marks the current revision; read-only (FR-012-067).
 - **State:** active ↔ superseded (a resubmission creates a new active revision; the prior becomes superseded, never deleted).

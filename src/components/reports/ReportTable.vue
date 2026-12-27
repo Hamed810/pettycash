@@ -160,6 +160,10 @@ function formatCell(value: unknown): string {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.5rem 1.5rem;
+	border: 1px solid var(--nc-color-border, #dbdbdb);
+	border-radius: var(--border-radius-large, 8px);
+	padding: 0.75rem;
+	background-color: var(--nc-color-background, #fff);
 }
 
 .report-table__summary-item {
@@ -175,6 +179,7 @@ function formatCell(value: unknown): string {
 
 .report-table__summary-value {
 	font-weight: 600;
+	font-size: var(--font-size-floor);
 }
 
 /*
@@ -194,6 +199,9 @@ function formatCell(value: unknown): string {
 .report-table__desktop {
 	table-layout: fixed;
 	width: 100%;
+	border: 1px solid var(--nc-color-border, #dbdbdb);
+	border-radius: var(--border-radius-large, 8px);
+	overflow: hidden;
 }
 
 .report-table__desktop :is(th, td) {
@@ -205,8 +213,10 @@ function formatCell(value: unknown): string {
 
 .report-table__caption {
 	text-align: start;
-	padding: 0.5rem 0;
+	padding: 0.5rem 0.75rem;
 	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+	font-size: var(--font-size-floor);
+	font-weight: 600;
 }
 
 table {
@@ -217,15 +227,18 @@ table {
 
 th,
 td {
-	padding: 0.5rem 0.75rem;
+	padding-block: 0.5rem;
+	padding-inline: 0.75rem;
 	text-align: start;
 	border-bottom: 1px solid var(--nc-color-border, #dbdbdb);
 	vertical-align: top;
+	min-inline-size: 0;
 }
 
 th {
 	font-weight: 600;
 	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+	background-color: var(--nc-color-background-hover, #f5f5f5);
 }
 
 .report-table__cards {
@@ -255,6 +268,7 @@ th {
 	border: 1px solid var(--nc-color-border, #dbdbdb);
 	border-radius: var(--border-radius-large, 8px);
 	overflow-wrap: anywhere;
+	background-color: var(--nc-color-background, #fff);
 }
 
 .report-card__field {
@@ -266,5 +280,10 @@ th {
 .report-card__label {
 	font-size: var(--font-size-floor);
 	color: var(--nc-color-text-maxcontrast, #6b6b6b);
+}
+
+.report-card__value {
+	font-size: var(--font-size-floor);
+	overflow-wrap: anywhere;
 }
 </style>
