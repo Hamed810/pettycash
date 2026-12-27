@@ -206,4 +206,36 @@ describe('EvidenceList mobile layout', () => {
 				+ 'breakpoints is the drift this assertion exists to prevent'
 		).toContain(MOBILE_QUERY)
 	})
+
+	it('separates historical membership from current lifecycle status (VP-02)', () => {
+		const base = withoutComments(style)
+
+		// The status block replaces the old conflated chip + deactivation block.
+		expect(
+			declarationsOf(base, '.evidence-item__status'),
+			'.evidence-item__status must exist as a separated status block'
+		).not.toBeNull()
+
+		// Historical membership label.
+		expect(
+			declarationsOf(base, '.evidence-item__membership'),
+			'.evidence-item__membership must exist for historical membership'
+		).not.toBeNull()
+
+		// Current lifecycle labels for active and deactivated states.
+		expect(
+			declarationsOf(base, '.evidence-item__lifecycle--active'),
+			'.evidence-item__lifecycle--active must exist for active items'
+		).not.toBeNull()
+		expect(
+			declarationsOf(base, '.evidence-item__lifecycle--deactivated'),
+			'.evidence-item__lifecycle--deactivated must exist for inactive items'
+		).not.toBeNull()
+
+		// The old conflated chip class must not remain.
+		expect(
+			base,
+			'The old evidence-active-badge chip must be removed (replaced by separated status labels)'
+		).not.toContain('evidence-active-badge')
+	})
 })

@@ -469,6 +469,23 @@ describe('TransactionSurface (T066–T069)', () => {
 		}
 	})
 
+	it('renders each transaction information field as a self-contained cell with vertically stacked label and value (VP-03)', async () => {
+		const { wrapper } = await mountSurface({
+			detail: detail({ version: 4 })
+		})
+
+		const fields = wrapper.findAll('.transaction-surface__field')
+		expect(fields).toHaveLength(5)
+
+		for (const field of fields) {
+			// Each field cell contains exactly one dt and one dd, vertically stacked (dt before dd in template).
+			expect(field.find('dt').exists()).toBe(true)
+			expect(field.find('dd').exists()).toBe(true)
+			expect(field.findAll('dt')).toHaveLength(1)
+			expect(field.findAll('dd')).toHaveLength(1)
+		}
+	})
+
 	it('closes on Escape, but a confirmation consumes the first Escape', async () => {
 		const { wrapper } = await mountSurface({
 			detail: detail({ allowedActions: { canDelete: true } })

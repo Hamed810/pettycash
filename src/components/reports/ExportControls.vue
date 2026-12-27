@@ -91,7 +91,7 @@ function run(): void {
 				:options="formatOptions"
 				:reduce="selectOptionValue"
 				:get-option-key="selectOptionKey"
-				:label="t('pettycash', 'reports.export.format')"
+				:input-label="t('pettycash', 'reports.export.format')"
 				:disabled="exporting"
 				data-testid="export-format"
 			/>

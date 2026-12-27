@@ -30,14 +30,22 @@ vi.mock('@/services/evidenceApi', () => ({
 	deleteEvidence: evidenceApi.deleteEvidence
 }))
 
-vi.mock('@nextcloud/l10n', () => ({
-	t: vi.fn((_app: string, text: string, params?: Record<string, string | number>) =>
-		text.replace(/\{(\w+)\}/g, (_match, key: string) => String(params?.[key] ?? `{${key}}`))),
-	n: vi.fn((_app: string, text: string) => text),
-	getLanguage: vi.fn(() => 'en'),
-	isRTL: vi.fn(() => false),
-	imagePath: vi.fn((path: string) => `/apps/pettycash/${path}`)
-}))
+vi.mock('@nextcloud/l10n', () => {
+	const tDict: Record<string, string> = {
+		'evidence.preview': 'Preview',
+	}
+	return {
+		t: vi.fn((_app: string, text: string, params?: Record<string, string | number>) => {
+			let result = tDict[text] ?? text
+			result = result.replace(/\{(\w+)\}/g, (_match, key: string) => String(params?.[key] ?? `{${key}}`))
+			return result
+		}),
+		n: vi.fn((_app: string, text: string) => text),
+		getLanguage: vi.fn(() => 'en'),
+		isRTL: vi.fn(() => false),
+		imagePath: vi.fn((path: string) => `/apps/pettycash/${path}`)
+	}
+})
 
 vi.mock('@nextcloud/vue', () => ({
 	NcButton: {
@@ -223,6 +231,18 @@ describe('EvidencePreview (T068)', () => {
 		await wrapper.find('[data-test="evidence-preview"]').trigger('keydown', { key: 'Escape' })
 
 		expect(wrapper.emitted('close')).toHaveLength(1)
+	})
+
+	it('renders the localized Preview label, not the raw key (VP-01)', async () => {
+		const wrapper = mountPreview()
+		await flushPromises()
+
+		const label = wrapper.find('[data-test="evidence-preview-label"]')
+		expect(label.exists()).toBe(true)
+		expect(label.text().trim()).toBe('Preview')
+		expect(label.text()).not.toBe('evidence.preview')
+
+		wrapper.unmount()
 	})
 
 	it('renders nothing while closed and requests nothing', async () => {

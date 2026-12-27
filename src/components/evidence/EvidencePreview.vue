@@ -216,6 +216,9 @@ onBeforeUnmount(() => {
 				<h2 :id="TITLE_ID" class="evidence-preview-layer__title" data-test="evidence-preview-name">
 					{{ evidence.name }}
 				</h2>
+				<p class="evidence-preview-layer__subtitle" data-test="evidence-preview-label">
+					{{ t('pettycash', 'evidence.preview') }}
+				</p>
 				<NcButton
 					variant="tertiary"
 					:aria-label="t('pettycash', 'common.close')"
@@ -358,6 +361,13 @@ onBeforeUnmount(() => {
 .evidence-preview-layer__title {
 	margin: 0;
 	font-size: var(--font-size-section);
+	overflow-wrap: anywhere;
+}
+
+.evidence-preview-layer__subtitle {
+	margin: 2px 0 0;
+	font-size: var(--font-size-floor);
+	color: var(--color-text-maxcontrast);
 	overflow-wrap: anywhere;
 }
 

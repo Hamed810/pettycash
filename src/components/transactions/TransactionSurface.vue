@@ -502,23 +502,23 @@ function closePreview(): void {
 						</span>
 					</div>
 						<dl class="transaction-surface__fields">
-							<div>
+							<div class="transaction-surface__field">
 								<dt>{{ t('pettycash', 'transactions.expenseDate') }}</dt>
 								<dd>{{ formatSheetDate(transaction.activeRevision.expenseDate) }}</dd>
 							</div>
-							<div>
+							<div class="transaction-surface__field">
 								<dt>{{ t('pettycash', 'transactions.amount') }}</dt>
 								<dd>{{ formatMoney(transaction.activeRevision.amount) }}</dd>
 							</div>
-							<div>
+							<div class="transaction-surface__field">
 								<dt>{{ t('pettycash', 'transactions.costCenter') }}</dt>
 								<dd>{{ transaction.activeRevision.costCenter.name }}</dd>
 							</div>
-							<div>
+							<div class="transaction-surface__field">
 								<dt>{{ t('pettycash', 'transactions.expenseType') }}</dt>
 								<dd>{{ transaction.activeRevision.expenseType.name }}</dd>
 							</div>
-							<div>
+							<div class="transaction-surface__field">
 								<dt>{{ t('pettycash', 'transactions.description') }}</dt>
 								<dd>{{ transaction.activeRevision.description }}</dd>
 							</div>
@@ -760,18 +760,26 @@ function closePreview(): void {
 
 .transaction-surface__fields {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 0.75rem;
-	margin: 0.75rem 0 0;
+	margin-block-start: 0.75rem;
+}
+
+.transaction-surface__field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
 }
 
 .transaction-surface__fields dt {
 	font-weight: 700;
+	text-align: start;
 }
 
 .transaction-surface__fields dd {
 	margin: 0;
 	overflow-wrap: anywhere;
+	text-align: start;
 }
 
 .transaction-surface__state,
@@ -1012,6 +1020,10 @@ function closePreview(): void {
 		block-size: 100%;
 		max-block-size: 100%;
 		border-radius: 0;
+	}
+
+	.transaction-surface__fields {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
 </style>

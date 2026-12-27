@@ -30,6 +30,7 @@ const props = withDefaults(defineProps<{
 const summaryEntries = computed(() =>
 	Object.entries(props.summary).filter(([key]) => {
 		return !(REPORT_PERIOD_DISCLOSURE_KEYS as readonly string[]).includes(key)
+			&& !['rowsRead', 'rowsBoundedBy', 'scope', 'movementReadBound', 'movementsTruncated'].includes(key)
 	})
 )
 
@@ -44,7 +45,7 @@ const disclosure = computed(() => readPeriodDisclosure(props.summary))
 function columnLabel(column: string): string {
 	const key = `reports.columns.${column}`
 	const label = t('pettycash', key)
-	return label === key ? column : label
+	return label === key ? column.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (first) => first.toUpperCase()) : label
 }
 
 function summaryLabel(key: string): string {
@@ -192,8 +193,11 @@ function formatCell(value: unknown): string {
  * past the container no matter what the container does.
  */
 .report-table__desktop {
-	table-layout: fixed;
 	width: 100%;
+}
+
+.report-table__desktop table {
+	table-layout: fixed;
 }
 
 .report-table__desktop :is(th, td) {

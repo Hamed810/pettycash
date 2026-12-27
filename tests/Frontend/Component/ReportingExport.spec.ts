@@ -41,7 +41,7 @@ vi.mock('@nextcloud/vue/components/NcButton', () => ({
 vi.mock('@nextcloud/vue/components/NcSelect', () => ({
 	default: {
 		name: 'NcSelect',
-		props: ['modelValue', 'options', 'label', 'error', 'disabled', 'loading', 'name'],
+		props: ['modelValue', 'options', 'label', 'inputLabel', 'error', 'disabled', 'loading', 'name'],
 		emits: ['update:modelValue'],
 		template: '<select :aria-label="label" :disabled="disabled" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="opt in options" :key="opt.value" :value="opt.value">{{ opt.label }}</option></select>'
 	}
@@ -844,6 +844,20 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 			return mount(ReportFilterBar, { props: { filters, reportType: 'sheets' } })
 		}
 
+		it('shows only the filters supported by the selected report', () => {
+			const sheets = mountBar()
+			expect(sheets.find('[data-testid="report-filter-created-by"]').exists()).toBe(true)
+			expect(sheets.find('[data-testid="report-filter-stage"]').exists()).toBe(false)
+
+			const audit = mount(ReportFilterBar, { props: { filters: {}, reportType: 'audit' } })
+			expect(audit.find('[data-testid="report-filter-actor"]').exists()).toBe(true)
+			expect(audit.find('[data-testid="report-filter-stage"]').exists()).toBe(true)
+			expect(audit.find('[data-testid="report-filter-created-by"]').exists()).toBe(false)
+
+			const process = mount(ReportFilterBar, { props: { filters: {}, reportType: 'process' } })
+			expect(process.find('[data-testid="report-filter-status"]').exists()).toBe(false)
+		})
+
 		/**
 		 * The emitted object is in the server's vocabulary, list-valued where the server refuses a
 		 * scalar.
@@ -865,17 +879,13 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 		 * non-array for every list-valued name. Sending a bare string would be a 422 on a filter the
 		 * user filled in correctly.
 		 */
-		it('wraps every single-value facet in a one-element list', async () => {
+		it('wraps a visible single-value facet in a one-element list', async () => {
 			const wrapper = mountBar()
 			await wrapper.find('[data-testid="report-filter-cost-center"]').setValue('22222222-2222-4222-8222-222222222222')
-			await wrapper.find('[data-testid="report-filter-stage"]').setValue('FINANCE')
-			await wrapper.find('[data-testid="report-filter-event-type"]').setValue('SHEET_SUBMITTED')
 			await wrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
 
 			expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual({
 				costCenterIds: ['22222222-2222-4222-8222-222222222222'],
-				stages: ['FINANCE'],
-				eventTypes: ['SHEET_SUBMITTED'],
 			})
 		})
 
@@ -892,17 +902,25 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 		it('emits all four of the facets that had no control', async () => {
 			const wrapper = mountBar()
 			await wrapper.find('[data-testid="report-filter-currency"]').setValue('IRR')
-			await wrapper.find('[data-testid="report-filter-expense-type"]').setValue('33333333-3333-4333-8333-333333333333')
-			await wrapper.find('[data-testid="report-filter-actor"]').setValue('employee1')
 			await wrapper.find('[data-testid="report-filter-created-by"]').setValue('employee2')
 			await wrapper.find('[data-testid="report-filter-bar"]').trigger('submit')
 
 			expect(wrapper.emitted('apply')?.[0]?.[0]).toEqual({
 				currencyCodes: ['IRR'],
-				expenseTypeIds: ['33333333-3333-4333-8333-333333333333'],
-				actorUids: ['employee1'],
 				createdBy: 'employee2',
 			})
+
+			const transactions = mount(ReportFilterBar, { props: { filters: {}, reportType: 'transactions' } })
+			await transactions.find('[data-testid="report-filter-expense-type"]').setValue('33333333-3333-4333-8333-333333333333')
+			await transactions.find('[data-testid="report-filter-bar"]').trigger('submit')
+			expect(transactions.emitted('apply')?.[0]?.[0]).toEqual({
+				expenseTypeIds: ['33333333-3333-4333-8333-333333333333'],
+			})
+
+			const audit = mount(ReportFilterBar, { props: { filters: {}, reportType: 'audit' } })
+			await audit.find('[data-testid="report-filter-actor"]').setValue('employee1')
+			await audit.find('[data-testid="report-filter-bar"]').trigger('submit')
+			expect(audit.emitted('apply')?.[0]?.[0]).toEqual({ actorUids: ['employee1'] })
 		})
 
 		/**
@@ -1251,6 +1269,13 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 			expect(wrapper.find('[data-testid="report-summary-count"]').exists()).toBe(true)
 			expect(wrapper.find('[data-testid="report-period-disclosure"]').exists()).toBe(false)
 		})
+
+		it('hides operational row bounds from the visible summary', () => {
+			const wrapper = mountTable({ total: 4, rowsRead: 100, rowsBoundedBy: 100 })
+			expect(wrapper.find('[data-testid="report-summary-total"]').exists()).toBe(true)
+			expect(wrapper.find('[data-testid="report-summary-rowsRead"]').exists()).toBe(false)
+			expect(wrapper.find('[data-testid="report-summary-rowsBoundedBy"]').exists()).toBe(false)
+		})
 	})
 
 	describe('ReportTable', () => {
@@ -1325,6 +1350,7 @@ describe('US7 Reporting and Export — Vue Component Tests', () => {
 	describe('ExportControls', () => {
 		it('offers only the formats the subject supports', () => {
 			const wrapper = mount(ExportControls, { props: { availableFormats: ['csv', 'zip'] } })
+			expect(wrapper.find('[data-testid="export-format"]').props('inputLabel')).toBe('reports.export.format')
 			const options = wrapper.findAll('[data-testid="export-format"] option')
 			expect(options.map((option) => option.attributes('value'))).toEqual(['csv', 'zip'])
 		})

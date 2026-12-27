@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 import { deleteEvidence, getEvidenceContent } from '@/services/evidenceApi'
 import type { Evidence } from '@/types/api'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcChip from '@nextcloud/vue/components/NcChip'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { mdiImage, mdiFilePdfBox, mdiFileDocument, mdiFile, mdiDownload, mdiDelete, mdiFileOutline, mdiEye } from '@mdi/js'
@@ -136,21 +135,27 @@ async function handleDelete(ev: Evidence) {
 					     row would say only that it is inactive, which is not the same information.
 					     C-21 keeps this for submitted/correction history; a never-submitted OPEN-sheet
 					     draft does not render lifecycle metadata at all. -->
-					<div v-if="!props.neverSubmitted && !ev.active" class="evidence-item__deactivation" data-test="deactivation-info">
-						<span v-if="ev.deactivatedAt">
-							{{ t('pettycash', 'evidence.deactivatedAt') }} {{ formatTimestamp(ev.deactivatedAt) }}
+					<!-- VP-02: separate historical membership from current lifecycle status.
+					     "Included in this revision" states historical membership; "Currently active" /
+					     "Deactivated at [timestamp]" states the current lifecycle state. The former
+					     chip conflated the two into one ambiguous "Active/Inactive" label. -->
+					<div v-if="!props.neverSubmitted" class="evidence-item__status" data-test="evidence-status">
+						<span class="evidence-item__membership" data-test="evidence-membership">
+							{{ t('pettycash', 'evidence.includedInRevision') }}
 						</span>
-						<span v-else>{{ t('pettycash', 'evidence.deactivatedAtUnknown') }}</span>
+						<span v-if="ev.active" class="evidence-item__lifecycle--active" data-test="evidence-currently-active">
+							{{ t('pettycash', 'evidence.currentlyActive') }}
+						</span>
+						<span v-else class="evidence-item__lifecycle--deactivated" data-test="evidence-deactivated">
+							<span v-if="ev.deactivatedAt">
+								{{ t('pettycash', 'evidence.deactivatedAt') }} {{ formatTimestamp(ev.deactivatedAt) }}
+							</span>
+							<span v-else>{{ t('pettycash', 'evidence.deactivatedAtUnknown') }}</span>
+						</span>
 					</div>
 				</div>
 
 				<div class="evidence-item__actions">
-					<NcChip v-if="!props.neverSubmitted" :variant="ev.active ? 'success' : 'error'" data-test="evidence-active-badge">
-						{{ ev.active ? t('pettycash', 'evidence.active') : t('pettycash', 'evidence.inactive') }}
-					</NcChip>
-					<!-- FR-005-042: preview is offered only for the server's inline-safe set. An SVG or
-					     HTML file keeps the download control and gains no preview button at all, so the
-					     UI cannot promise an inline rendering the server refuses to serve. -->
 					<NcButton
 						v-if="ev.active && isInlineSafeMediaType(ev.mediaType)"
 						variant="tertiary"
@@ -255,6 +260,26 @@ async function handleDelete(ev: Evidence) {
 	flex-direction: column;
 	gap: 0.125rem;
 	font-size: var(--font-size-floor);
+	color: var(--nc-color-on-surface-variant, #616161);
+}
+
+.evidence-item__status {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	font-size: var(--font-size-floor);
+	color: var(--nc-color-on-surface-variant, #616161);
+}
+
+.evidence-item__membership {
+	font-weight: 500;
+}
+
+.evidence-item__lifecycle--active {
+	color: var(--nc-color-on-surface, #212121);
+}
+
+.evidence-item__lifecycle--deactivated {
 	color: var(--nc-color-on-surface-variant, #616161);
 }
 
