@@ -560,7 +560,7 @@ describe('sheet workspace (UI-PUR-005/006)', () => {
 		expect(wrapper.find('[data-test="submission-errors"]').exists()).toBe(false)
 	})
 
-	it('shows only server-published approval figures and says counts are unavailable', async () => {
+	it('shows only server-published approval figures in the Approvals tab', async () => {
 		stubTransport()
 		const wrapper = await mountAt('/sheets/sh-1', SheetListView)
 		await wrapper.find('[data-test="approvals-tab"]').trigger('click')
@@ -568,7 +568,7 @@ describe('sheet workspace (UI-PUR-005/006)', () => {
 		const stages = wrapper.findAll('[data-test="approval-stage"]')
 		expect(stages).toHaveLength(3)
 		expect(stages[0]?.text()).toContain(formatNumber(150000))
-		expect(wrapper.find('[data-test="approvals-counts-unavailable"]').exists()).toBe(true)
+		expect(wrapper.find('[data-test="approvals-decisions-title"]').exists()).toBe(true)
 	})
 
 	it('merges per-transaction history newest-first, reads the decision from `after`, and pages honestly', async () => {
@@ -629,6 +629,69 @@ describe('sheet workspace (UI-PUR-005/006)', () => {
 		expect(ocsRequest.mock.calls.some((call) => /\/transactions\/tx-1\/audit\?.*page=2/.test(String((call[0] as { url?: string })?.url ?? '')))).toBe(true)
 		expect(wrapper.findAll('[data-test="history-event"]')).toHaveLength(4)
 		expect(wrapper.findAll('[data-test="history-load-more"]')).toHaveLength(0)
+	})
+
+	it('shows recorded manager decisions with dates inside the Approvals tab (T100)', async () => {
+		stubTransport({
+			sheet: sheetFixture({
+				transactions: [
+					transactionFixture('tx-1', { status: 'AWAITING_COST_CENTER_REVIEW' as TransactionStatus, stage: 'COST_CENTER', activeRevision: revisionFixture({ description: 'Taxi to the airport' }) }),
+					transactionFixture('tx-2', { status: 'AWAITING_COST_CENTER_REVIEW' as TransactionStatus, stage: 'FINANCE', activeRevision: revisionFixture({ description: 'Office supplies' }) }),
+				]
+			}),
+			audit: {
+				'tx-1': () => [
+					auditFixture({ id: 'e-1', eventType: 'APPROVED', after: { decision: 'APPROVE' }, occurredAt: '2026-03-02T10:00:00Z', actor: { userId: 'mgr-1', displayName: 'Reza', role: 'COST_CENTER_MANAGER' } })
+				],
+				'tx-2': () => [
+					auditFixture({ id: 'e-2', eventType: 'REJECTED', after: { decision: 'REJECT' }, occurredAt: '2026-03-05T14:30:00Z', actor: { userId: 'mgr-2', displayName: 'Fatima', role: 'FINANCE_MANAGER' } })
+				],
+			}
+		})
+		const wrapper = await mountAt('/sheets/sh-1', SheetListView)
+		await wrapper.find('[data-test="approvals-tab"]').trigger('click')
+		await flushPromises()
+
+		const decisions = wrapper.findAll('[data-test="approvals-decision-event"]')
+		expect(decisions).toHaveLength(2)
+
+		// First decision (newest first: tx-2 at 2026-03-05)
+		expect(decisions[0]?.text()).toContain('Fatima')
+		expect(decisions[0]?.text()).toContain('reviews.decision.reject')
+		expect(decisions[0]?.find('[data-test="approvals-transaction"]').text()).toContain('Office supplies')
+		expect(decisions[0]?.find('[data-test="approvals-decision"]').text()).toContain('reviews.decision.reject')
+		expect(decisions[0]?.find('.history-event__time').exists()).toBe(true)
+
+		// Second decision
+		expect(decisions[1]?.text()).toContain('Reza')
+		expect(decisions[1]?.text()).toContain('reviews.decision.approve')
+		expect(decisions[1]?.find('[data-test="approvals-transaction"]').text()).toContain('Taxi to the airport')
+		expect(decisions[1]?.find('[data-test="approvals-decision"]').text()).toContain('reviews.decision.approve')
+		expect(decisions[1]?.find('.history-event__time').exists()).toBe(true)
+
+		// Decision dates are transaction-specific, not collapsed
+		expect(wrapper.find('[data-test="approvals-decisions-empty"]').exists()).toBe(false)
+	})
+
+	it('shows an empty state in the Approvals tab when no manager decisions exist (T100)', async () => {
+		stubTransport({
+			sheet: sheetFixture({
+				transactions: [
+					transactionFixture('tx-1', { status: 'AWAITING_COST_CENTER_REVIEW' as TransactionStatus, stage: 'COST_CENTER' }),
+				]
+			}),
+			audit: {
+				'tx-1': () => [
+					auditFixture({ id: 'e-1', eventType: 'SUBMITTED', decision: null, after: null, occurredAt: '2026-03-01T09:00:00Z' })
+				],
+			}
+		})
+		const wrapper = await mountAt('/sheets/sh-1', SheetListView)
+		await wrapper.find('[data-test="approvals-tab"]').trigger('click')
+		await flushPromises()
+
+		expect(wrapper.find('[data-test="approvals-decisions-empty"]').exists()).toBe(true)
+		expect(wrapper.findAll('[data-test="approvals-decision-event"]')).toHaveLength(0)
 	})
 
 	describe('workspace return origin (account-statement-sheet-return)', () => {
@@ -800,6 +863,132 @@ describe('sheet workspace (UI-PUR-005/006)', () => {
 			await w2.find('[data-test="close-sheet-workspace"]').trigger('click')
 			await flushPromises()
 			expect(router.currentRoute.value.name).toBe('sheets')
+		})
+
+		it('renders the compact server-projected stage totals as separate values (T097)', async () => {
+			stubTransport()
+			const wrapper = await mountAt('/sheets/sh-1', SheetDetailView)
+			expect(wrapper.find('[data-test="workspace-summary-row"]').exists()).toBe(true)
+			expect(wrapper.find('.workspace-figure').exists()).toBe(false)
+			expect(wrapper.find('[data-test="workspace-approved-total"]').exists()).toBe(false)
+			const labels = wrapper.findAll('.summary-value__label').map((el) => el.text())
+			expect(labels).toContain('workspace.recordedAmount')
+			expect(labels).toContain('workspace.costCenterApproved')
+			expect(labels).toContain('workspace.financeApproved')
+			expect(labels).toContain('workspace.seniorApproved')
+			expect(labels).not.toContain('workspace.rejectedAmount')
+			// each stage amount is its own server-projected total, never added together
+			const values = wrapper.findAll('.summary-value__value').map((el) => el.text())
+			expect(values.length).toBe(labels.length)
+			expect(values.every((text) => text.includes('IRR'))).toBe(true)
+		})
+
+		it('shows the rejected total when non-zero, as its own stage total (T097)', async () => {
+			stubTransport({
+				sheet: sheetFixture({
+					totals: { ...sheetFixture().totals, effectiveRejected: money(40000) }
+				})
+			})
+			const wrapper = await mountAt('/sheets/sh-1', SheetDetailView)
+			const labels = wrapper.findAll('.summary-value__label').map((el) => el.text())
+			expect(labels).toContain('workspace.rejectedAmount')
+			expect(labels).toHaveLength(5)
+		})
+
+		it('filters the table rows by search and shows an accurate count beside the field (T096)', async () => {
+			stubTransport({
+				sheet: sheetFixture({
+					transactions: [
+						transactionFixture('tx-1', {
+							activeRevision: revisionFixture({
+								description: 'Taxi to the airport',
+								costCenter: { id: 'cc-1', name: 'Operations' },
+								expenseType: { id: 'et-1', name: 'Transport' }
+							})
+						}),
+						transactionFixture('tx-2', {
+							activeRevision: revisionFixture({
+								description: 'Office supplies',
+								costCenter: { id: 'cc-2', name: 'Marketing' },
+								expenseType: { id: 'et-2', name: 'Supplies' }
+							})
+						}),
+						transactionFixture('tx-3', {
+							activeRevision: revisionFixture({
+								description: 'Client dinner',
+								costCenter: { id: 'cc-1', name: 'Operations' },
+								expenseType: { id: 'et-3', name: 'Meals' }
+							})
+						})
+					]
+				})
+			})
+			const wrapper = await mountAt('/sheets/sh-1', SheetDetailView)
+
+			expect(wrapper.find('[data-test="workspace-table-scroll"]').exists()).toBe(true)
+			expect(wrapper.findAll('[data-test="sheet-transaction-row"]')).toHaveLength(3)
+			expect(wrapper.find('[data-test="transactions-count"]').text()).toBe('3 of 3')
+
+			const input = wrapper.find('.toolbar-search')
+			await input.setValue('Operations')
+			await flushPromises()
+			expect(wrapper.findAll('[data-test="sheet-transaction-row"]')).toHaveLength(2)
+			expect(wrapper.find('[data-test="transactions-count"]').text()).toBe('2 of 3')
+
+			await input.setValue('Supplies')
+			await flushPromises()
+			expect(wrapper.findAll('[data-test="sheet-transaction-row"]')).toHaveLength(1)
+			expect(wrapper.find('[data-test="transactions-count"]').text()).toBe('1 of 3')
+
+			await input.setValue('ZZZ-no-match')
+			await flushPromises()
+			expect(wrapper.findAll('[data-test="sheet-transaction-row"]')).toHaveLength(0)
+			expect(wrapper.find('[data-test="transactions-count"]').text()).toBe('0 of 3')
+			expect(wrapper.find('[data-test="workspace-no-results"]').exists()).toBe(true)
+			expect(wrapper.find('[data-test="workspace-no-results"]').text()).toBe('workspace.noResults')
+
+			const clear = wrapper.find('.toolbar-clear')
+			expect(clear.exists()).toBe(true)
+			await clear.trigger('click')
+			await flushPromises()
+			expect(wrapper.findAll('[data-test="sheet-transaction-row"]')).toHaveLength(3)
+			expect(wrapper.find('[data-test="transactions-count"]').text()).toBe('3 of 3')
+			expect(wrapper.find('.toolbar-clear').exists()).toBe(false)
+		})
+
+		it('places the Add transaction action on the toolbar right, only for an OPEN sheet (T096)', async () => {
+			stubTransport()
+			const wrapper = await mountAt('/sheets/sh-1', SheetDetailView)
+			expect(wrapper.find('[data-test="transactions-toolbar"]').exists()).toBe(true)
+			expect(wrapper.find('[data-test="create-transaction-btn"]').exists()).toBe(true)
+			expect(wrapper.find('[data-test="transactions-count"]').exists()).toBe(true)
+		})
+
+		it('keeps header, summary, tabs and toolbar fixed while rows scroll in their own container (T095)', async () => {
+			stubTransport()
+			const wrapper = await mountAt('/sheets/sh-1', SheetDetailView)
+			expect(wrapper.find('[data-test="sheet-workspace"]').exists()).toBe(true)
+			expect(wrapper.find('[data-test="workspace-summary-row"]').exists()).toBe(true)
+			expect(wrapper.find('[data-test="transactions-toolbar"]').exists()).toBe(true)
+			expect(wrapper.find('[data-test="workspace-table-scroll"]').exists()).toBe(true)
+			expect(wrapper.find('.workspace-table thead').exists()).toBe(true)
+		})
+
+		it('retains manager decision dates in the History tab (T097)', async () => {
+			stubTransport({
+				sheet: sheetFixture({
+					transactions: [transactionFixture('tx-1', { status: 'AWAITING_COST_CENTER_REVIEW' as TransactionStatus, stage: 'COST_CENTER' })]
+				}),
+				audit: { 'tx-1': () => [auditFixture()] }
+			})
+			const wrapper = await mountAt('/sheets/sh-1', SheetDetailView)
+			await wrapper.find('[data-test="history-tab"]').trigger('click')
+			await flushPromises()
+			const events = wrapper.findAll('[data-test="history-event"]')
+			expect(events).toHaveLength(1)
+			expect(events[0]?.text()).toContain('Reza')
+			expect(events[0]?.find('[data-test="history-event-decision"]').exists()).toBe(true)
+			expect(events[0]?.find('.history-event__time').exists()).toBe(true)
 		})
 	})
 })

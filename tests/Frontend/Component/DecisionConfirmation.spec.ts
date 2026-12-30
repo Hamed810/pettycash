@@ -142,30 +142,41 @@ describe('DecisionConfirmation (UXC-5-04)', () => {
 		const dialog = document.body.querySelector('[data-testid="decision-modal"]')
 		expect(dialog?.getAttribute('role')).toBe('dialog')
 		expect(dialog?.getAttribute('aria-modal')).toBe('true')
-		expect(document.body.querySelector('[data-testid="decision-modal-transaction-id"]')?.textContent).toBe('tx-1')
 		expect(document.body.querySelector('[data-testid="decision-modal-amount"]')?.textContent).toBe(formatMoney({ amountMinor: 50000, currency: 'IRR', minorUnit: 0 }))
 		expect(document.body.querySelector('[data-testid="decision-confirm-btn"]')?.textContent).toContain('reviews.quickReview.decision.approveConfirm')
+		wrapper.unmount()
+	})
+
+	it('shows the transaction title and amount once in a compact summary, with no identifiers', () => {
+		const wrapper = mountConfirmation()
+		expect(document.body.querySelector('[data-testid="decision-modal-transaction-id"]')).toBeNull()
+		expect(document.body.querySelector('[data-testid="decision-modal-transaction-title"]')).toBeNull()
+		expect(document.body.querySelector('.decision-modal__eyebrow')).toBeNull()
+		expect(document.body.querySelector('.decision-modal__summary-title')?.textContent).toBe('Taxi to client site')
 		wrapper.unmount()
 	})
 
 	it('switches to the Reject copy and marks the explanation required', () => {
 		const wrapper = mountConfirmation({ decision: 'REJECT' })
 		expect(document.body.querySelector('[data-testid="decision-modal-title"]')?.textContent).toContain('reviews.quickReview.decision.rejectTitle')
-		expect(document.body.querySelector('[data-testid="decision-note-input"]')?.getAttribute('aria-required')).toBeNull()
-		// The reject hint is the mandatory-explanation wording; Approve's hint is absent-placeholder.
-		expect(document.body.querySelector('[data-testid="decision-modal"]')?.textContent).toContain('reviews.quickReview.decision.rejectNoteHint')
+		expect(document.body.querySelector('[data-testid="decision-note-input"]')).not.toBeNull()
+		expect(document.body.querySelector('[data-testid="decision-modal"]')?.textContent).toContain('reviews.quickReview.decision.rejectNoteLabel')
 		wrapper.unmount()
 	})
 
 	it('switches to the Return copy', () => {
 		const wrapper = mountConfirmation({ decision: 'RETURN' })
 		expect(document.body.querySelector('[data-testid="decision-modal-title"]')?.textContent).toContain('reviews.quickReview.decision.returnTitle')
+		expect(document.body.querySelector('[data-testid="decision-note-input"]')).not.toBeNull()
 		wrapper.unmount()
 	})
 
 	it('posts exactly one transaction decision with the guarded version and one command identity', async () => {
 		recordDecision.mockResolvedValue(decisionResult())
 		const wrapper = mountConfirmation()
+		// Approve note is hidden by default; reveal it first
+		document.body.querySelector<HTMLElement>('[data-testid="decision-add-note"] button')?.click()
+		await nextTick()
 		await typeExplanation('Looks right.')
 		document.body.querySelector<HTMLElement>('[data-testid="decision-confirm-btn"]')?.click()
 		await flushPromises()
@@ -220,6 +231,22 @@ describe('DecisionConfirmation (UXC-5-04)', () => {
 		wrapper.unmount()
 	})
 
+	it('hides the Approve note field by default and shows an Add note control', () => {
+		const wrapper = mountConfirmation({ decision: 'APPROVE' })
+		expect(document.body.querySelector('[data-testid="decision-note-input"]')).toBeNull()
+		expect(document.body.querySelector('[data-testid="decision-add-note"]')).not.toBeNull()
+		wrapper.unmount()
+	})
+
+	it('reveals the Approve note field when Add note is clicked', async () => {
+		const wrapper = mountConfirmation({ decision: 'APPROVE' })
+		expect(document.body.querySelector('[data-testid="decision-note-input"]')).toBeNull()
+		document.body.querySelector<HTMLElement>('[data-testid="decision-add-note"] button')?.click()
+		await nextTick()
+		expect(document.body.querySelector('[data-testid="decision-note-input"]')).not.toBeNull()
+		wrapper.unmount()
+	})
+
 	it('keeps the confirm control disabled without an explicit server grant', () => {
 		const wrapper = mountConfirmation({ allowedActions: { canReject: true, canReturn: true } })
 		const confirm = document.body.querySelector<HTMLButtonElement>('[data-testid="decision-confirm-btn"]')
@@ -246,6 +273,9 @@ describe('DecisionConfirmation (UXC-5-04)', () => {
 	it('reports a version conflict and an authorization refusal with their own words', async () => {
 		recordDecision.mockRejectedValue({ status: 409, body: { code: 'TRANSACTION_VERSION_CONFLICT' } })
 		const wrapper = mountConfirmation()
+		// Approve note is hidden by default; reveal it first
+		document.body.querySelector<HTMLElement>('[data-testid="decision-add-note"] button')?.click()
+		await nextTick()
 		await typeExplanation('retry')
 		document.body.querySelector<HTMLElement>('[data-testid="decision-confirm-btn"]')?.click()
 		await flushPromises()
@@ -254,6 +284,8 @@ describe('DecisionConfirmation (UXC-5-04)', () => {
 
 		recordDecision.mockRejectedValue({ status: 403, body: { code: 'FORBIDDEN' } })
 		const forbidden = mountConfirmation()
+		document.body.querySelector<HTMLElement>('[data-testid="decision-add-note"] button')?.click()
+		await nextTick()
 		await typeExplanation('retry')
 		document.body.querySelector<HTMLElement>('[data-testid="decision-confirm-btn"]')?.click()
 		await flushPromises()
@@ -264,6 +296,9 @@ describe('DecisionConfirmation (UXC-5-04)', () => {
 	it('keeps the typed explanation when a submission fails', async () => {
 		recordDecision.mockRejectedValue({ status: 409, body: { code: 'TRANSACTION_VERSION_CONFLICT' } })
 		const wrapper = mountConfirmation()
+		// Approve note is hidden by default; reveal it first
+		document.body.querySelector<HTMLElement>('[data-testid="decision-add-note"] button')?.click()
+		await nextTick()
 		await typeExplanation('kept note')
 		document.body.querySelector<HTMLElement>('[data-testid="decision-confirm-btn"]')?.click()
 		await flushPromises()

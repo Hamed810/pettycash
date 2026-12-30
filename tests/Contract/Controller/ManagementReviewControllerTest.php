@@ -320,6 +320,35 @@ final class ManagementReviewControllerTest extends TestCase
         self::assertTrue($found, 'the fixture transaction must appear in the returns queue');
     }
 
+    public function testReturnsQueueItemsCarryAllowedActions(): void
+    {
+        ContractFixtures::prepare('correction');
+
+        $response = $this->client->request('GET', '/ocs/v2.php/apps/pettycash/api/v1/returns');
+
+        $this->assertEquals(200, $response->getStatusCode(), 'GET /returns should return 200 OK');
+        $this->assertOcsResponseStructure($response, 200);
+
+        $data = $this->ocsData($response);
+        $items = $data['items'] ?? [];
+        $this->assertNotEmpty($items, 'The correction fixture must surface at least one returned transaction');
+
+        $found = false;
+        foreach ($items as $item) {
+            if (($item['id'] ?? null) === ContractFixtures::transactionId()) {
+                $found = true;
+                // allowedActions is optional per contract but emitted by summary() for GET /returns;
+                // when present it carries the server-computed capability set.
+                self::assertArrayHasKey('allowedActions', $item, 'the returned item must carry allowedActions');
+                self::assertIsArray($item['allowedActions'], 'allowedActions must be an array');
+                self::assertArrayHasKey('canCorrect', $item['allowedActions'], 'allowedActions must name canCorrect');
+                self::assertIsBool($item['allowedActions']['canCorrect'], 'canCorrect must be a boolean');
+            }
+        }
+
+        self::assertTrue($found, 'the fixture transaction must appear in the returns queue');
+    }
+
     // ===== DECISIONS =====
 
     public function testRecordDecisionApproveReturns201WithDecisionResult(): void

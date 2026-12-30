@@ -351,8 +351,31 @@ under `artifacts/visual-review/`.
 
 8. **No new dependencies.** `@nextcloud/vue` 9.x and existing project utilities remain the approved stack; no Vuetify, no `v-*` components, no second UI framework, no focus-trap library.
 
----
+### C-27 — Compact workspace header and scrollable transaction table (`FR-005-079`, `FR-005-080`, `SC-005-034`, `SC-005-035`)
 
+1. **Compact header.** The sheet title and the OPEN status pill share one compact line; the sheet metadata (currency, owner, first submitted, transaction count) is compressed into a single row beneath the header; vertical space used by header, metadata, summary, and tabs is reduced versus the previous layout.
+2. **Scrollable rows, fixed chrome.** The transaction rows scroll inside their own container while the workspace header, summary, tabs, and table toolbar remain fixed; table headings stay visible (sticky) while rows scroll; the layout renders without horizontal scroll in English LTR and Persian RTL at desktop and at the 390px mobile floor; no `overflow-x: auto|scroll` is introduced (the repository-wide FR-071 ban stands).
+3. **Redundant copy removed.** Always-on explanatory copy that duplicates the compact header is removed; actionable readiness blockers and mapped submission errors remain visible and accessible at the submission point.
+
+### C-28 — Transaction search and Add transaction placement (`FR-005-081`, `SC-005-036`, `SC-005-037`)
+
+1. **Search filters current rows.** A functional search field sits above the transaction table and filters the rows currently shown in the workspace (client-side; no new API request), searching description, cost center, expense type, amount, date, and status where available.
+2. **Count, clear, no-results.** An accurate result count appears beside the search field; a clear-search control is provided; an accessible no-results state is shown when nothing matches.
+3. **Add transaction on the toolbar.** The prominent Add transaction action moves to the right side of the table toolbar; it is rendered only for an `OPEN` sheet under the existing sheet-state rules; no filtering or paging semantics outside this sheet table change.
+
+### C-29 — Compact stage-total approval summary (`FR-005-082`, `SC-005-038`)
+
+1. **Server-projected values only.** The compact horizontal summary shows recorded amount (`totals.current`), Cost Center Manager approved amount (`totals.costCenterApproved`), Finance Manager approved amount (`totals.financeApproved`), Senior Manager approved amount (`totals.seniorApproved`), and rejected amount (`totals.effectiveRejected`), each treated as its own stage total; **0** stage totals are added together; no client-side derivation replaces the server projection.
+2. **Redundant summary removed.** The redundant latest-approved summary is removed; the Approvals workspace tab is retained and continues to present server-projected approval data. The Approvals tab also exposes each recorded manager decision — the deciding manager's name, the decision outcome (approve/reject/return), the associated transaction, and the decision timestamp — in the Approvals tab itself.
+
+### C-30 — Approvals tab exposes manager decision dates (`FR-005-082`, `SC-005-039`)
+
+1. **Decision dates visible in the Approvals tab.** When the Approvals tab is active, each recorded manager decision is visible inside it: the manager's name (`actor.displayName`), the decision outcome from the event's `after.decision` payload (approve/reject/return), the associated transaction label, and the decision timestamp (`occurredAt`).
+2. **Transaction-specific dates preserved.** Decisions are transaction-specific; each event keeps its own `occurredAt` date. **0** dates are synthesized or collapsed into a single stage date.
+3. **Existing audit feeds reused.** No new API endpoint is requested. The same per-transaction audit feeds (`GET /transactions/{id}/audit`) used by the History tab are reused through `useSheetHistory`; the feeds are loaded when the Approvals tab becomes active.
+4. **History tab preserved.** The existing History tab and its behavior are unchanged; it remains available as a per-transaction aggregation.
+
+---
 
 ## 3. Management contract (this feature's own ledger)
 

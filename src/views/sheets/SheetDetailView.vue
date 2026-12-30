@@ -8,10 +8,8 @@ import { ApiError, type AuditEvent, type SheetStatus, type TransactionSummary } 
 import { parseEvidenceFieldErrors, type EvidenceFieldError } from '@/utils/evidenceFieldErrors'
 import { NcButton, NcIconSvgWrapper, NcNoteCard } from '@nextcloud/vue'
 import {
-	mdiCheckCircle,
 	mdiCheckCircleOutline,
 	mdiClose,
-	mdiCloseCircleOutline,
 	mdiDelete,
 	mdiEye,
 	mdiFileDocumentOutline,
@@ -99,15 +97,30 @@ const isSubmitted = computed(() => sheet.value?.status !== 'OPEN')
 const isOpen = computed(() => sheet.value?.status === 'OPEN')
 const sheetTransactions = computed(() => sheet.value?.transactions ?? [])
 
-/**
- * The approved workspace cards colour the approved figure by its own state: a sheet whose latest
- * outcome has a non-zero approved amount gets the primary blue, and without one the figure stays the
- * neutral text colour. The rejected figure is the same rule the reference cards follow.
- */
-const approvedTotalAmount = computed(() =>
-	sheet.value?.totals.effectiveApproved?.amountMinor ?? 0)
 const rejectedTotalAmount = computed(() =>
 	sheet.value?.totals.effectiveRejected?.amountMinor ?? 0)
+
+/**
+ * Client-side filtering of the rows already loaded for this sheet. No new API request; no change to
+ * filtering or paging semantics outside this table. Searches description, cost center, expense type,
+ * amount, date and status where available.
+ */
+const filteredTransactions = computed(() => {
+	const q = searchQuery.value.trim().toLowerCase()
+	if (!q) return sheetTransactions.value
+	return sheetTransactions.value.filter((item) => {
+		const rev = item.activeRevision
+		const haystack = [
+			rev?.description ?? '',
+			rev?.costCenter?.name ?? '',
+			rev?.expenseType?.name ?? '',
+			formatMoney(rev?.amount ?? 0),
+			rev?.expenseDate ? formatDate(rev.expenseDate) : '',
+			t('pettycash', purchaserStatusLabels[item.status] ?? item.status)
+		].join(' ').toLowerCase()
+		return haystack.includes(q)
+	})
+})
 
 /**
  * The ⓘ affordance beside the status pill explains the status in one line, exactly as the
@@ -171,6 +184,7 @@ const notFound = computed(() => (!sheet.value || sheet.value.id !== sheetId.valu
 
 const TITLE_ID = 'sheet-workspace-title'
 const dialogRef = ref<HTMLElement | null>(null)
+const searchQuery = ref('')
 
 /** T058: the named receipt refusals from the server's 422, kept separate from the short message. */
 const submissionEvidenceErrors = ref<EvidenceFieldError[]>([])
@@ -567,6 +581,11 @@ const stageFigures = computed(() => [
 	{ stage: 'FINANCE', value: sheet.value?.totals.financeApproved }
 ])
 
+/** Recorded manager decisions (APPROVE/REJECT/RETURN) from the merged audit events, used by the Approvals tab. */
+const approvalDecisions = computed(() =>
+	history.merged.value.filter((event) => decisionFrom(event) !== null)
+)
+
 /* ------------------------------------------------------------------ *
  * History (T037)
  * ------------------------------------------------------------------ */
@@ -587,7 +606,9 @@ const historyTransactions = computed(() => sheetTransactions.value.map((item, in
 watch(
 	[activeTab, historyTransactions],
 	() => {
-		if (activeTab.value === 'history') history.ensureLoaded(historyTransactions.value)
+		if (activeTab.value === 'history' || activeTab.value === 'approvals') {
+			history.ensureLoaded(historyTransactions.value)
+		}
 	},
 	{ immediate: true }
 )
@@ -721,49 +742,29 @@ function decisionFrom(event: AuditEvent): string | null {
 					</div>
 				</dl>
 
-				<div class="workspace-cards">
-					<div class="workspace-figure workspace-figure--recorded" data-test="workspace-recorded-total">
-						<span class="workspace-figure__icon" aria-hidden="true">
-							<NcIconSvgWrapper :path="mdiWalletOutline" :size="20" />
-						</span>
-						<span class="workspace-figure__body">
-							<span class="workspace-figure__label">{{ t('pettycash', 'workspace.recordedAmount') }}</span>
-							<strong class="workspace-figure__value workspace-figure__value--success">{{ formatMoney(sheet?.totals.current) }}</strong>
-							<span class="workspace-figure__caption">{{ t('pettycash', 'workspace.recordedCaption') }}</span>
-						</span>
+				<div class="workspace-summary-row" data-test="workspace-summary-row">
+					<div class="summary-value summary-value--recorded">
+						<span class="summary-value__label">{{ t('pettycash', 'workspace.recordedAmount') }}</span>
+						<strong class="summary-value__value summary-value__value--success">{{ formatMoney(sheet?.totals.current) }}</strong>
 					</div>
-					<div
-						class="workspace-figure"
-						:class="{ 'workspace-figure--approved': approvedTotalAmount > 0 }"
-						data-test="workspace-approved-total"
-					>
-						<span class="workspace-figure__icon" aria-hidden="true">
-							<NcIconSvgWrapper :path="mdiCheckCircle" :size="20" />
-						</span>
-						<span class="workspace-figure__body">
-							<span class="workspace-figure__label">{{ t('pettycash', 'workspace.latestApproved') }}</span>
-							<strong
-								class="workspace-figure__value"
-								:class="approvedTotalAmount > 0 ? 'workspace-figure__value--primary' : undefined"
-							>
-								{{ formatMoney(sheet?.totals.effectiveApproved) }}
-							</strong>
-							<span class="workspace-figure__caption">{{ t('pettycash', 'workspace.approvedCaption') }}</span>
-						</span>
+					<div class="summary-value summary-value--cost-center">
+						<span class="summary-value__label">{{ t('pettycash', 'workspace.costCenterApproved') }}</span>
+						<strong class="summary-value__value">{{ formatMoney(sheet?.totals.costCenterApproved) }}</strong>
+					</div>
+					<div class="summary-value summary-value--finance">
+						<span class="summary-value__label">{{ t('pettycash', 'workspace.financeApproved') }}</span>
+						<strong class="summary-value__value">{{ formatMoney(sheet?.totals.financeApproved) }}</strong>
+					</div>
+					<div class="summary-value summary-value--senior">
+						<span class="summary-value__label">{{ t('pettycash', 'workspace.seniorApproved') }}</span>
+						<strong class="summary-value__value">{{ formatMoney(sheet?.totals.seniorApproved) }}</strong>
 					</div>
 					<div
 						v-if="rejectedTotalAmount > 0"
-						class="workspace-figure workspace-figure--rejected"
-						data-test="workspace-rejected-total"
+						class="summary-value summary-value--rejected"
 					>
-						<span class="workspace-figure__icon" aria-hidden="true">
-							<NcIconSvgWrapper :path="mdiCloseCircleOutline" :size="20" />
-						</span>
-						<span class="workspace-figure__body">
-							<span class="workspace-figure__label">{{ t('pettycash', 'workspace.rejectedAmount') }}</span>
-							<strong class="workspace-figure__value workspace-figure__value--error">{{ formatMoney(sheet?.totals.effectiveRejected) }}</strong>
-							<span class="workspace-figure__caption">{{ t('pettycash', 'workspace.rejectedCaption') }}</span>
-						</span>
+						<span class="summary-value__label">{{ t('pettycash', 'workspace.rejectedAmount') }}</span>
+						<strong class="summary-value__value summary-value__value--error">{{ formatMoney(sheet?.totals.effectiveRejected) }}</strong>
 					</div>
 				</div>
 			</div>
@@ -843,7 +844,6 @@ function decisionFrom(event: AuditEvent): string | null {
 					>
 						<NcIconSvgWrapper :path="tabIcons[tab]" :size="18" aria-hidden="true" />
 						<span>{{ t('pettycash', tabLabels[tab]) }}</span>
-						<span v-if="tab === 'transactions'" class="workspace-tab__count">({{ sheetTransactions.length }})</span>
 					</button>
 				</div>
 
@@ -853,9 +853,32 @@ function decisionFrom(event: AuditEvent): string | null {
 					role="tabpanel"
 					:aria-labelledby="tabButtonId('transactions')"
 					tabindex="0"
+					class="workspace-tabpanel"
 					data-test="transactions-panel"
 				>
-					<div class="transactions-bar">
+					<div class="transactions-toolbar" data-test="transactions-toolbar">
+						<div class="toolbar-fields">
+							<input
+								v-model="searchQuery"
+								type="search"
+								class="toolbar-search"
+								data-test="workspace-search-input"
+								:placeholder="t('pettycash', 'workspace.searchPlaceholder')"
+								:aria-label="t('pettycash', 'workspace.searchPlaceholder')"
+							>
+							<button
+								v-if="searchQuery"
+								type="button"
+								class="toolbar-clear"
+								:aria-label="t('pettycash', 'workspace.clearSearch')"
+								@click="searchQuery = ''"
+							>
+								<NcIconSvgWrapper :path="mdiClose" :size="16" aria-hidden="true" />
+							</button>
+							<span class="toolbar-count" data-test="transactions-count">
+								{{ filteredTransactions.length }} of {{ sheetTransactions.length }}
+							</span>
+						</div>
 						<NcButton
 							v-if="!isSubmitted"
 							variant="tertiary"
@@ -872,49 +895,56 @@ function decisionFrom(event: AuditEvent): string | null {
 						<p v-if="sheetStore.detailLoadingId === sheetId && sheetTransactions.length === 0" class="workspace-state" data-test="transaction-loading">
 							{{ t('pettycash', 'common.loading') }}
 						</p>
-						<ResponsiveTable
-							class="workspace-table"
-							:columns="transactionColumns"
-							:rows="sheetTransactions"
-							:cell="transactionCell"
-							:row-key="transactionRowKey"
-							:caption="t('pettycash', 'sheets.transactions')"
-							:loading="sheetStore.detailLoadingId === sheetId"
-							test-id="transaction-table"
-							test-id-prefix="sheet-transaction"
-							row-test-id="sheet-transaction-row"
-							:card-row-test-id="sheetTransactionCardId"
-						/>
-					</div>
-
-					<section v-if="isOpen" class="readiness" data-test="readiness" aria-labelledby="readiness-title">
-						<span class="readiness__icon" aria-hidden="true">
-							<NcIconSvgWrapper :path="mdiInformationOutline" :size="20" />
-						</span>
-						<div class="readiness__body">
-							<p class="readiness__open" data-test="workspace-open-hint">
-								{{ t('pettycash', 'workspace.openHint') }}
+						<div class="workspace-table-scroll" data-test="workspace-table-scroll">
+							<p
+								v-if="searchQuery && filteredTransactions.length === 0"
+								class="workspace-state"
+								data-test="workspace-no-results"
+								role="status"
+								aria-live="polite"
+							>
+								{{ t('pettycash', 'workspace.noResults') }}
 							</p>
-							<h3 id="readiness-title" class="readiness__title">{{ t('pettycash', 'readiness.title') }}</h3>
-							<div v-if="readinessBlockers.length > 0">
-								<p class="readiness__lead">{{ t('pettycash', 'readiness.blocked') }}</p>
-								<ul class="readiness__list">
-									<li
-										v-for="blocker in readinessBlockers"
-										:key="blocker"
-										class="readiness__blocker"
-										data-test="readiness-blocker"
-									>
-										{{ blocker }}
-									</li>
-								</ul>
-							</div>
-							<p v-else class="readiness__ready" data-test="readiness-ready">
-								{{ t('pettycash', 'readiness.ready') }}
-							</p>
-							<p class="readiness__note">{{ t('pettycash', 'readiness.submitHint') }}</p>
+							<ResponsiveTable
+								class="workspace-table"
+								:columns="transactionColumns"
+								:rows="filteredTransactions"
+								:cell="transactionCell"
+								:row-key="transactionRowKey"
+								:caption="t('pettycash', 'sheets.transactions')"
+								:loading="sheetStore.detailLoadingId === sheetId"
+								test-id="transaction-table"
+								test-id-prefix="sheet-transaction"
+								row-test-id="sheet-transaction-row"
+								:card-row-test-id="sheetTransactionCardId"
+							/>
+							<section v-if="isOpen" class="readiness" data-test="readiness" aria-labelledby="readiness-title">
+								<span class="readiness__icon" aria-hidden="true">
+									<NcIconSvgWrapper :path="mdiInformationOutline" :size="20" />
+								</span>
+								<div class="readiness__body">
+									<h3 id="readiness-title" class="readiness__title">{{ t('pettycash', 'readiness.title') }}</h3>
+									<div v-if="readinessBlockers.length > 0">
+										<p class="readiness__lead">{{ t('pettycash', 'readiness.blocked') }}</p>
+										<ul class="readiness__list">
+											<li
+												v-for="blocker in readinessBlockers"
+												:key="blocker"
+												class="readiness__blocker"
+												data-test="readiness-blocker"
+											>
+												{{ blocker }}
+											</li>
+										</ul>
+									</div>
+									<p v-else class="readiness__ready" data-test="readiness-ready">
+										{{ t('pettycash', 'readiness.ready') }}
+									</p>
+									<p class="readiness__note">{{ t('pettycash', 'readiness.submitHint') }}</p>
+								</div>
+							</section>
 						</div>
-					</section>
+					</div>
 				</section>
 
 				<section
@@ -923,6 +953,7 @@ function decisionFrom(event: AuditEvent): string | null {
 					role="tabpanel"
 					:aria-labelledby="tabButtonId('approvals')"
 					tabindex="0"
+					class="workspace-tabpanel workspace-tabpanel--scroll"
 					data-test="approvals-panel"
 				>
 					<p class="workspace-hint">{{ t('pettycash', 'workspace.approvalsIntro') }}</p>
@@ -933,9 +964,34 @@ function decisionFrom(event: AuditEvent): string | null {
 							<dd class="stage-card__value">{{ formatMoney(figure.value) }}</dd>
 						</div>
 					</dl>
-					<p class="workspace-hint" data-test="approvals-counts-unavailable">
-						{{ t('pettycash', 'workspace.approvalsCountsUnavailable') }}
+					<h3 class="workspace-section-title" data-test="approvals-decisions-title">
+						{{ t('pettycash', 'workspace.approvalsDecisions') }}
+					</h3>
+					<p v-if="history.loading.value && history.loaded.value === 0" class="workspace-state" data-test="approvals-decisions-loading">
+						{{ t('pettycash', 'common.loading') }}
 					</p>
+					<p v-if="!history.loading.value && approvalDecisions.length === 0 && history.errors.value.length === 0" class="workspace-hint" data-test="approvals-decisions-empty">
+						{{ t('pettycash', 'workspace.approvalsNoDecisions') }}
+					</p>
+					<div v-for="failure in history.errors.value" :key="failure.transactionId" class="alert alert--error" role="alert" data-test="approvals-decisions-error">
+						{{ t('pettycash', 'workspace.historyError') }} — {{ failure.transactionId }}
+					</div>
+					<ol v-if="approvalDecisions.length > 0 && !history.loading.value" class="history-list" data-test="approvals-decisions-list">
+						<li v-for="event in approvalDecisions" :key="event.id" class="history-event" data-test="approvals-decision-event">
+							<div class="history-event__head">
+								<time class="history-event__time">{{ formatDate(event.occurredAt) }}</time>
+							</div>
+							<div class="history-event__meta">
+								<span class="history-event__transaction" data-test="approvals-transaction">{{ event.transactionLabel }}</span>
+								<span>{{ t('pettycash', stageKey(event.stage)) }}</span>
+								<span>{{ event.actor.displayName }}</span>
+							</div>
+							<dl class="history-event__decision">
+								<dt>{{ t('pettycash', 'workspace.decision') }}</dt>
+								<dd data-test="approvals-decision">{{ decisionFrom(event) }}</dd>
+							</dl>
+						</li>
+					</ol>
 				</section>
 
 				<section
@@ -944,6 +1000,7 @@ function decisionFrom(event: AuditEvent): string | null {
 					role="tabpanel"
 					:aria-labelledby="tabButtonId('overview')"
 					tabindex="0"
+					class="workspace-tabpanel workspace-tabpanel--scroll"
 					data-test="overview-panel"
 				>
 					<div class="overview-grid">
@@ -1021,6 +1078,7 @@ function decisionFrom(event: AuditEvent): string | null {
 					role="tabpanel"
 					:aria-labelledby="tabButtonId('history')"
 					tabindex="0"
+					class="workspace-tabpanel workspace-tabpanel--scroll"
 					data-test="history-panel"
 				>
 					<h3 class="workspace-section-title">{{ t('pettycash', 'workspace.tabHistory') }}</h3>
@@ -1197,9 +1255,11 @@ function decisionFrom(event: AuditEvent): string | null {
  */
 .sheet-workspace__dialog {
 	position: relative;
+	display: flex;
+	flex-direction: column;
 	inline-size: min(100%, 72rem);
 	max-block-size: 92vh;
-	overflow: clip auto;
+	overflow: hidden;
 	padding: 1.75rem 2rem;
 	border-radius: var(--border-radius-large);
 	background-color: var(--color-main-background);
@@ -1350,8 +1410,8 @@ function decisionFrom(event: AuditEvent): string | null {
 }
 
 .workspace-facts {
-	display: grid;
-	grid-template-columns: 1fr;
+	display: flex;
+	flex-wrap: wrap;
 	gap: 0.6rem 1rem;
 	margin: 0;
 }
@@ -1394,97 +1454,39 @@ function decisionFrom(event: AuditEvent): string | null {
  * the approved card follows the reference's blue accent, the rejected card appears with an error
  * tint only when a non-zero amount exists to report.
  */
-.workspace-cards {
-	display: grid;
-	grid-template-columns: 1fr;
-	gap: 0.9rem;
-}
-
-.workspace-figure {
+.workspace-summary-row {
 	display: flex;
-	align-items: flex-start;
-	gap: 0.75rem;
-	padding: 1rem 1.1rem;
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-large);
-	background-color: var(--color-background-hover);
-}
-
-.workspace-figure__icon {
-	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 0.6rem 1rem;
 	align-items: center;
-	justify-content: center;
-	flex: 0 0 auto;
-	inline-size: 2.25rem;
-	block-size: 2.25rem;
-	border-radius: var(--border-radius);
-	background-color: color-mix(in srgb, var(--color-text-maxcontrast) 10%, var(--color-main-background));
-	color: var(--color-text-maxcontrast);
+	margin: 0;
 }
 
-.workspace-figure__body {
+.summary-value {
 	display: flex;
 	flex-direction: column;
 	gap: 0.1rem;
 	min-inline-size: 0;
 }
 
-.workspace-figure__label {
-	color: var(--color-text-maxcontrast);
-}
-
-.workspace-figure__value {
-	font-size: 1.5rem;
-	line-height: 1.25;
-	font-variant-numeric: tabular-nums;
-}
-
-.workspace-figure__caption {
+.summary-value__label {
 	color: var(--color-text-maxcontrast);
 	font-size: var(--font-size-floor);
 }
 
-.workspace-figure--recorded {
-	border-color: color-mix(in srgb, var(--color-success) 30%, transparent);
-	background-color: color-mix(in srgb, var(--color-success) 9%, var(--color-main-background));
+.summary-value__value {
+	font-size: 1.25rem;
+	line-height: 1.25;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
-.workspace-figure--recorded .workspace-figure__icon {
-	background-color: color-mix(in srgb, var(--color-success) 16%, var(--color-main-background));
+.summary-value__value--success {
 	color: var(--color-success-text, var(--color-success));
 }
 
-.workspace-figure__value--success {
-	color: var(--color-success-text, var(--color-success));
-}
-
-/* The approved figure keeps Nextcloud's static primary blue -- the reference colours it differently
-   from the workspace's green brand, and `--color-primary` still resolves to blue under the re-key. */
-.workspace-figure--approved {
-	border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
-	background-color: color-mix(in srgb, var(--color-primary) 8%, var(--color-main-background));
-}
-
-.workspace-figure--approved .workspace-figure__icon {
-	background-color: color-mix(in srgb, var(--color-primary) 14%, var(--color-main-background));
-	color: var(--color-primary);
-}
-
-.workspace-figure__value--primary {
-	color: var(--color-primary);
-}
-
-.workspace-figure--rejected {
-	border-color: color-mix(in srgb, var(--color-error) 30%, transparent);
-	background-color: color-mix(in srgb, var(--color-error) 9%, var(--color-main-background));
-}
-
-.workspace-figure--rejected .workspace-figure__icon {
-	background-color: color-mix(in srgb, var(--color-error) 16%, var(--color-main-background));
-	color: var(--color-error-text, var(--color-error));
-}
-
-.workspace-figure__value--error {
+.summary-value__value--error {
 	color: var(--color-error-text, var(--color-error));
 }
 
@@ -1569,6 +1571,18 @@ function decisionFrom(event: AuditEvent): string | null {
 	outline: none;
 }
 
+.workspace-tabpanel {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.workspace-tabpanel--scroll {
+	overflow: auto;
+}
+
 .workspace-tab__count {
 	margin-inline-start: 0.15rem;
 	color: inherit;
@@ -1579,10 +1593,58 @@ function decisionFrom(event: AuditEvent): string | null {
  * The panel action bar: the "Add transaction" affordance lives on the table it belongs to, in the
  * reference's spot at the inline end. The green is the workspace brand.
  */
-.transactions-bar {
+.transactions-toolbar {
 	display: flex;
-	justify-content: flex-end;
-	margin-block-end: 0.35rem;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	margin-block-end: 0.5rem;
+	flex-wrap: wrap;
+}
+
+.toolbar-fields {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.toolbar-search {
+	flex: 1;
+	min-inline-size: 0;
+	padding: 0.4rem 0.6rem;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius);
+	font-size: var(--font-size-floor);
+	color: var(--color-main-text);
+	background-color: var(--color-main-background);
+}
+
+.toolbar-search::placeholder {
+	color: var(--color-text-light);
+}
+
+.toolbar-clear {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0.25rem;
+	border: 0;
+	background: none;
+	cursor: pointer;
+	border-radius: var(--border-radius);
+	color: var(--color-main-text);
+}
+
+.toolbar-clear:hover {
+	background-color: var(--color-background-hover);
+}
+
+.toolbar-count {
+	font-size: var(--font-size-floor);
+	color: var(--color-text-maxcontrast);
+	white-space: nowrap;
 }
 
 .add-transaction-btn {
@@ -1647,7 +1709,18 @@ function decisionFrom(event: AuditEvent): string | null {
 }
 
 .workspace-table :deep(thead) {
+	position: sticky;
+	top: 0;
+	z-index: 3;
 	background-color: var(--color-background-dark);
+}
+
+.workspace-table-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
 }
 
 .workspace-table :deep(thead th) {
@@ -2140,10 +2213,6 @@ function decisionFrom(event: AuditEvent): string | null {
 }
 
 @media (width >= 600px) {
-	.workspace-cards {
-		grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-	}
-
 	.workspace-facts {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}

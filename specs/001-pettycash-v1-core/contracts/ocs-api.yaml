@@ -2523,6 +2523,12 @@ components:
         # absent until server-side classification is reliable; clients must treat absence as unknown,
         # not as "initial submission".
         isCorrectedAndResubmitted: { type: boolean }
+        # Owner-approved additive exception to FR-012-083 (2026-12-29): server-computed capability
+        # set projected on `GET /returns` TransactionSummary items so the frontend can gate the
+        # Correct action on `allowedActions.canCorrect`. Emitted only by `summary()`/`GET /returns`;
+        # remains optional and is not added to any `required` list. The server-side `allowedActions()`
+        # calculation already exists and is reused — no new lookup, endpoint, permission, or role.
+        allowedActions: { $ref: '#/components/schemas/CapabilitySet' }
     TransactionDetail:
       allOf:
         - $ref: '#/components/schemas/TransactionSummary'

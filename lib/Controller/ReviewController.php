@@ -606,7 +606,13 @@ class ReviewController extends OCSController
     /** The contract's `TransactionSummary`; the queues carry no decisions or evidence. */
     private function formatSummary(\OCA\PettyCash\Domain\Expense\ExpenseTransaction $transaction): array
     {
-        return $this->payloadFormatter->summary($transaction);
+        $summary = $this->payloadFormatter->summary($transaction);
+        // Owner-approved additive exception to FR-012-083 (2026-12-29): emit the server-computed
+        // `allowedActions` capability set on `GET /returns` items only, so the frontend can gate
+        // the Correct action on `allowedActions.canCorrect`. All other `TransactionSummary`
+        // outputs (cost-center/senior/finance queues, sheet reads) intentionally carry none.
+        $summary['allowedActions'] = $this->payloadFormatter->allowedActions($transaction);
+        return $summary;
     }
 
     /**

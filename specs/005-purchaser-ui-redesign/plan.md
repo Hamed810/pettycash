@@ -450,6 +450,46 @@ This phase is a two-task owner directive. `T074` is documentation-only: it recor
 
 ---
 
+### Phase 21 — Sheet workspace redesign (`T094`–`T098`, owner-authorized 2026-12-30)
+
+**Purpose**: Compact the sheet workspace header, give the transaction table its own scroll area, activate transaction search, move the prominent Add transaction action to the table toolbar, replace the redundant latest-approved summary with compact stage totals, and retain the Approvals tab with each manager decision date. This is a frontend-only presentation change; no backend, API, schema, migration, authorization, workflow, financial-rule, or persistence change is authorized. Amounts are read from the existing server-projected `SheetDetail.totals` fields and are never re-derived client-side.
+
+**Approach**
+
+1. **Requirements and task registration (`T094`).** Add measurable requirements and acceptance criteria to `spec.md` (`FR-005-079`…`082`, `SC-005-034`…`038`) plus a traceability row; register `T094`–`T098` in dependency order in `tasks.md`; record the phase in `plan.md`; add search/scroll/summary/toolbar contract rules to `contracts/purchaser-ui-contract.md`; update `quickstart.md` validation steps and reconcile the stale statement that conflicts with the already-approved server stage totals (per-stage totals are available via `SheetDetail.totals`; no client-side derivation is needed or permitted). No `T001`…`T093` entry is renumbered, re-opened, or changed.
+
+2. **Compact workspace and scroll layout (`T095`).** `SheetDetailView.vue`: compact header (title + OPEN status on one line), sheet metadata compressed into one row, transaction rows scrolling inside their own container while the header, summary, tabs, and table toolbar remain fixed, sticky table headings, usable in English LTR and Persian RTL at the 390px mobile floor with no horizontal scroll. Redundant always-on explanatory copy that duplicates the compact header is removed; readiness blockers and submission error feedback are preserved.
+
+3. **Search and Add transaction placement (`T096`).** `SheetDetailView.vue`: a functional search field above the table filters the rows currently shown (description, cost center, expense type, amount, date, status); an accurate result count, a clear-search control, and an accessible no-results state are shown; the Add transaction action moves to the right side of the table toolbar; the count appears beside the search field; the action is rendered only for an `OPEN` sheet under the existing sheet-state rules; no new API request and no filtering/paging change outside this sheet table.
+
+4. **Approval summary and decision dates (`T097`).** `SheetDetailView.vue`: a compact horizontal summary shows the server-projected stage totals as separate values — recorded amount (`totals.current`), Cost Center Manager approved (`totals.costCenterApproved`), Finance Manager approved (`totals.financeApproved`), Senior Manager approved (`totals.seniorApproved`), rejected (`totals.effectiveRejected`) — each stage amount treated as its own total with **0** stage totals added together; the redundant latest-approved summary is removed; the Approvals tab remains and continues to present server-projected approval data; manager decision dates remain visible through the existing History tab (actor, decision, timestamp), unchanged.
+
+5. **Verification and convergence (`T098`).** Targeted Vitest cases in `SheetWorkspace.spec.ts` for table scrolling/layout state, search behavior, action placement, summary values, and retained approval dates; empty, no-match, filtered, and long-table states; English LTR and Persian RTL at desktop and 390px mobile in official Google Chrome (`channel: 'chrome'`); update `tasks.md` statuses and `quickstart.md` with actual evidence and results. Tasks are marked complete only when their required evidence exists.
+
+**Files expected to change**: `specs/005-purchaser-ui-redesign/spec.md`, `plan.md`, `tasks.md`, `contracts/purchaser-ui-contract.md`, `quickstart.md` (T094); `src/views/sheets/SheetDetailView.vue` (T095–T097); `l10n/en.json`, `l10n/en.js`, `l10n/fa.json`, `l10n/fa.js` (new search/summary keys, key parity — T096/T097); `tests/Frontend/Component/SheetWorkspace.spec.ts` (T098). No `lib/`, `appinfo/`, OpenAPI, workflow-contract, migration, generated-asset, backend, API-contract, authorization, financial-rule, workflow, or persistence change. No Git write.
+
+**Stop condition**: This phase stops after `T094`–`T098` are registered and T095–T097 are implemented with T098's targeted tests run and results recorded. Owner visual acceptance remains a separate gate; no Git write is performed.
+
+---
+
+### Phase 22 — Approvals tab decision dates (`T099`–`T101`, owner-authorized 2026-12-30)
+
+**Purpose**: Make recorded manager decisions and their dates visible from the Approvals tab itself. The owner-approved requirement is that the purchaser can see which manager decided and when without leaving the Approvals tab — dates kept only in the History tab do not satisfy this. This reuses the existing per-transaction audit feeds (`useSheetHistory`) already loaded by the History tab; no new API endpoint, no client-side date synthesis, no collapse of transaction-specific decisions into a single stage date.
+
+**Approach**
+
+1. **Requirements and task registration (`T099`).** Amend `spec.md` FR-005-082 so the Approvals tab itself exposes recorded manager decisions with their associated transaction, decision outcome, and timestamp; add `SC-005-039`; register `T099`–`T101` in dependency order in `tasks.md`; record the phase in `plan.md`; add contract rule C-30 to `contracts/purchaser-ui-contract.md`; update `quickstart.md` validation steps. Keep the existing horizontal summary and its server-projected amount fields unchanged. Do not change any existing completed task status or rewrite prior evidence. No `T001`…`T098` entry is renumbered or re-opened.
+
+2. **Show decision dates in Approvals (`T100`).** `SheetDetailView.vue`: load the audit feeds when the Approvals tab becomes active (the same `useSheetHistory` merged events used by the History tab), filter to decision events (`decisionFrom(event) !== null`), and render them inside the Approvals panel with each event's manager name (`actor.displayName`), decision outcome, transaction label, stage, and decision timestamp (`occurredAt`). Transaction-specific decisions keep their own dates; no dates are synthesized; no dates are collapsed into a single stage date. The History tab and its behavior are preserved unchanged. No new API endpoint is requested.
+
+3. **Focused verification and evidence (`T101`).** Targeted Vitest cases in `SheetWorkspace.spec.ts` proving recorded manager decisions and dates are visible inside the Approvals tab; cover empty history and multiple transaction-level decisions where supported by existing fixtures; official Chrome desktop + 390px `en` LTR and `fa` RTL checks covering the Approvals tab and its decision dates; update `tasks.md` statuses and `quickstart.md` with actual evidence and results. Tasks are marked complete only when their required evidence exists.
+
+**Files expected to change**: `specs/005-purchaser-ui-redesign/spec.md`, `plan.md`, `tasks.md`, `contracts/purchaser-ui-contract.md`, `quickstart.md` (T099); `src/views/sheets/SheetDetailView.vue` (T100); `l10n/en.json`, `l10n/en.js`, `l10n/fa.json`, `l10n/fa.js` (new Approvals decision list keys, key parity — T100); `tests/Frontend/Component/SheetWorkspace.spec.ts` (T101). No `lib/`, `appinfo/`, OpenAPI, workflow-contract, migration, generated-asset, backend, API-contract, authorization, financial-rule, workflow, or persistence change. No Git write.
+
+**Stop condition**: This phase stops after `T099`–`T101` are registered, T100 is implemented, and T101's targeted tests run with results recorded. Owner visual acceptance remains a separate gate; no Git write is performed.
+
+---
+
 ## Risks and Mitigations
 
 | # | Risk | Likelihood | Impact | Mitigation |

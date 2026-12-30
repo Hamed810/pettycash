@@ -22,6 +22,7 @@ use OCA\PettyCash\Tests\TestDoubles\InMemoryCurrentUser;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryEvidenceRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseSheetRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryExpenseTypeRepository;
+use OCA\PettyCash\Tests\TestDoubles\InMemoryAuditEventRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryRoleAssignmentRepository;
 use OCA\PettyCash\Tests\TestDoubles\InMemoryWorkflowDecisionRepository;
 use PHPUnit\Framework\TestCase;
@@ -104,6 +105,7 @@ final class TransactionPayloadFormatterCapabilitiesTest extends TestCase
             Money::positive(50000, CurrencyCode::fromString('IRR'))
         );
         $transaction = new ExpenseTransaction('tx-draft', 'purchaser-1', $revision);
+        $transaction->dbId = 1;
 
         $actions = $this->formatter('purchaser-1', false)->detail($transaction)['allowedActions'];
 
@@ -111,6 +113,46 @@ final class TransactionPayloadFormatterCapabilitiesTest extends TestCase
         self::assertFalse($actions['canApprove']);
         self::assertFalse($actions['canReject']);
         self::assertFalse($actions['canReturn']);
+    }
+
+    // ===== allowedActions() calculation (server capability set) =====
+
+    public function testAllowedActionsEmitsCanCorrectForOwnerOnAwaitingPurchaserCorrection(): void
+    {
+        $transaction = $this->submittedTransaction(
+            WorkflowStage::Correction,
+            TransactionStatus::AwaitingPurchaserCorrection
+        );
+
+        $actions = $this->formatter('purchaser-1', false)->allowedActions($transaction);
+
+        self::assertTrue($actions['canCorrect'], 'the owner of a returned transaction may correct');
+        self::assertFalse($actions['canEdit'], 'a returned transaction is not editable');
+        self::assertFalse($actions['canDelete'], 'a returned transaction is not deletable');
+    }
+
+    public function testAllowedActionsOmitsCanCorrectForNonOwnerOnAwaitingPurchaserCorrection(): void
+    {
+        $transaction = $this->submittedTransaction(
+            WorkflowStage::Correction,
+            TransactionStatus::AwaitingPurchaserCorrection
+        );
+
+        $actions = $this->formatter('stranger-1', false)->allowedActions($transaction);
+
+        self::assertFalse($actions['canCorrect'], 'a non-owner may not correct');
+    }
+
+    public function testAllowedActionsOmitsCanCorrectForWrongStatus(): void
+    {
+        $transaction = $this->submittedTransaction(
+            WorkflowStage::CostCenter,
+            TransactionStatus::AwaitingCostCenterReview
+        );
+
+        $actions = $this->formatter('purchaser-1', false)->allowedActions($transaction);
+
+        self::assertFalse($actions['canCorrect'], 'a non-returned transaction must not offer correction');
     }
 
     // ===== helpers -----------------------------------------------------------
@@ -151,7 +193,8 @@ final class TransactionPayloadFormatterCapabilitiesTest extends TestCase
             $assignments,
             new InMemoryExpenseSheetRepository(),
             new InMemoryCurrentUser($actorUid),
-            new InMemoryExpenseTypeRepository()
+            new InMemoryExpenseTypeRepository(),
+            new InMemoryAuditEventRepository()
         );
     }
 
@@ -168,6 +211,7 @@ final class TransactionPayloadFormatterCapabilitiesTest extends TestCase
         $revision->complete('Description', 'cc-1', 'CC-1', 'Cost Center', 7, 'Travel', 9, false);
 
         $transaction = new ExpenseTransaction('tx-1', 'purchaser-1', $revision);
+        $transaction->dbId = 1;
         $transaction->stage = $stage;
         $transaction->status = $status;
 

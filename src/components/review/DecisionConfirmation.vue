@@ -17,18 +17,9 @@
 			@keydown="onKeydown"
 		>
 			<header class="decision-modal__header">
-				<div class="decision-modal__titles">
-					<p class="decision-modal__eyebrow">
-						{{ t('pettycash', 'reviews.quickReview.eyebrow') }} · <bdi dir="ltr">{{ transaction.sheetReference }}</bdi>
-					</p>
-					<h2 :id="TITLE_ID" class="decision-modal__title" data-testid="decision-modal-title">
-						{{ copy.title }}
-					</h2>
-					<p class="decision-modal__meta">
-						<bdi dir="ltr" class="decision-modal__meta-id" data-testid="decision-modal-transaction-id">{{ transaction.id }}</bdi>
-						<span data-testid="decision-modal-transaction-title">{{ transaction.title }}</span>
-					</p>
-				</div>
+				<h2 :id="TITLE_ID" class="decision-modal__title" data-testid="decision-modal-title">
+					{{ copy.title }}
+				</h2>
 				<NcButton
 					variant="tertiary"
 					:disabled="submitting"
@@ -42,14 +33,7 @@
 
 			<div class="decision-modal__body">
 				<div class="decision-modal__summary">
-					<div class="decision-modal__summary-text">
-						<p class="decision-modal__summary-title">{{ transaction.title }}</p>
-						<p class="decision-modal__summary-meta">
-							<bdi dir="ltr">{{ transaction.sheetReference }}</bdi>
-							<span class="decision-modal__summary-sep" aria-hidden="true">·</span>
-							<span>{{ expenseDateLabel }}</span>
-						</p>
-					</div>
+					<p class="decision-modal__summary-title">{{ transaction.title }}</p>
 					<strong class="decision-modal__summary-amount" data-testid="decision-modal-amount">
 						<bdi dir="ltr">{{ amountLabel }}</bdi>
 					</strong>
@@ -64,9 +48,8 @@
 					<span>{{ copy.warning }}</span>
 				</p>
 
-				<div class="decision-modal__field">
+				<div v-if="requiresExplanation || showNote" class="decision-modal__field">
 					<label class="decision-modal__label" for="quick-decision-note">{{ copy.noteLabel }}</label>
-					<span class="decision-modal__hint">{{ copy.noteHint }}</span>
 					<textarea
 						id="quick-decision-note"
 						v-model="explanation"
@@ -89,20 +72,30 @@
 						<NcIconSvgWrapper :path="mdiAlertOutline" :size="16" aria-hidden="true" />
 						<span><strong>{{ t('pettycash', 'reviews.quickReview.decision.errorLabel') }}</strong> {{ copy.guardError }}</span>
 					</p>
-					<p
-						v-else-if="submitError !== null"
-						class="decision-modal__error"
-						role="alert"
-						data-testid="decision-submit-error"
-					>
-						<NcIconSvgWrapper :path="mdiAlertOutline" :size="16" aria-hidden="true" />
-						<span>{{ submitError }}</span>
-					</p>
 				</div>
+
+				<div v-else class="decision-modal__add-note" data-testid="decision-add-note">
+					<NcButton
+						variant="tertiary"
+						:disabled="submitting"
+						@click="showNote = true"
+					>
+						{{ t('pettycash', 'reviews.quickReview.decision.addNote') }}
+					</NcButton>
+				</div>
+
+				<p
+					v-if="submitError !== null"
+					class="decision-modal__error"
+					role="alert"
+					data-testid="decision-submit-error"
+				>
+					<NcIconSvgWrapper :path="mdiAlertOutline" :size="16" aria-hidden="true" />
+					<span>{{ submitError }}</span>
+				</p>
 			</div>
 
 			<footer class="decision-modal__footer">
-				<span class="decision-modal__footer-note">{{ t('pettycash', 'reviews.quickReview.decision.footerNote') }}</span>
 				<div class="decision-modal__footer-group">
 					<NcButton
 						variant="secondary"
@@ -139,7 +132,6 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { useReviewsStore } from '@/stores/reviews'
 import { commandId as newCommandId } from '@/services/http'
 import { decisionAllowed } from '@/types/api'
-import { formatSheetDate } from '@/utils/date'
 import { formatMoney } from '@/utils/money'
 import type { AllowedActions, DecisionResult, DecisionValue, Money } from '@/types/api'
 
@@ -200,6 +192,7 @@ const explanation = ref('')
 const submitting = ref(false)
 const guardTripped = ref(false)
 const submitError = ref<string | null>(null)
+const showNote = ref(false)
 
 const isReject = computed(() => props.decision === 'REJECT')
 const isReturn = computed(() => props.decision === 'RETURN')
@@ -208,8 +201,6 @@ const requiresExplanation = computed(() => isReject.value || isReturn.value)
 const actionGranted = computed(() => decisionAllowed(props.allowedActions, props.decision ?? 'APPROVE'))
 
 const amountLabel = computed(() => formatMoney(props.transaction?.amount ?? null))
-
-const expenseDateLabel = computed(() => formatSheetDate(props.transaction?.expenseDate ?? null))
 
 /**
  * Per-kind copy and styling, written out rather than derived from the decision value with a string
@@ -224,7 +215,6 @@ const copy = computed(() => {
 			warning: t('pettycash', 'reviews.quickReview.decision.rejectWarning'),
 			warningClass: 'decision-modal__warning--danger',
 			noteLabel: t('pettycash', 'reviews.quickReview.decision.rejectNoteLabel'),
-			noteHint: t('pettycash', 'reviews.quickReview.decision.rejectNoteHint'),
 			notePlaceholder: t('pettycash', 'reviews.quickReview.decision.rejectPlaceholder'),
 			guardError: t('pettycash', 'reviews.quickReview.decision.rejectGuard'),
 			confirmLabel: t('pettycash', 'reviews.quickReview.decision.rejectConfirm'),
@@ -237,7 +227,6 @@ const copy = computed(() => {
 			warning: t('pettycash', 'reviews.quickReview.decision.returnWarning'),
 			warningClass: 'decision-modal__warning--return',
 			noteLabel: t('pettycash', 'reviews.quickReview.decision.returnNoteLabel'),
-			noteHint: t('pettycash', 'reviews.quickReview.decision.returnNoteHint'),
 			notePlaceholder: t('pettycash', 'reviews.quickReview.decision.returnPlaceholder'),
 			guardError: t('pettycash', 'reviews.quickReview.decision.returnGuard'),
 			confirmLabel: t('pettycash', 'reviews.quickReview.decision.returnConfirm'),
@@ -249,7 +238,6 @@ const copy = computed(() => {
 		warning: t('pettycash', 'reviews.quickReview.decision.approveWarning'),
 		warningClass: '',
 		noteLabel: t('pettycash', 'reviews.quickReview.decision.approveNoteLabel'),
-		noteHint: t('pettycash', 'reviews.quickReview.decision.approveNoteHint'),
 		notePlaceholder: '',
 		guardError: '',
 		confirmLabel: t('pettycash', 'reviews.quickReview.decision.approveConfirm'),
@@ -411,23 +399,11 @@ function describeDecisionError(e: unknown): string {
 
 .decision-modal__header {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
 	padding: 16px 18px 12px;
 	border-block-end: 1px solid var(--color-border);
-}
-
-.decision-modal__titles {
-	min-inline-size: 0;
-}
-
-.decision-modal__eyebrow {
-	margin: 0 0 4px;
-	color: var(--color-primary-element);
-	font-weight: 700;
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
 }
 
 .decision-modal__title {
@@ -435,21 +411,6 @@ function describeDecisionError(e: unknown): string {
 	font-size: var(--font-size-section);
 	font-weight: 700;
 	line-height: 1.25;
-}
-
-.decision-modal__meta {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	flex-wrap: wrap;
-	margin: 4px 0 0;
-	color: var(--color-text-maxcontrast);
-}
-
-.decision-modal__meta-id {
-	font-family: monospace;
-	unicode-bidi: isolate;
-	overflow-wrap: anywhere;
 }
 
 .decision-modal__body {
@@ -462,7 +423,7 @@ function describeDecisionError(e: unknown): string {
 
 .decision-modal__summary {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
 	padding: 10px 12px;
@@ -471,23 +432,10 @@ function describeDecisionError(e: unknown): string {
 	background-color: var(--color-background-hover);
 }
 
-.decision-modal__summary-text {
-	min-inline-size: 0;
-}
-
 .decision-modal__summary-title {
 	margin: 0;
 	font-weight: 600;
 	line-height: 1.35;
-	overflow-wrap: anywhere;
-}
-
-.decision-modal__summary-meta {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	margin: 2px 0 0;
-	color: var(--color-text-maxcontrast);
 	overflow-wrap: anywhere;
 }
 
@@ -530,8 +478,10 @@ function describeDecisionError(e: unknown): string {
 	font-weight: 600;
 }
 
-.decision-modal__hint {
-	color: var(--color-text-maxcontrast);
+.decision-modal__add-note {
+	display: flex;
+	justify-content: flex-start;
+	margin-top: 8px;
 }
 
 .decision-modal__textarea {
@@ -571,10 +521,6 @@ function describeDecisionError(e: unknown): string {
 	flex-wrap: wrap;
 	padding: 12px 18px;
 	border-block-start: 1px solid var(--color-border);
-}
-
-.decision-modal__footer-note {
-	color: var(--color-text-maxcontrast);
 }
 
 .decision-modal__footer-group {

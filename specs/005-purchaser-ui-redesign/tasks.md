@@ -595,6 +595,86 @@ specification or contract may be edited to unblock one. `BE-CR-004` is approved 
 
 ---
 
+## Phase 21 — Sheet workspace redesign (owner-authorized 2026-12-30 — T094–T098)
+
+**Purpose**: Compact the sheet workspace header, give the transaction table its own scroll area, activate transaction search, move the prominent Add transaction action to the table toolbar, replace the redundant latest-approved summary with compact stage totals, and retain the Approvals tab with each manager decision date. This is a frontend-only presentation change; no backend, API, schema, migration, authorization, workflow, financial-rule, or persistence change is authorized. Amounts are read from the existing server-projected `SheetDetail.totals` fields and are never re-derived client-side.
+
+### T094 — Requirements and task registration
+
+**Objective**: Add measurable requirements and acceptance criteria to Feature 005 (FR-005-079…082, SC-005-034…038) and register T094–T098 in dependency order; update plan, task ledger, purchaser UI contract, and quickstart for consistency; reconcile any stale quickstart statement that conflicts with the already-approved server stage totals.
+
+- **Files**: `specs/005-purchaser-ui-redesign/spec.md`, `specs/005-purchaser-ui-redesign/plan.md`, `specs/005-purchaser-ui-redesign/tasks.md` (this entry), `specs/005-purchaser-ui-redesign/contracts/purchaser-ui-contract.md`, `specs/005-purchaser-ui-redesign/quickstart.md`.
+- **Dependencies**: none; precedes T095–T097.
+- **Status**: NOT_STARTED · Gate: spec/plan/tasks/contract/quickstart consistent; T094–T098 registered in dependency order with existing statuses and history preserved; no `T001…T093` entry renumbered or re-opened.
+
+### T095 — Compact workspace and scroll layout
+
+**Objective**: Reduce vertical space used by the workspace header, metadata, summary and tabs; make transaction rows scroll inside the table area while the workspace header, summary, tabs and table toolbar remain visible; keep table headings visible while rows scroll; usable in English LTR and Persian RTL including the 390px mobile floor; remove only redundant always-on explanatory copy while preserving server-derived readiness blockers and submission error feedback.
+
+- **Files**: `src/views/sheets/SheetDetailView.vue`.
+- **Dependencies**: T094.
+- **Status**: NOT_STARTED · Gate: header/metadata/summary/tabs compact; table rows scroll in their own container; headings sticky; no horizontal scroll at 390px in `en` LTR and `fa` RTL; readiness blockers and submission errors preserved.
+
+### T096 — Search and Add transaction placement
+
+**Objective**: Make transaction search filter the rows currently shown in the workspace (description, cost center, expense type, amount, date, status); show an accurate result count, a clear-search control, and an accessible no-results state; move the prominent Add transaction action to the right side of the toolbar above the table (current transaction-count position), available only under the existing sheet-state rules; keep the count beside the search field; no new API request and no filtering/paging change outside this sheet table.
+
+- **Files**: `src/views/sheets/SheetDetailView.vue`; `l10n/en.json`, `l10n/en.js`, `l10n/fa.json`, `l10n/fa.js` (new search/summary keys, key parity).
+- **Dependencies**: T095.
+- **Status**: NOT_STARTED · Gate: search filters visible rows; result count accurate; clear-search control present; accessible no-results state; Add transaction on toolbar right; count beside search; only under existing sheet-state rules; no new API request.
+
+### T097 — Approval summary and decision dates
+
+**Objective**: Replace the redundant latest-approved summary with compact horizontal values for recorded amount, Cost Center Manager approved amount, Finance Manager approved amount, Senior Manager approved amount, and rejected amount; read amounts from the existing server-projected `SheetDetail.totals` fields; treat each stage amount as its own total (no client-side addition); retain the Approvals tab and its manager decision history including each decision date; preserve existing review/history behavior and access boundaries.
+
+- **Files**: `src/views/sheets/SheetDetailView.vue`; `l10n/en.json`, `l10n/en.js`, `l10n/fa.json`, `l10n/fa.js` (new summary keys, key parity).
+- **Dependencies**: T095.
+- **Status**: NOT_STARTED · Gate: five horizontal values from `SheetDetail.totals` (current, costCenterApproved, financeApproved, seniorApproved, effectiveRejected); no stage-total addition; Approvals tab retained; History tab manager decision dates (actor, decision, timestamp) preserved.
+
+### T098 — Verification and convergence
+
+**Objective**: Add targeted regression coverage for table scrolling/layout state, search behavior, action placement, summary values, and retained approval dates; verify empty, no-match, filtered and long-table states; verify English LTR and Persian RTL at desktop and 390px mobile in official Google Chrome; update the task ledger and quickstart with actual evidence and results. Do not mark tasks complete without their required evidence.
+
+- **Files**: `tests/Frontend/Component/SheetWorkspace.spec.ts` (new targeted cases); `specs/005-purchaser-ui-redesign/tasks.md` (this phase statuses); `specs/005-purchaser-ui-redesign/quickstart.md` (validation steps + results); evidence under `artifacts/visual-review/t098/<iteration>/` if visual checks are run.
+- **Dependencies**: T095–T097.
+- **Status**: NOT_STARTED · Gate: targeted Vitest green (`SheetWorkspace`, `PurchaserFlow`, `l10nCatalog`); `npm run typecheck` clean; scoped ESLint/Stylelint clean; `npm run build` succeeded; official Chrome desktop + 390px `en` LTR and `fa` RTL checks covering table scroll, sticky headings, search/no-results, Add transaction placement, all five summary values, retained manager decision dates, and preserved readiness feedback.
+
+**Phase dependency summary**: T094 → T095 → {T096, T097} → T098. T096 and T097 both depend on T095's scroll/toolbar layout and may be implemented in the same `SheetDetailView.vue` pass. No `T001…T093` entry is renumbered, re-opened, or changed. No backend, API, schema, migration, authorization, workflow, financial-rule, or persistence file is in scope. No Git write is performed by this phase.
+
+---
+
+## Phase 22 — Approvals tab decision dates (owner-authorized 2026-12-30 — T099–T101)
+
+**Purpose**: Make recorded manager decisions and their dates visible from the Approvals tab itself. The owner-approved requirement is that the purchaser can see which manager decided and when without leaving the Approvals tab — dates kept only in the History tab do not satisfy this. This reuses the existing per-transaction audit feeds (`useSheetHistory`) already loaded by the History tab; no new API endpoint, no client-side date synthesis, no collapse of transaction-specific decisions into a single stage date.
+
+### T099 — Requirements and task registration
+
+**Objective**: Amend the Feature 005 requirement so the Approvals tab itself exposes recorded manager decisions with their associated transaction, decision outcome, and timestamp. Register T099–T101 in the task ledger and align plan, purchaser UI contract, and quickstart. Keep the existing horizontal summary and its server-projected amount fields unchanged. Do not change any existing completed task status or rewrite prior evidence.
+
+- **Files**: `specs/005-purchaser-ui-redesign/spec.md`, `specs/005-purchaser-ui-redesign/plan.md`, `specs/005-purchaser-ui-redesign/tasks.md` (this entry), `specs/005-purchaser-ui-redesign/contracts/purchaser-ui-contract.md`, `specs/005-purchaser-ui-redesign/quickstart.md`.
+- **Dependencies**: none; precedes T100–T101.
+- **Status**: NOT_STARTED · Gate: FR-005-082 amended; SC-005-039 added; T099–T101 registered in dependency order with existing statuses and history preserved; no `T001…T098` entry renumbered or re-opened.
+
+### T100 — Show decision dates in Approvals
+
+**Objective**: Keep the Approvals tab. Make the tab show the relevant recorded manager decisions and timestamps, using existing authoritative event data (`useSheetHistory` merged audit events). When decisions are transaction-specific, show the transaction association and each event's own date; do not collapse them into an invented single stage date. Preserve the existing History tab and its behavior. Reuse the same per-transaction audit feeds — no new API endpoint. If the required authoritative timestamp cannot be obtained from existing frontend data without a backend/API change or unauthorized client-side inference, stop and report the exact missing source.
+
+- **Files**: `src/views/sheets/SheetDetailView.vue`; `l10n/en.json`, `l10n/en.js`, `l10n/fa.json`, `l10n/fa.js` (new Approvals decision list keys, key parity).
+- **Dependencies**: T099.
+- **Status**: NOT_STARTED · Gate: Approvals tab shows manager decisions with manager name, decision outcome, transaction label, and decision timestamp; transaction-specific dates preserved; no dates synthesized; History tab unchanged; no new API endpoint.
+
+### T101 — Focused verification and evidence
+
+**Objective**: Add regression coverage proving that recorded manager decisions and their dates are visible inside the Approvals tab. Cover empty history and multiple transaction-level decisions where supported by existing fixtures. Capture focused official-Chrome evidence for English LTR and Persian RTL, including the Approvals tab and its decision dates. Do not mark tasks complete without their required evidence.
+
+- **Files**: `tests/Frontend/Component/SheetWorkspace.spec.ts` (new Approvals decision date cases); `specs/005-purchaser-ui-redesign/tasks.md` (this phase statuses); `specs/005-purchaser-ui-redesign/quickstart.md` (validation steps + results); evidence under `artifacts/visual-review/t101/<iteration>/` if visual checks are run.
+- **Dependencies**: T100.
+- **Status**: NOT_STARTED · Gate: targeted Vitest green (`SheetWorkspace`); `npm run typecheck` clean; scoped ESLint/Stylelint clean; `npm run build` succeeded; official Chrome desktop + 390px `en` LTR and `fa` RTL checks covering Approvals tab decision dates, manager names, transaction labels, and empty/no-decisions state.
+
+**Phase dependency summary**: T099 → T100 → T101. No `T001…T098` entry is renumbered, re-opened, or changed. No backend, API, schema, migration, authorization, workflow, financial-rule, or persistence file is in scope. No Git write is performed by this phase.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase dependencies

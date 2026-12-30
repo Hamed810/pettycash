@@ -1,11 +1,10 @@
 // DecisionConfirmation — RTL mixed-direction value isolation (BUG-04; retargeted at UXC-8-04 from
 // the removed QuickDecisionModal suite, which the shared confirmation generalized).
 //
-// The shared decision confirmation renders LTR values (the sheet UUID reference and the money
-// amount) inside a Persian RTL modal. BUG-04: those values were wrapped in a bare `<bdi>`, which
-// only isolates with the base (RTL) direction, so the LTR tokens rendered in the wrong order. The
-// fix puts `dir="ltr"` on the reference and amount `<bdi>`s (matching the parent sheet modal's
-// `sheet-details-modal__reference` pattern) while the surrounding Persian text stays RTL.
+// The shared decision confirmation renders LTR values (the money amount) inside a Persian RTL
+// modal. BUG-04: those values were wrapped in a bare `<bdi>`, which only isolates with the base
+// (RTL) direction, so the LTR tokens rendered in the wrong order. The fix puts `dir="ltr"` on the
+// amount `<bdi>` while the surrounding Persian text stays RTL.
 //
 // jsdom cannot measure bidi geometry — this spec pins the authoritative attributes (the same source
 // the run-time unit produces); the live Chrome guard adds the geometric/bounds check.
@@ -57,8 +56,6 @@ vi.mock('@nextcloud/vue', () => ({
 	}
 }))
 
-const SHEET_REF = '630a6e00-f7ca-43d7-9bb4-002ce19bfc6b'
-
 function mountModal(overrides: Record<string, unknown> = {}) {
 	const pinia = createPinia()
 	setActivePinia(pinia)
@@ -69,7 +66,7 @@ function mountModal(overrides: Record<string, unknown> = {}) {
 			transaction: {
 				id: '2d671926-372f-48ca-81f1-1865386c28c2',
 				title: 'B4 taxi to client site',
-				sheetReference: SHEET_REF,
+				sheetReference: '630a6e00-f7ca-43d7-9bb4-002ce19bfc6b',
 				amount: { amountMinor: 50000, currency: 'IRR', minorUnit: 0 },
 				expenseDate: '2026-10-01',
 			},
@@ -86,34 +83,21 @@ describe('DecisionConfirmation RTL bidi (BUG-04)', () => {
 		document.body.innerHTML = ''
 	})
 
-	it('renders the LTR sheet reference and amount as LTR-isolated tokens inside the RTL modal', () => {
+	it('renders the LTR amount as an LTR-isolated token inside the RTL modal', () => {
 		const wrapper = mountModal()
 		const layer = wrapper.get('[data-testid="decision-modal-layer"]')
 		expect(layer.attributes('dir')).toBe('rtl')
 
-		// The reference appears twice (eyebrow + summary meta); both must be pinned LTR like the
-		// parent senior modal's `<bdi dir="ltr">`, not merely isolated under the RTL base direction.
-		const references = wrapper.findAll('.decision-modal__eyebrow bdi, .decision-modal__summary-meta bdi')
-		expect(references).toHaveLength(2)
-		for (const ref of references) {
-			expect(ref.attributes('dir'), `reference bdi must be dir=ltr (rendered '${ref.text()}', wrong ordering)`)
-				.toBe('ltr')
-			expect(ref.text()).toBe(SHEET_REF)
-		}
-
-		// The amount keeps the same pinned-LTR treatment (locale digits may be Persian — ۵۰٬۰۰۰ IRR).
+		// The amount keeps the pinned-LTR treatment (locale digits may be Persian — ۵۰٬۰۰۰ IRR).
 		const amount = wrapper.get('[data-testid="decision-modal-amount"] bdi')
 		expect(amount.attributes('dir')).toBe('ltr')
 		expect(amount.text()).toContain('IRR')
-
-		// The transaction-id isolate keeps its existing explicit `dir="ltr"`.
-		expect(wrapper.get('[data-testid="decision-modal-transaction-id"]').attributes('dir')).toBe('ltr')
 	})
 
 	it('keeps every `<bdi>` an explicit direction so no bare RTL default remains', () => {
 		const wrapper = mountModal()
 		const bdis = wrapper.findAll('[data-testid="decision-modal-layer"] bdi')
-		expect(bdis.length).toBeGreaterThanOrEqual(4)
+		expect(bdis.length).toBeGreaterThanOrEqual(1)
 		for (const bdi of bdis) {
 			expect(bdi.attributes('dir'), `bdi '${bdi.text()}…' must pin its direction (BUG-04)`).toBe('ltr')
 		}

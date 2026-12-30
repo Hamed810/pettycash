@@ -331,6 +331,112 @@ final class SeniorManagerSheetReviewTest extends TestCase
         self::assertSame('PENDING_REVIEW', $redecided['reviewStatus']);
     }
 
+    // ===== Bug senior-queue-cc-gate-not-enforced: sheet-wide gate exclusion =====
+
+    public function testASheetWithAReturnedTransactionIsExcludedFromSeniorSheetList(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('senior-1', 101);
+        $this->assignSeniorManager('senior-1', 101);
+
+        $sheet = $this->openSheet('sheet-return-excluded', 'purchaser-1', 'Return Excluded');
+        $ccApproved = $this->addTransaction($sheet, 'tx-cc-approved', 101, 'CC-100', 50000);
+        $returned = $this->addTransaction($sheet, 'tx-returned', 101, 'CC-100', 70000);
+        $this->submit($sheet);
+
+        $this->actAs('senior-1');
+        // Sibling gets a final CC approval and advances to Senior stage
+        $this->decide('senior-1', $ccApproved->id, WorkflowStage::CostCenter, Decision::Approve, 'Approved at CC');
+        // The other transaction is returned for correction (pending Return → not final for the gate)
+        $this->decide('senior-1', $returned->id, WorkflowStage::CostCenter, Decision::Return, 'Missing receipt');
+
+        $page = $this->review()->getSeniorSheetsForManager(1, 25);
+        $item = $this->findListItem($page['items'], $sheet->publicId);
+
+        self::assertNull($item, 'A sheet with a pending Return for Correction must be excluded from the senior sheet list');
+    }
+
+    public function testASheetBecomesEligibleAfterReturnedTransactionIsCorrectedAndRedecided(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('senior-1', 101);
+        $this->assignSeniorManager('senior-1', 101);
+
+        $sheet = $this->openSheet('sheet-return-then-eligible', 'purchaser-1', 'Return Then Eligible');
+        $ccApproved = $this->addTransaction($sheet, 'tx-cc-approved-2', 101, 'CC-100', 50000);
+        $returned = $this->addTransaction($sheet, 'tx-returned-2', 101, 'CC-100', 70000);
+        $this->submit($sheet);
+
+        $this->actAs('senior-1');
+        $this->decide('senior-1', $ccApproved->id, WorkflowStage::CostCenter, Decision::Approve, 'Approved at CC');
+        $this->decide('senior-1', $returned->id, WorkflowStage::CostCenter, Decision::Return, 'Missing receipt');
+
+        // Before correction: sheet excluded
+        $page = $this->review()->getSeniorSheetsForManager(1, 25);
+        $item = $this->findListItem($page['items'], $sheet->publicId);
+        self::assertNull($item, 'Sheet with pending Return must be excluded before correction');
+
+        // The purchaser completes the correction and resubmits, routing the transaction back to Cost Center
+        $correctionRevision = $returned->revision()->correction('tx-returned-2-rev-2');
+        $correctionRevision->complete('Corrected description', 'CC-100', 'CC-100', 'CC-100', 101, 'Office Supplies', 1, true);
+        $correctionRevision->activate();
+        $returned->activate($correctionRevision);
+        $this->container->query(ExpenseTransactionRepository::class)->save($returned);
+        $this->decide('senior-1', $returned->id, WorkflowStage::CostCenter, Decision::Approve, 'Re-approved after correction');
+
+        // After correction and re-decision: sheet satisfies the gate and is included
+        $page = $this->review()->getSeniorSheetsForManager(1, 25);
+        $item = $this->findListItem($page['items'], $sheet->publicId);
+        self::assertNotNull($item, 'Sheet must be included once the returned transaction is corrected and re-decided');
+        self::assertTrue($item['allTransactionsCostCenterDecided']);
+    }
+
+    public function testASheetWithFinalCCApprovalsAndRejectionsSatisfiesTheGate(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('senior-1', 101);
+        $this->assignSeniorManager('senior-1', 101);
+
+        $sheet = $this->openSheet('sheet-cc-mixed-final', 'purchaser-1', 'CC Mixed Final');
+        $approved = $this->addTransaction($sheet, 'tx-cc-approved-final', 101, 'CC-100', 50000);
+        $rejected = $this->addTransaction($sheet, 'tx-cc-rejected-final', 101, 'CC-100', 70000);
+        $this->submit($sheet);
+
+        $this->actAs('senior-1');
+        // Both transactions have final CC decisions: one approval, one rejection
+        $this->decide('senior-1', $approved->id, WorkflowStage::CostCenter, Decision::Approve, 'Approved at CC');
+        $this->decide('senior-1', $rejected->id, WorkflowStage::CostCenter, Decision::Reject, 'Rejected at CC');
+
+        $page = $this->review()->getSeniorSheetsForManager(1, 25);
+        $item = $this->findListItem($page['items'], $sheet->publicId);
+        self::assertNotNull($item, 'A sheet with final CC approvals and rejections satisfies the gate');
+        self::assertTrue($item['allTransactionsCostCenterDecided']);
+        self::assertSame('PENDING_REVIEW', $item['reviewStatus']);
+    }
+
+    public function testASheetWithAReturnedTransactionIsExcludedFromSeniorTransactionQueue(): void
+    {
+        $this->seedCostCenter(101, 'CC-100');
+        $this->assignManager('senior-1', 101);
+        $this->assignSeniorManager('senior-1', 101);
+
+        $sheet = $this->openSheet('sheet-queue-excluded', 'purchaser-1', 'Queue Excluded');
+        $ccApproved = $this->addTransaction($sheet, 'tx-queue-cc-approved', 101, 'CC-100', 50000);
+        $returned = $this->addTransaction($sheet, 'tx-queue-returned', 101, 'CC-100', 70000);
+        $this->submit($sheet);
+
+        $this->actAs('senior-1');
+        // Sibling gets a final CC approval and advances to Senior stage
+        $this->decide('senior-1', $ccApproved->id, WorkflowStage::CostCenter, Decision::Approve, 'Approved at CC');
+        // The other transaction is returned for correction
+        $this->decide('senior-1', $returned->id, WorkflowStage::CostCenter, Decision::Return, 'Missing receipt');
+
+        $result = $this->review()->getSeniorQueue(1, 25);
+        $ids = array_map(static fn ($t) => $t->id, $result['items']);
+
+        self::assertNotContains($ccApproved->id, $ids, 'A sibling from a sheet with a pending Return must be excluded from the Senior transaction queue');
+    }
+
     // ===== Feature 007 (UX-007-07): the senior sheet list keeps completed sheets discoverable =====
 
     public function testSeniorSheetsListKeepsPendingAndCompletedSheetsDiscoverable(): void
@@ -917,6 +1023,7 @@ final class SeniorManagerSheetReviewTest extends TestCase
             $this->container->query(RoleAssignmentRepository::class),
             $this->container->query(WorkflowDecisionRepository::class),
             $this->container->query(AuditWriter::class),
+            $this->container->query(AuditEventRepository::class),
             $this->container->query(IdempotencyService::class),
             $this->container->query(CurrentUser::class),
             $this->container->query(UserDirectory::class),

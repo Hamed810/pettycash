@@ -761,6 +761,13 @@ final readonly class ManagementReviewService
                 continue;
             }
 
+            // Enforce the sheet-wide Cost Center completion gate (FR-007-013 / 001 FR-037): a sheet
+            // enters the Senior queue only when every transaction has a final Cost Center decision.
+            // A pending Return for Correction is not final and fails the whole-sheet gate.
+            if ($row['ccGateUnresolved'] !== 0) {
+                continue;
+            }
+
             // Strict completion (FR-007-017): a sheet wears `REVIEW_COMPLETED` only when nothing
             // awaits this manager's decision, no scoped transaction carries an unresolved `Return`
             // by this manager (a Return sends the sheet back to correction instead of completing the
@@ -1164,16 +1171,47 @@ final readonly class ManagementReviewService
             return ['items' => [], 'total' => 0];
         }
 
-        // The Senior queue had the same role-loop/merge shape. The scope and page are resolved once
-        // here as well; Senior review authorization and workflow transitions are unchanged.
-        return $this->paginateUniqueQueue(
-            $this->transactionRepository->findByCostCenterIds(
-                $managedCostCenterIds,
-                WorkflowStage::Senior
-            ),
-            $page,
-            $pageSize
+        $transactions = $this->transactionRepository->findByCostCenterIds(
+            $managedCostCenterIds,
+            WorkflowStage::Senior
         );
+
+        // Enforce the sheet-wide Cost Center completion gate (FR-007-013 / 001 FR-037): a sheet
+        // enters the Senior queue only when every transaction has a final Cost Center decision.
+        // A pending Return for Correction is not final. Exclude every transaction whose sheet has
+        // any transaction without a final CC decision, so no transaction from an unresolved sheet
+        // is exposed through the per-transaction Senior queue.
+        $sheetIds = [];
+        foreach ($transactions as $transaction) {
+            if ($transaction->sheetId !== null) {
+                $sheetIds[$transaction->sheetId] = true;
+            }
+        }
+
+        $gatedSheetIds = [];
+        foreach (array_keys($sheetIds) as $sheetId) {
+            $sheetTransactions = $this->transactionRepository->findBySheetId($sheetId);
+            $allFinal = true;
+            foreach ($sheetTransactions as $sheetTransaction) {
+                if (!$this->hasFinalCostCenterDecision($sheetTransaction)) {
+                    $allFinal = false;
+                    break;
+                }
+            }
+            if ($allFinal) {
+                $gatedSheetIds[$sheetId] = true;
+            }
+        }
+
+        $gated = [];
+        foreach ($transactions as $transaction) {
+            if ($transaction->sheetId === null || !isset($gatedSheetIds[$transaction->sheetId])) {
+                continue;
+            }
+            $gated[] = $transaction;
+        }
+
+        return $this->paginateUniqueQueue($gated, $page, $pageSize);
     }
 
     /**

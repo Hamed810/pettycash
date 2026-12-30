@@ -438,7 +438,12 @@ final readonly class TransactionPayloadFormatter
      *
      * @return array<string, bool>
      */
-    private function allowedActions(ExpenseTransaction $transaction): array
+    /**
+     * FR-005-041 / FR-012-083 exception: server-computed capability set for `GET /returns`.
+     * Emitted only on returns-queue TransactionSummary items via `ReviewController::formatSummary()`.
+     * Never emitted by `summary()`/`summaryArray()` for other queue or sheet endpoints.
+     */
+    public function allowedActions(ExpenseTransaction $transaction): array
     {
         $actions = [
             'canApprove' => false,
